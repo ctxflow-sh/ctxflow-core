@@ -42,7 +42,7 @@ const (
 
 // Ingester appends a decoded OTLP request to the chain; the ingest module implements it.
 type Ingester interface {
-	Ingest(ctx context.Context, c ledger.Context, request *ingest.TraceRequest, storeText bool, limits ingest.Limits) error
+	Ingest(ctx context.Context, c ledger.Context, request *ingest.TraceRequest, storeText bool, limits ingest.Limits) (ingest.LeftOut, error)
 }
 
 // HardCaps says the monthly span hard cap of an organization, for the error of a load that hits it.
@@ -231,7 +231,7 @@ func Load(ctx context.Context, ingester Ingester, caps HardCaps, chain ledger.Co
 	}
 	spans := 0
 	for _, request := range batches {
-		err := ingester.Ingest(ctx, chain, request, true, ingest.DefaultLimits())
+		_, err := ingester.Ingest(ctx, chain, request, true, ingest.DefaultLimits())
 		if errors.Is(err, ingest.ErrHardCap) {
 			limit, _ := caps.HardCap(ctx, chain.TenantID)
 			return spans, apierr.NewLimitExceeded("spans.per_month", float64(limit))

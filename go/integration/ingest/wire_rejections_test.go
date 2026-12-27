@@ -90,7 +90,7 @@ func wireRejectionsAuth() []wireRejection {
 	return rows
 }
 
-// wireRejectionsSize are the 413 rows (sizes, check 4, and counts, check 5) and the malformed-body 400 rows.
+// wireRejectionsSize are the 413 rows (sizes) and the malformed-body 400 rows.
 func wireRejectionsSize() []wireRejection {
 	tooLarge := func(name string, encoding harness.WireEncoding, body func(testing.TB, harness.WireFormat) []byte, pre bool) wireRejection {
 		return wireRejection{
@@ -101,19 +101,11 @@ func wireRejectionsSize() []wireRejection {
 	gzipped := func(n int) func(testing.TB, harness.WireFormat) []byte {
 		return func(t testing.TB, _ harness.WireFormat) []byte { return harness.Gzip(t, wireZeros(n)) }
 	}
-	manySpans := func(t testing.TB, format harness.WireFormat) []byte {
-		spans := make([]harness.OTLPSpan, 20_001)
-		for i := range spans {
-			spans[i] = wireSpan(harness.WireSpanOptions{SpanID: fmt.Sprintf("%016x", i+1)})
-		}
-		return harness.EncodeExport(t, format, wireExport(harness.ExportOptions{Spans: spans}))
-	}
 	return []wireRejection{
 		tooLarge("413 body over the limit", harness.WireIdentity,
 			func(testing.TB, harness.WireFormat) []byte { return wireZeros(5*wireMiB + 1) }, false),
 		tooLarge("413 inflated body over the limit", harness.WireGzip, gzipped(6*wireMiB), true),
 		tooLarge("413 inflated body over 100 times the compressed size and 256 KiB", harness.WireGzip, gzipped(300*1024), true),
-		{name: "413 more than 20000 spans", status: 413, code: wireRPCInvalidArgument, message: "request has too many elements", body: manySpans},
 		{
 			name: "400 malformed gzip", status: 400, code: wireRPCInvalidArgument, message: "malformed gzip body",
 			encodings: []harness.WireEncoding{harness.WireGzip}, precompressed: true, body: wireRawBody("this is not gzip data at all"),

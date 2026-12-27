@@ -3,6 +3,7 @@
 package ingest
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -55,7 +56,7 @@ func (f *ingestSuite) emptyCountsLeftOut(t *testing.T) {
 		"resource":   map[string]any{"attributes": []harness.KeyValue{str("user.id", "someone")}},
 		"scopeSpans": []any{},
 	}}}
-	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
+	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, body), "1 attribute left out: a user id is not accepted on a resource")
 	harness.Equal(t, "ledger rows", len(harness.Events(t, tenant)), 0)
 	f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 1 })
 }
@@ -103,6 +104,20 @@ func (f *ingestSuite) longNestedKey(t *testing.T) {
 	r.RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "ledger rows that keep the attribute", harness.One[int](t,
 		`select count(*)::int from evidence_event where tenant_id = $1 and payload::text like '%wrapper%'`, tenant.TenantID), 0)
+}
+
+// manySpans is the rule of bytes only: no limit on the spans of a request under the body limit.
+func (f *ingestSuite) manySpans(t *testing.T) {
+	const count = 20_001
+	tenant := harness.SeedTenant(t, "many-spans")
+	spans := make([]harness.OTLPSpan, count)
+	for i := range spans {
+		spans[i] = harness.WireSpan(harness.WireSpanOptions{SpanID: fmt.Sprintf("%016x", i+1), Name: "w"})
+	}
+	// protobuf, so that the request stays well under the body limit
+	body := harness.EncodeExport(t, harness.WireProtobuf, harness.ExportRequest(harness.ExportOptions{Spans: spans}))
+	harness.AssertPartialSuccess(t, f.postBody(t, tenant.Secret, harness.WireProtobuf, false, body), harness.WireProtobuf)
+	harness.Equal(t, "spans stored", countRows(t, "span", tenant), count)
 }
 
 func (f *ingestSuite) amplification(t *testing.T) {

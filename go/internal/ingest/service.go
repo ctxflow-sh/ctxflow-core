@@ -57,24 +57,25 @@ func (s *Service) StoresText(ctx context.Context, c ledger.Context) (bool, error
 	return s.texts.ProjectStoresText(ctx, c)
 }
 
-// Ingest splits a decoded request, checks the monthly hard cap and appends it. It returns ErrHardCap when the
+// Ingest splits a decoded request, checks the monthly hard cap and appends it. It returns what it left out of an
+// accepted request. It returns ErrHardCap when the
 // organization is at or over the cap, ledger.ErrBatchTooLarge for a batch over the append limit, and a RejectionError or
 // TooLargeError for a request the conventions refuse.
-func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRequest, storeText bool, limits Limits) error {
+func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRequest, storeText bool, limits Limits) (LeftOut, error) {
 	batch, err := ToLedgerBatch(request, storeText, limits)
 	if err != nil {
-		return err
+		return LeftOut{}, err
 	}
 	if len(batch.Batch.Spans) > 0 {
 		if err := s.checkHardCap(ctx, c); err != nil {
-			return err
+			return LeftOut{}, err
 		}
 		if err := s.append(ctx, c, batch); err != nil {
-			return err
+			return LeftOut{}, err
 		}
 	}
 	s.recordIgnored(c, batch.Ignored)
-	return nil
+	return batch.Ignored.left, nil
 }
 
 // append appends the spans of a request with their texts and the scores of their evaluation events, and counts in the
@@ -96,7 +97,7 @@ func (s *Service) append(ctx context.Context, c ledger.Context, batch Result) er
 	for _, f := range failed {
 		// A trace under a pending erasure keeps nothing, which is not a problem of the data.
 		if !f.Erased {
-			batch.Ignored.Add(ReasonUnusableEvaluation, evaluationEventName+": "+f.Summary, 1)
+			batch.Ignored.leave(causeEvaluationNotStored, evaluationEventName+": "+f.Summary)
 		}
 	}
 	return nil

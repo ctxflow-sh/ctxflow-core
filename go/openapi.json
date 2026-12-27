@@ -1662,6 +1662,18 @@
               "null"
             ]
           },
+          "reason": {
+            "description": "Why a question or an answer is not found; only with state not_found.",
+            "enum": [
+              "answered",
+              "no_person",
+              "no_role",
+              "cut_after",
+              "cut_before",
+              "tool_calls_only"
+            ],
+            "type": "string"
+          },
           "receivedAt": {
             "format": "date-time",
             "type": [
@@ -1677,7 +1689,8 @@
               "over_cap",
               "not_received",
               "not_shown",
-              "no_text"
+              "no_text",
+              "not_found"
             ],
             "type": "string"
           },
@@ -1994,6 +2007,22 @@
       "AnalyticsConversationAnswer": {
         "properties": {
           "question": {
+            "type": "string"
+          },
+          "questionState": {
+            "const": "not_found",
+            "description": "not_found when the input does not tell the question.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the question is not found; only with questionState not_found.",
+            "enum": [
+              "answered",
+              "no_person",
+              "no_role",
+              "cut_after",
+              "cut_before"
+            ],
             "type": "string"
           },
           "scores": {
@@ -10508,6 +10537,18 @@
               "null"
             ]
           },
+          "reason": {
+            "description": "Why a question or an answer is not found; only with state not_found.",
+            "enum": [
+              "answered",
+              "no_person",
+              "no_role",
+              "cut_after",
+              "cut_before",
+              "tool_calls_only"
+            ],
+            "type": "string"
+          },
           "receivedAt": {
             "format": "date-time",
             "type": [
@@ -10523,7 +10564,8 @@
               "over_cap",
               "not_received",
               "not_shown",
-              "no_text"
+              "no_text",
+              "not_found"
             ],
             "type": "string"
           },
@@ -37595,7 +37637,7 @@
     },
     "/environments/{environmentId}/turns/{turnRef}/text": {
       "get": {
-        "description": "Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.",
+        "description": "Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why. A question the input does not tell has state `not_found` and a `reason`. So does the answer of a step whose model call only called tools, unless the turn span has an output of its own that is not a message dump of a framework: that output is the answer.",
         "operationId": "getTurnText",
         "parameters": [
           {

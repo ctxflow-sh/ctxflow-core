@@ -33,6 +33,8 @@ type TextSweepResult struct {
 	Tenants  int   `json:"tenants"`
 	Projects int   `json:"projects"`
 	Expired  int64 `json:"expired"`
+	// Contents is the contents of split values deleted.
+	Contents int64 `json:"contents"`
 	// ExpiredScores is the scores that lost their text or comment.
 	ExpiredScores int64 `json:"expiredScores"`
 	Failed        int   `json:"failed"`
@@ -83,7 +85,8 @@ func (s *Service) tenantIDs(ctx context.Context) ([]string, error) {
 
 // SweepText expires the text past its retention, in every project of every organization: per organization one
 // read-only transaction finds the projects with due text, then each one is expired in batches of one short transaction.
-// The text row stays with its key and size, `value` null and `expired_at` set. A score stays with its number or like
+// The text row stays with its key and size, `value` null and `expired_at` set. A content of a split value that no live
+// row uses, last seen a day or more before the cutoff, is deleted. A score stays with its number or like
 // value, its text value and comment null and `text_expired_at` set. Nothing else is touched.
 func (s *Service) SweepText(ctx context.Context) (TextSweepResult, error) {
 	var res TextSweepResult
@@ -126,8 +129,9 @@ func (s *Service) sweepTenantText(ctx context.Context, tenantID string, res *Tex
 				return err
 			}
 			res.Expired += n.texts
+			res.Contents += n.contents
 			res.ExpiredScores += n.scores
-			if max(n.texts, n.scores) < textBatch {
+			if max(n.texts, n.contents, n.scores) < textBatch {
 				break
 			}
 		}

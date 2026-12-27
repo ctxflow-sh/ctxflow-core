@@ -136,7 +136,9 @@ func registerTurns(a *api.API, svc *Service) {
 			return &turnDetailOutput{Body: turnDetailBody(out)}, err
 		})
 	registerRead(a, turnsTag, "getTurnText", "turns/{turnRef}/text", "The text of one turn",
-		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true, func(ctx context.Context, t guard.Tenant, in *turnTextInput) (*turnTextOutput, error) {
+		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why. A question the "+
+			"input does not tell has state `not_found` and a `reason`. So does the answer of a step whose model call only called "+
+			"tools, unless the turn span has an output of its own that is not a message dump of a framework: that output is the answer.", true, func(ctx context.Context, t guard.Tenant, in *turnTextInput) (*turnTextOutput, error) {
 			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef, in.Original)
 			return &turnTextOutput{Body: out}, err
 		})

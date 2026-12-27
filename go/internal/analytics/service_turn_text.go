@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -79,6 +80,13 @@ type turnFound struct {
 	thinking       []*textRow
 	calls          []callFound
 	items          []contextFound
+	// need is the rows the question needs of an input that is more than a budget holds, asked the bytes of the question,
+	// and stored the input as it is.
+	need   []*textRow
+	asked  int
+	stored found
+	// read is the values of the input already read, by row id.
+	read map[int64]string
 }
 
 // rows is every row the turn can show.
@@ -131,20 +139,24 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
 	want := wantOf(view, items)
-	all, err := scope.findTexts(ctx, tx, []turnWant{want})
+	all, err := scope.findTexts(ctx, tx, []turnWant{want}, maxResponseTextBytes)
 	if err != nil {
 		return TurnText{}, false, err
 	}
 	f := all[0]
-	fetched := withinBudget(liveRows(f.rows()))
-	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), nil, false)
+	// The original view shows the stored input, so nothing of it is read ahead.
+	if original && f.need != nil {
+		f.prompt, f.need, f.read = f.stored, nil, nil
+	}
+	shown, err := scope.turnValues(ctx, tx, []turnFound{f})
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	show := shownTexts{values: values, fetched: fetched, original: original}
+	show := shown[0]
+	show.original = original
 	out := TurnText{
 		StoreText: store, RetentionDays: days, Prompt: show.question(f.prompt), Answer: show.answer(f.answer),
-		Thinking: show.thinking(f.thinking, f.answer), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
+		Thinking: show.thinking(f.thinking), ToolCalls: make([]ToolCallText, len(f.calls)), ToolCallsTruncated: len(want.every) > maxTextCalls,
 	}
 	for i, c := range f.calls {
 		out.ToolCalls[i] = show.call(c)
@@ -178,23 +190,12 @@ func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []call
 	out := make([]callFound, len(calls))
 	for i, c := range calls {
 		t := callTexts[c.SpanID]
-		out[i] = callFound{id: c.SpanID, in: pickRole(t, semconv.TextInput), out: pickRole(t, semconv.TextOutput), items: perCall[c.SpanID]}
+		out[i] = callFound{id: c.SpanID, in: pickTool(t, semconv.TextInput), out: pickTool(t, semconv.TextOutput), items: perCall[c.SpanID]}
 		if t != nil {
 			out[i].errText = found{row: pickText(t.keyed, []string{ingest.StatusMessageKey})}
 		}
 	}
 	return out
-}
-
-// liveRows is the rows that hold a value still, in order.
-func liveRows(rows []*textRow) []*textRow {
-	var live []*textRow
-	for _, r := range rows {
-		if r != nil && r.Live {
-			live = append(live, r)
-		}
-	}
-	return live
 }
 
 type itemFound struct {
@@ -203,7 +204,7 @@ type itemFound struct {
 }
 
 // findTexts finds the texts of these turns, in the same number of reads however many they are.
-func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWant) ([]turnFound, error) {
+func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWant, budget int64) ([]turnFound, error) {
 	rows, err := s.readRows(ctx, tx, wants)
 	if err != nil {
 		return nil, err
@@ -214,46 +215,286 @@ func (s textScope) findTexts(ctx context.Context, tx db.TenantTx, wants []turnWa
 		root := bySpan(rows[i].root)[w.view.SpanID]
 		out[i].prompt, out[i].answer = pickRole(root, semconv.TextInput), pickRole(root, semconv.TextOutput)
 	}
-	return out, s.fillFromOwnSpans(ctx, tx, wants, out)
+	if err := s.fillFromOwnSpans(ctx, tx, wants, out); err != nil {
+		return nil, err
+	}
+	if err := s.settlePrompts(ctx, tx, out, budget); err != nil {
+		return nil, err
+	}
+	// After the prompts, which set what was read of each turn.
+	return out, s.settleAnswers(ctx, tx, out)
 }
 
-// fillFromOwnSpans gives each turn the roles its root lacks, from its own spans, and the rows that can hold its
-// reasoning, from all of them.
+// dumpPrefixChars is how much of the value of a turn span is read to tell whether it is a message dump.
+const dumpPrefixChars = 64 * 1024
+
+// settleAnswers gives each step turn whose model call only called tools the raw value of its turn span as its answer,
+// unless that value is a framework message dump. It reads the value outside the budget of the response, so that it takes
+// of it only when it is the answer. A dump is told from the start of the value; only one whose start does not tell is
+// read whole.
+func (s textScope) settleAnswers(ctx context.Context, tx db.TenantTx, out []turnFound) error {
+	calls, err := s.toolOnlySteps(ctx, tx, out)
+	if err != nil {
+		return err
+	}
+	undecided, err := s.answerFromTurnSpan(ctx, tx, out, calls, dumpPrefixChars)
+	if err != nil {
+		return err
+	}
+	_, err = s.answerFromTurnSpan(ctx, tx, out, undecided, 0)
+	return err
+}
+
+// answerFromTurnSpan gives these turns the raw value of their turn span as their answer, unless it is a message dump.
+// Of each value it reads the first chars characters, all with 0, and returns the turns that need more of theirs.
+func (s textScope) answerFromTurnSpan(ctx context.Context, tx db.TenantTx, out []turnFound, turns []int, chars int) (undecided []int, err error) {
+	var rows []*textRow
+	ids, limits := map[int64]bool{}, map[int64]int{}
+	for _, i := range turns {
+		for _, r := range liveRows(out[i].answer.otherwise.rows()) {
+			rows, ids[r.ID] = append(rows, r), true
+			if chars > 0 {
+				limits[r.ID] = chars
+			}
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, limits, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range turns {
+		other := *out[i].answer.otherwise
+		value, ok := values[other.row.ID]
+		cut := chars > 0 && utf8.RuneCountInString(value) >= chars
+		switch {
+		case ok && isMessageDump(value, cut || other.row.Truncated):
+		case cut:
+			undecided = append(undecided, i)
+		default:
+			out[i].answer = other
+		}
+	}
+	return undecided, nil
+}
+
+// toolOnlySteps is the step turns that have a raw value of their turn span and whose own model call only called tools.
+func (s textScope) toolOnlySteps(ctx context.Context, tx db.TenantTx, out []turnFound) ([]int, error) {
+	var steps []int
+	var rows []*textRow
+	ids := map[int64]bool{}
+	for i, f := range out {
+		if f.answer.otherwise != nil {
+			own := liveRows(f.answer.rows())
+			steps, rows = append(steps, i), append(rows, own...)
+			maps.Copy(ids, withinBudget(own, maxResponseTextBytes))
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	// What was read of the calls is not read again for the response.
+	for _, i := range steps {
+		if out[i].read == nil {
+			out[i].read = map[int64]string{}
+		}
+		maps.Copy(out[i].read, ownValues(values, out[i].answer.rows()))
+	}
+	show := shownTexts{values: values, fetched: ids}
+	return slices.DeleteFunc(steps, func(i int) bool { return !show.onlyCalls(out[i].answer) }), nil
+}
+
+// settlePrompts keeps, of the texts that can be the input of each turn, the one the question comes from, and says what
+// to read of one that is more than a budget holds. It reads values only for turns with more than one text or with such
+// an input.
+func (s textScope) settlePrompts(ctx context.Context, tx db.TenantTx, out []turnFound, budget int64) error {
+	searches := map[int]*search{}
+	for i, f := range out {
+		if f.prompt.next != nil || overBudget(f.prompt, budget) {
+			q := newSearch(f.prompt, budget)
+			searches[i] = &q
+		}
+	}
+	for len(searches) > 0 {
+		show, err := s.readSearches(ctx, tx, searches)
+		if err != nil {
+			return err
+		}
+		for i, q := range searches {
+			if q.done(show, budget) {
+				out[i].ask(show, *q, budget)
+				delete(searches, i)
+			}
+		}
+	}
+	return nil
+}
+
+// readSearches reads the values each search looks at, all at once.
+func (s textScope) readSearches(ctx context.Context, tx db.TenantTx, searches map[int]*search) (shownTexts, error) {
+	var rows []*textRow
+	ids := map[int64]bool{}
+	for _, q := range searches {
+		read, _ := tailOf(q.at, q.tail)
+		for _, r := range liveRows(read.rows()) {
+			rows, ids[r.ID] = append(rows, r), true
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, ids, nil, false)
+	return shownTexts{values: values, fetched: ids}, err
+}
+
+// turnValues is what a response reads of each turn: the whole values of the rows its budget takes, those the search of
+// its input has read taken from that, the others read, all at once. A turn sees only its own values: a row can be read
+// further for one turn than for another.
+func (s textScope) turnValues(ctx context.Context, tx db.TenantTx, turns []turnFound) ([]shownTexts, error) {
+	out := make([]shownTexts, len(turns))
+	var rows []*textRow
+	missing := map[int64]bool{}
+	for i, f := range turns {
+		live, ids := f.fetched()
+		out[i] = shownTexts{fetched: ids}
+		rows = append(rows, live...)
+		for id := range ids {
+			if _, ok := f.read[id]; !ok {
+				missing[id] = true
+			}
+		}
+	}
+	values, _, err := s.values(ctx, tx, rows, missing, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range turns {
+		out[i].values = map[int64]string{}
+		for id := range out[i].fetched {
+			if value, ok := f.read[id]; ok {
+				out[i].values[id] = value
+			} else if value, ok := values[id]; ok {
+				out[i].values[id] = value
+			}
+		}
+	}
+	return out, nil
+}
+
+// ownValues is the values of these rows.
+func ownValues(values map[int64]string, rows []*textRow) map[int64]string {
+	out := map[int64]string{}
+	for _, r := range rows {
+		if r == nil {
+			continue
+		}
+		if value, ok := values[r.ID]; ok {
+			out[r.ID] = value
+		}
+	}
+	return out
+}
+
+// ask keeps the text a search chose as the input of the turn. Of one that is more than a budget holds, the message of
+// the person and what follows it are read before anything else, when the question itself fits.
+func (f *turnFound) ask(s shownTexts, q search, budget int64) {
+	chosen := q.at
+	chosen.next = nil
+	f.prompt, f.stored = chosen, chosen
+	read, _ := tailOf(chosen, q.tail)
+	if !overBudget(chosen, budget) {
+		f.read = ownValues(s.values, chosen.rows())
+		return
+	}
+	if marked(read) || !s.hasValue(read) {
+		return
+	}
+	question := s.side(read, semconv.TextInput).question()
+	if question.lost != nil || int64(len(question.text)) > budget {
+		return
+	}
+	// A list kept on one row: the row itself is cut to what was read.
+	if len(read.parts) == 0 {
+		f.prompt = read
+	}
+	f.need, f.asked, f.read = liveRows(read.rows()), len(question.text), ownValues(s.values, read.rows())
+}
+
+// promptRows is the rows read for the question.
+func (f turnFound) promptRows() []*textRow {
+	if f.need != nil {
+		return f.need
+	}
+	return f.prompt.rows()
+}
+
+// fetched is the rows of a turn whose values a response reads, and their ids: those that fit its budget. Where the input
+// alone does not, only what the question needs of it is read, and it takes what the question itself takes.
+func (f turnFound) fetched() (rows []*textRow, ids map[int64]bool) {
+	if f.need == nil {
+		rows = liveRows(f.rows())
+		return rows, withinBudget(rows, maxResponseTextBytes)
+	}
+	rest := f
+	rest.prompt = found{}
+	rows = liveRows(rest.rows())
+	ids = withinBudget(rows, int64(maxResponseTextBytes-f.asked))
+	for _, r := range f.need {
+		ids[r.ID] = true
+	}
+	return append(rows, f.need...), ids
+}
+
+// fillFromOwnSpans chooses, for each turn whose span does not settle a role, between its text and that of its own spans
+// (see chooseSide), and gives each turn the rows that can hold its reasoning.
 func (s textScope) fillFromOwnSpans(ctx context.Context, tx db.TenantTx, wants []turnWant, out []turnFound) error {
 	var firsts, lasts, all []turnSpans
 	for i, w := range wants {
 		spans := ownSpansOf(w)
-		if len(spans.SpanIDs) > 0 && out[i].prompt.empty() {
+		out[i].asStep(w.view, spans)
+		// Only a plain raw value settles the question without being read.
+		if len(spans.SpanIDs) > 0 && out[i].prompt.rank != rankRawText {
 			firsts = append(firsts, spans)
 		}
-		if len(spans.SpanIDs) > 0 && out[i].answer.empty() {
+		if len(spans.SpanIDs) > 0 && needsOwn(out[i].answer) {
 			lasts = append(lasts, spans)
 		}
 		spans.SpanIDs = append([]string{w.view.SpanID}, spans.SpanIDs...)
 		all = append(all, spans)
 	}
-	prompts, err := s.fallback(ctx, tx, firsts, semconv.TextInput, true)
+	prompts, err := s.sideRows(ctx, tx, firsts, semconv.TextInput, true, allMessages)
 	if err != nil {
 		return err
 	}
-	answers, err := s.fallback(ctx, tx, lasts, semconv.TextOutput, false)
+	answers, err := s.sideRows(ctx, tx, lasts, semconv.TextOutput, false, allMessages)
 	if err != nil {
 		return err
 	}
-	thinking, err := s.thinkingRows(ctx, tx, all, fallbackKeys(semconv.TextOutput))
+	thinking, err := s.thinkingRows(ctx, tx, all)
 	if err != nil {
 		return err
 	}
 	for i, w := range wants {
-		if r := prompts[w.view.Ref]; len(r) > 0 {
-			out[i].prompt = ownRole(r, semconv.TextInput)
+		out[i].prompt = chooseSide(out[i].prompt, ownRole(prompts[w.view.Ref], semconv.TextInput))
+		out[i].answer = chooseSide(out[i].answer, ownAnswer(w, answers[w.view.Ref], out[i].answer))
+		for _, r := range thinking[w.view.Ref] {
+			out[i].thinking = append(out[i].thinking, &r)
 		}
-		if r := answers[w.view.Ref]; len(r) > 0 {
-			out[i].answer = ownRole(r, semconv.TextOutput)
-		}
-		out[i].thinking = latestRows(thinking[w.view.Ref])
 	}
 	return nil
+}
+
+// asStep puts the texts of the turn span in the order they have in a step turn, when the turn is one (see isStep).
+func (f *turnFound) asStep(view TurnView, own turnSpans) {
+	if isStep(view, own) {
+		f.prompt, f.answer = stepTexts(f.prompt), stepTexts(f.answer)
+	}
+}
+
+// ownAnswer is the output of the turn's own span among its rows (see stepAnswer).
+func ownAnswer(w turnWant, rows []textRow, root found) found {
+	out := ownRole(rows, semconv.TextOutput)
+	if isStep(w.view, ownSpansOf(w)) {
+		return stepAnswer(out, root)
+	}
+	return out
 }
 
 // ownSpansOf is the LLM calls of a turn outside its tool calls.
@@ -265,30 +506,12 @@ func ownSpansOf(w turnWant) turnSpans {
 	return turnSpans{Turn: w.view.Ref, TraceID: w.view.TraceID, SpanIDs: ownLlmSpans(w.view.Trace, w.view.SpanID, calls)}
 }
 
-// ownRole is the text of a role among the rows of the own spans: that of the span of the first row.
+// ownRole is the text of a role among the rows of one span.
 func ownRole(rows []textRow, role semconv.TextRole) found {
-	span := rows[0].SpanID
-	var mine []textRow
-	for _, r := range rows {
-		if r.SpanID == span {
-			mine = append(mine, r)
-		}
+	if len(rows) == 0 {
+		return found{}
 	}
-	return pickRole(bySpan(mine)[span], role)
-}
-
-// latestRows keeps the latest copy of each (span, key), in the order each first appears.
-func latestRows(rows []textRow) []*textRow {
-	latest := bySpan(rows)
-	seen := map[*textRow]bool{}
-	var out []*textRow
-	for _, r := range rows {
-		if l := latest[r.SpanID].keyed[semconv.NormalizeKey(r.Key)]; l != nil && !seen[l] {
-			seen[l] = true
-			out = append(out, l)
-		}
-	}
-	return out
+	return pickRole(bySpan(rows)[rows[0].SpanID], role)
 }
 
 // readRows reads the rows these turns show, turn by turn: the root's inputs and outputs, those of the calls shown, the
@@ -336,7 +559,7 @@ func (s textScope) readItemRows(ctx context.Context, tx db.TenantTx, traceIDs []
 		return out, nil
 	}
 	seqs, pairs := itemKeyPairs(shown)
-	rows, err := s.rowsByPair(ctx, tx, traceIDs, seqs, pairs, limit+1)
+	rows, cut, err := s.rowsByPair(ctx, tx, traceIDs, seqs, pairs, limit)
 	if err != nil {
 		return out, err
 	}
@@ -344,7 +567,7 @@ func (s textScope) readItemRows(ctx context.Context, tx db.TenantTx, traceIDs []
 	if err != nil {
 		return out, err
 	}
-	out.cut = len(rows) > limit
-	out.bySeq = bySeqKey(slices.Concat(rows[:min(len(rows), limit)], markers))
+	out.cut = cut
+	out.bySeq = bySeqKey(slices.Concat(rows, markers))
 	return out, nil
 }

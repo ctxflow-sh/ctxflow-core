@@ -3,7 +3,7 @@ package retention
 // Batch sizes and run budgets of the sweeps. They bound one transaction and one run, so a big backlog goes on at the
 // next runs and does not hold back the other organizations.
 const (
-	// textBatch is the span_text rows, and the scores, one transaction expires.
+	// textBatch is the span_text rows, and the scores, one transaction expires, and the contents it deletes.
 	textBatch = 1000
 	// textBatchesPerTenant is the batches one organization may run per run for its text.
 	textBatchesPerTenant = 20

@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"cmp"
 	"math/big"
 	"regexp"
 	"slices"
@@ -54,7 +55,7 @@ func validateList(where string, list []KeyValue) error {
 // this order: unknown and too long keys are left out; then every other attribute, whatever its position, has its
 // AnyValue structure checked (one member, int64 range, base64) and its known keys validated against the semantic
 // conventions, so an invalid known value rejects the request even when it holds content; then check; last the count
-// cap and the value limits on what the ledger keeps.
+// value limits on what the ledger keeps.
 func trimList(where string, list []KeyValue, tally *Tally, check func([]KeyValue) ([]KeyValue, error), dropKeys map[string]struct{}) (trimmed, error) {
 	keys := trimKeys(list, tally, dropKeys)
 	if _, err := attributesToPayload(keys.kept, 1); err != nil {
@@ -67,9 +68,8 @@ func trimList(where string, list []KeyValue, tally *Tally, check func([]KeyValue
 	if err != nil {
 		return trimmed{}, err
 	}
-	count := capCount(checked, tally)
-	values := trimValues(count.kept, tally)
-	return trimmed{kept: values.kept, dropped: keys.dropped + count.dropped + values.dropped}, nil
+	values := trimValues(checked, tally)
+	return trimmed{kept: values.kept, dropped: keys.dropped + values.dropped}, nil
 }
 
 // checkAttributes is a list where content always rejects the request (resource and scope: shared by many spans).
@@ -88,7 +88,6 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 		if err != nil {
 			return nil, err
 		}
-		// Before the content: the row cap keeps the first rows, and a part of reasoning must never be kept without its mark.
 		*content = append(*content, reasoningMarks(parts, location, position)...)
 		for _, attribute := range parts.content {
 			// The stored text never holds a URL secret (query, fragment, userinfo).
@@ -103,10 +102,9 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 	if err != nil {
 		return trimmed{}, err
 	}
-	// Hashes and URL parts of what was taken off, added after the caps: they are the core's, not the producer's.
+	// Hashes and URL parts of what was taken off, added after the limits: they are the core's, not the producer's.
 	if location == LocationSpan {
-		documents, left := derivedGenAIDocuments(split, tally)
-		result.dropped += left
+		documents := derivedGenAIDocuments(split)
 		hashes := append(derivedHashes(split), documents...)
 		parts := derivedURLParts(split, result.kept)
 		result.kept = append(append(result.kept, hashes...), parts...)
@@ -166,6 +164,32 @@ func eventAttributes(e Event) []KeyValue {
 		return e.Attributes
 	}
 	return out
+}
+
+// eventOrder is the order the texts of the events of a span are taken in: that of the events, but for the choices of a
+// reply, which take the places of the choice events in the order of their `index`. A reader joins the choices in the
+// order their texts were stored.
+func eventOrder(events []Event) []int {
+	order := make([]int, len(events))
+	index := map[int]int64{}
+	var places []int
+	for i, e := range events {
+		order[i] = i
+		if e.Name != "gen_ai.choice" {
+			continue
+		}
+		at := slices.IndexFunc(e.Attributes, func(a KeyValue) bool { return a.Key == "index" })
+		if at >= 0 && e.Attributes[at].Value.Int != nil {
+			index[i] = e.Attributes[at].Value.Int.Int64()
+			places = append(places, i)
+		}
+	}
+	ordered := slices.Clone(places)
+	slices.SortStableFunc(ordered, func(a, b int) int { return cmp.Compare(index[a], index[b]) })
+	for n, place := range places {
+		order[place] = ordered[n]
+	}
+	return order
 }
 
 // keptLists are the attribute lists of a span as the ledger keeps them (content taken off), with the attributes left
@@ -253,19 +277,16 @@ func keptAt(list []trimmed, i int) trimmed {
 	return trimmed{}
 }
 
-// assertCounts counts spans, events and links before any body is built; over a cap is TooLargeError.
+// assertCounts counts events and links before any body is built; over a cap is TooLargeError.
 func assertCounts(request *TraceRequest, limits Limits) error {
-	spans, events, links := 0, 0, 0
+	events, links := 0, 0
 	for _, resource := range request.ResourceSpans {
 		for _, scope := range resource.ScopeSpans {
-			spans += len(scope.Spans)
 			for _, span := range scope.Spans {
 				events += len(span.Events)
 				links += len(span.Links)
 			}
 			switch {
-			case spans > maxSpans:
-				return tooLarge("too many spans")
 			case events > limits.MaxEvents:
 				return tooLarge("too many span events")
 			case links > limits.MaxLinks:
@@ -295,12 +316,13 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 	if kept.span, err = keptAttributes(where, span.Attributes, counter, tally, &content, LocationSpan, 0); err != nil {
 		return kept, nil, err
 	}
-	for i, e := range span.Events {
-		t, err := keptAttributes(where+" event "+itoa(i), eventAttributes(e), counter, tally, &content, LocationEvent, i)
+	kept.events = make([]trimmed, len(span.Events))
+	for _, i := range eventOrder(span.Events) {
+		t, err := keptAttributes(where+" event "+itoa(i), eventAttributes(span.Events[i]), counter, tally, &content, LocationEvent, i)
 		if err != nil {
 			return kept, nil, err
 		}
-		kept.events = append(kept.events, t)
+		kept.events[i] = t
 	}
 	for i, l := range span.Links {
 		t, err := keptAttributes(where+" link "+itoa(i), l.Attributes, counter, tally, &content, LocationLink, i)
@@ -326,15 +348,16 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 	return kept, content, nil
 }
 
-// storableDrafts is the texts of a span under the caps; a text the database cannot store rejects the request.
-func storableDrafts(content []rawText, rows *int) ([]spantext.Text, error) {
-	drafts := draftTexts(content, rows)
-	for _, d := range drafts {
-		if err := storableText(d); err != nil {
-			return nil, err
+// storableDrafts splits the texts of a span in contents; a text the database cannot store rejects the request.
+// *hashes is the content hashes the request has left.
+func storableDrafts(drafts []spantext.Text, hashes *int) error {
+	for i := range drafts {
+		if err := storableText(drafts[i]); err != nil {
+			return err
 		}
+		splitDraft(&drafts[i], hashes)
 	}
-	return drafts, nil
+	return nil
 }
 
 // startMillis is the start of a span from its startTimeUnixNano in milliseconds; 0 when it did not say.
@@ -352,7 +375,7 @@ type batchBuilder struct {
 	storeText bool
 	counter   attributeCounter
 	tally     *Tally
-	rows      int
+	hashes    int
 	out       Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
@@ -369,7 +392,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 	if err := assertCounts(request, limits); err != nil {
 		return Result{}, err
 	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), rows: maxTextRowsPerRequest, scored: map[evaluationKey]int{}}
+	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -434,9 +457,6 @@ func (b *batchBuilder) scope(scope ScopeSpans, resourceRef int) error {
 
 func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	where := "span " + itoa(len(b.out.Batch.Spans))
-	if len(b.out.Batch.Spans) >= maxSpans {
-		return tooLarge("too many spans")
-	}
 	kept, content, err := splitSpan(span, where, &b.counter, b.tally, b.storeText)
 	if err != nil {
 		return err
@@ -451,8 +471,8 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		drafts, err := storableDrafts(content, &b.rows)
-		if err != nil {
+		drafts := draftsOf(content)
+		if err := storableDrafts(drafts, &b.hashes); err != nil {
 			return err
 		}
 		b.out.Texts = append(b.out.Texts, spantext.SpanTexts{

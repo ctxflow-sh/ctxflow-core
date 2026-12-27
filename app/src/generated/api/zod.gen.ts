@@ -207,6 +207,14 @@ export const zAnalyticsChatText = z.object({
     cut: z.boolean(),
     keptBytes: z.int().optional(),
     key: z.string().nullable(),
+    reason: z.enum([
+        'answered',
+        'no_person',
+        'no_role',
+        'cut_after',
+        'cut_before',
+        'tool_calls_only'
+    ]).optional(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
         'stored',
@@ -215,7 +223,8 @@ export const zAnalyticsChatText = z.object({
         'over_cap',
         'not_received',
         'not_shown',
-        'no_text'
+        'no_text',
+        'not_found'
     ]),
     text: z.string().nullable()
 });
@@ -1992,6 +2001,14 @@ export const zAnalyticsTextValue = z.object({
     bytes: z.int().nullable(),
     keptBytes: z.int().optional(),
     key: z.string().nullable(),
+    reason: z.enum([
+        'answered',
+        'no_person',
+        'no_role',
+        'cut_after',
+        'cut_before',
+        'tool_calls_only'
+    ]).optional(),
     receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
         'stored',
@@ -2000,7 +2017,8 @@ export const zAnalyticsTextValue = z.object({
         'over_cap',
         'not_received',
         'not_shown',
-        'no_text'
+        'no_text',
+        'not_found'
     ]),
     text: z.string().nullable()
 });
@@ -4490,6 +4508,14 @@ export const zAnalyticsChatBody = z.object({
 
 export const zAnalyticsConversationAnswer = z.object({
     question: z.string(),
+    questionState: z.literal('not_found').optional(),
+    reason: z.enum([
+        'answered',
+        'no_person',
+        'no_role',
+        'cut_after',
+        'cut_before'
+    ]).optional(),
     scores: z.array(zScoreBody),
     scoresTruncated: z.boolean(),
     seq: z.int(),

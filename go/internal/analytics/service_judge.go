@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 
@@ -67,6 +66,9 @@ func partOf(v TextValue) evals.Part {
 	switch {
 	case (v.State == "stored" || v.State == stateNoText) && v.Text != nil:
 		return evals.Part{Text: *v.Text}
+	// Old data cut at the cap stays a cut text for the judge.
+	case v.State == stateNotFound && v.Reason != reasonCutAfter && v.Reason != reasonCutBefore:
+		return evals.Part{Missing: evals.SkipNoQuestion}
 	case v.State == "expired":
 		return evals.Part{Missing: evals.SkipTextExpired}
 	case v.State == stateNotReceived:
@@ -175,15 +177,11 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 		wants[i].context = deliveries[i].contextOf(judgedItems(deliveries[i], retrievals), contextLimits{maxItemRows, maxItemRows})
 	}
 	scope := textScope{env: env, liveFrom: liveFrom}
-	texts, err := scope.findTexts(ctx, tx, wants)
+	texts, err := scope.findTexts(ctx, tx, wants, maxResponseTextBytes)
 	if err != nil {
 		return nil, err
 	}
-	fetched := map[int64]bool{}
-	for _, f := range texts {
-		maps.Copy(fetched, withinBudget(liveRows(f.rows())))
-	}
-	values, _, err := scope.values(ctx, tx, slices.Sorted(maps.Keys(fetched)), nil, false)
+	shown, err := scope.turnValues(ctx, tx, texts)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +191,7 @@ func turnMaterials(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	}
 	out := make([]evals.TurnMaterial, len(views))
 	for i, w := range wants {
-		out[i] = materialOf(w, texts[i], items[i], shownTexts{values: values, fetched: fetched})
+		out[i] = materialOf(w, texts[i], items[i], shown[i])
 	}
 	return out, nil
 }

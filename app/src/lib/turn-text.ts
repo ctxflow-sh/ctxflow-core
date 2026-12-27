@@ -89,6 +89,19 @@ export function callTexts(
   );
 }
 
+/** Why a turn does not tell its question, or its answer. */
+const NOT_FOUND_REASONS: Record<NonNullable<TextValue["reason"]>, string> = {
+  answered:
+    "No question: the model already answered the person's last message.",
+  no_person: "No question: the input holds no message of the person.",
+  no_role: "No question: the messages of the input name no role.",
+  cut_after:
+    "No question: the input was cut in or after the person's last message.",
+  cut_before:
+    "No question: the person's message is lost with the cut part of the input.",
+  tool_calls_only: "No answer: the model only called tools.",
+};
+
 /**
  * Why a text is missing, in one line; null when there is text. `undefined` means the texts are
  * loading, null that they could not be loaded.
@@ -104,10 +117,14 @@ export function textReason(
     case "stored":
     case "truncated":
       return null;
+    case "not_found":
+      return v.reason === undefined
+        ? "No question found."
+        : NOT_FOUND_REASONS[v.reason];
     case "expired":
       return `Text expired: the project keeps text ${plural(retentionDays, "day")}.`;
     case "over_cap":
-      return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
+      return `Not stored: this step or its request sent more texts than are stored (${formatBytes(v.bytes ?? 0)} here).`;
     case "not_shown":
       return "Not shown: the turn has more text than one page holds, or its format could not be read.";
     case "no_text":
@@ -120,39 +137,33 @@ export function textReason(
   return null;
 }
 
-/** A truncated question with no text is one that is not known. */
-function unknownQuestion(v: TextValue): boolean {
-  return v.state === "truncated" && v.text === "";
-}
-
-/** The line that stands for a question with no text to show; null when there is one. */
-export function questionReason(
-  v: TextValue | null | undefined,
-  storeText: boolean,
-  retentionDays: number,
-): string | null {
-  if (v && unknownQuestion(v)) {
-    return "The question is not known: the input was cut, or the person's last message is not in it.";
-  }
-  return textReason(v, storeText, retentionDays);
-}
-
-/** The note for a text cut at the per-attribute cap; null when nothing of the stored value was left out. */
+/**
+ * The note under a text that is not whole: the start of a text cut when it was stored (by earlier versions only), or the
+ * messages left out by the text limits of earlier versions; null when nothing of the value was left out.
+ */
 export function truncatedNote(v: TextValue): string | null {
-  if (v.state !== "truncated") return null;
-  // With no text and no kept size, nothing of a stored value was cut.
-  if (v.keptBytes === undefined && !v.text) return null;
+  if (v.state !== "truncated" && v.state !== "not_found") return null;
+  // With no kept size, nothing of a stored value was cut.
+  if (v.keptBytes === undefined && (v.state === "not_found" || !v.text)) {
+    return null;
+  }
   const kept = v.keptBytes ?? utf8Bytes(v.text ?? "");
   const received = v.bytes ?? 0;
-  if (kept >= received) return null;
-  return `First ${formatBytes(kept)} of ${formatBytes(received)} kept.`;
+  if (kept < received) {
+    return `First ${formatBytes(kept)} of ${formatBytes(received)} kept.`;
+  }
+  // Truncated with every kept message whole: whole messages are missing.
+  return v.state === "truncated" ? MESSAGES_LEFT_OUT : null;
 }
+
+const MESSAGES_LEFT_OUT =
+  "Some messages were not stored: this step or its request sent more texts than are stored.";
 
 /** How a question is named where only its text is shown. */
 export function questionName(v: TextValue): string {
   if (v.text) return v.text;
   if (v.text === null) return "a question with no stored text";
-  return unknownQuestion(v)
+  return v.state === "not_found"
     ? "a question that is not known"
     : "a question with no text";
 }

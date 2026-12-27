@@ -45,6 +45,7 @@ func UseSchema(schema string) {
 	SpanLink = SpanLink.FromSchema(schema)
 	SpanRebuildCursor = SpanRebuildCursor.FromSchema(schema)
 	SpanText = SpanText.FromSchema(schema)
+	SpanTextContent = SpanTextContent.FromSchema(schema)
 	UsageCounter = UsageCounter.FromSchema(schema)
 	User = User.FromSchema(schema)
 	Verification = Verification.FromSchema(schema)

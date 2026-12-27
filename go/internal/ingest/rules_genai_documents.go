@@ -24,38 +24,20 @@ const (
 	genAIDocumentsKey    = "gen_ai.retrieval.documents"
 	derivedDocumentsHead = "ctxflow_core.derived." + genAIDocumentsKey + "."
 	derivedHashHead      = derivedHashPrefix + genAIDocumentsKey + "."
-	// maxDerivedDocuments bounds the positions that get attributes: the same index bound as the projection.
-	maxDerivedDocuments = 10_000
 )
 
-// derivedGenAIDocuments is the derived attributes of the `gen_ai.retrieval.documents` attributes of a span, and how many
-// documents it left out. It gives at most attributesPerList attributes and documents below maxDerivedDocuments: the
-// first documents that fit, each with all its attributes, so a document is never cut in the middle. Every document left
-// out is counted in the tally (over_limit) and in the returned number, which the caller adds to the dropped attributes
-// of the span, like the cap of the attributes a producer writes for the same documents.
-func derivedGenAIDocuments(content []KeyValue, tally *Tally) (out []KeyValue, dropped int) {
+// derivedGenAIDocuments is the derived attributes of the `gen_ai.retrieval.documents` attributes of a span.
+func derivedGenAIDocuments(content []KeyValue) (out []KeyValue) {
 	for _, a := range content {
 		if normalizeKey(a.Key) != genAIDocumentsKey || a.Value == nil {
 			continue
 		}
-		docs := genAIDocuments(a.Value)
-		for i, doc := range docs {
-			var attrs []KeyValue
-			if i < maxDerivedDocuments {
-				attrs = doc.attributes(strconv.Itoa(i))
-			}
-			if i >= maxDerivedDocuments || len(out)+len(attrs) > attributesPerList {
-				dropped = len(docs) - i
-				break
-			}
-			out = append(out, attrs...)
+		for i, doc := range genAIDocuments(a.Value) {
+			out = append(out, doc.attributes(strconv.Itoa(i))...)
 		}
 		break
 	}
-	if dropped > 0 {
-		tally.Add(ReasonOverLimit, genAIDocumentsKey, int64(dropped))
-	}
-	return out, dropped
+	return out
 }
 
 // genAIDocument is the members of one document that the core reads.

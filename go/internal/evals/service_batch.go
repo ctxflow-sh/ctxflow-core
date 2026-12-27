@@ -25,6 +25,8 @@ type BatchOptions struct {
 	CreatedBy string
 	// EvaluatorRunID is the run that made judge scores.
 	EvaluatorRunID *string
+	// WholeComments accepts a comment of any size; the caller bounds it and checks that it can be stored.
+	WholeComments bool
 }
 
 // FieldLimits returns the limits a write that creates fields must stay within. It is read before the transaction of the
@@ -45,7 +47,11 @@ func (s *Service) WriteEach(ctx context.Context, tx db.TenantTx, env db.Environm
 	var sound []int
 	for i, e := range entries {
 		var issues issueSet
-		checkInput(&issues, e.ScoreInput, i)
+		checked := e.ScoreInput
+		if o.WholeComments {
+			checked.Comment = ""
+		}
+		checkInput(&issues, checked, i)
 		checkRef(&issues, e.Author, "scores", i, "author")
 		if err := issues.err(); err != nil {
 			failed = append(failed, newFailed(i, reasonOf(err)))

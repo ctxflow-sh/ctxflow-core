@@ -134,7 +134,7 @@ func assertTextLedger(t *testing.T, tenant harness.Tenant, on bool) {
 // environment is the one of that key: the gated keys are not counted as left out.
 func (f *ingestSuite) assertGatedKeysNotCounted(t *testing.T, cookie string, tenant harness.Tenant) {
 	t.Helper()
-	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("cccccccccccccc09", str("ctxflow.marker", "x"))), harness.WireJSON)
+	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("cccccccccccccc09", str("ctxflow.marker", "x"))), "1 attribute left out: unknown or reserved key")
 	f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total > 0 })
 	counted := f.ignored(t, cookie, tenant)
 	harness.Equal(t, "left-out total", counted.Total, 1)

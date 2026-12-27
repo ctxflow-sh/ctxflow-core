@@ -24,19 +24,21 @@ func textTurnRef(traceID string) string { return traceID + "-0000000000000001" }
 
 // textTurnBody is an OTLP request with one agent turn (prompt and answer) whose root span is 0000000000000001.
 func textTurnBody(traceID, prompt, answer string) map[string]any {
+	return textSpanBody(traceID, harness.Attribute("input.value", prompt), harness.Attribute("output.value", answer))
+}
+
+// textSpanBody is an OTLP request with one agent turn whose root span is 0000000000000001 and carries the attributes.
+func textSpanBody(traceID string, attributes ...harness.KeyValue) map[string]any {
 	now := time.Now()
 	return harness.ExportRequest(harness.ExportOptions{
 		Resource: []harness.KeyValue{harness.Attribute("service.name", "text-it")},
 		Scope:    map[string]any{"name": "it.text"},
 		Spans: []harness.OTLPSpan{harness.WireSpan(harness.WireSpanOptions{
 			TraceID: traceID, SpanID: "0000000000000001", Name: "agent",
-			Start:  fmt.Sprint(now.UnixMilli() * 1_000_000),
-			End:    fmt.Sprint(now.Add(500*time.Millisecond).UnixMilli() * 1_000_000),
-			Status: map[string]any{"code": 1},
-			Attributes: []harness.KeyValue{
-				harness.Attribute("openinference.span.kind", "AGENT"),
-				harness.Attribute("input.value", prompt), harness.Attribute("output.value", answer),
-			},
+			Start:      fmt.Sprint(now.UnixMilli() * 1_000_000),
+			End:        fmt.Sprint(now.Add(500*time.Millisecond).UnixMilli() * 1_000_000),
+			Status:     map[string]any{"code": 1},
+			Attributes: append([]harness.KeyValue{harness.Attribute("openinference.span.kind", "AGENT")}, attributes...),
 		})},
 	})
 }

@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
+	"math"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -40,58 +41,50 @@ func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, traceIDs, spa
 	if err != nil {
 		return nil, fmt.Errorf("text rows: %w", err)
 	}
-	return textRowsOf(rows), nil
+	return textRowsOf(shapedOf(rows), allMessages), nil
 }
 
-func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, pairs []string, limit int) ([]textRow, error) {
+// rowsByPair reads at most limit rows of the items; cut is true when there were more.
+func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, pairs []string, limit int) (values []textRow, cut bool, err error) {
 	rows, err := New(db.Q(tx)).TextRowsByPair(ctx, TextRowsByPairParams{
 		LiveFrom: s.liveFrom, TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, TraceIds: traceIDs,
-		Floor: s.env.ReceivedFrom(), Seqs: seqs, Pairs: pairs, RowLimit: wire.Int32(limit),
+		Floor: s.env.ReceivedFrom(), Seqs: seqs, Pairs: pairs, RowLimit: wire.Int32(limit + 1),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("item text rows: %w", err)
+		return nil, false, fmt.Errorf("item text rows: %w", err)
 	}
-	return textRowsOf(rows), nil
+	values = textRowsOf(storedOf(rows), allMessages)
+	if len(values) > limit {
+		return values[:limit], true, nil
+	}
+	return values, false, nil
 }
 
 func (s textScope) markers(ctx context.Context, tx db.TenantTx, traceIDs []string, seqs []int64, key string) ([]textRow, error) {
 	rows, err := New(db.Q(tx)).TextOmittedMarkers(ctx, TextOmittedMarkersParams{
-		LiveFrom: s.liveFrom, TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, TraceIds: traceIDs,
+		TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, TraceIds: traceIDs,
 		Seqs: seqs, OmittedKey: key, Floor: s.env.ReceivedFrom(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("text markers: %w", err)
 	}
-	return textRowsOf(rows), nil
-}
-
-// textRowsOf is the rows of a text read, as text rows.
-func textRowsOf[R TextRowsBySpanRow | TextRowsByPairRow | TextOmittedMarkersRow](rows []R) []textRow {
-	out := make([]textRow, len(rows))
-	for i, r := range rows {
-		out[i] = textRow(r)
-	}
-	return out
+	return textRowsOf(storedOf(rows), allMessages), nil
 }
 
 // turnRows is the rows of a read made for many turns at once, by turn ref.
 type turnRows map[string][]textRow
 
-// turnRowsOf is the rows read for many turns, by turn ref.
-func turnRowsOf(rows []TextFallbackRowsRow) turnRows {
-	out := turnRows{}
+// turnRowsOf is the rows read for many turns, by turn ref; tail is as in textRowsOf.
+func turnRowsOf(rows []storedRow, tail int64) turnRows {
+	perTurn := map[string][]storedRow{}
 	for _, r := range rows {
-		out[r.Turn] = append(out[r.Turn], textRowOf(r))
+		perTurn[r.Turn] = append(perTurn[r.Turn], r)
+	}
+	out := turnRows{}
+	for turn, stored := range perTurn {
+		out[turn] = textRowsOf(stored, tail)
 	}
 	return out
-}
-
-// textRowOf is the row of a text that a read returned.
-func textRowOf(r TextFallbackRowsRow) textRow {
-	return textRow{
-		ID: r.ID, Seq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, Location: r.Location, Position: r.Position, Key: r.Key,
-		Bytes: r.Bytes, Truncated: r.Truncated, ReceivedAt: r.ReceivedAt, OmittedKeys: r.OmittedKeys, Live: r.Live, Expired: r.Expired,
-	}
 }
 
 // wantedJSON is the spans a read asks for, as the JSON list its query takes.
@@ -104,7 +97,7 @@ func wantedJSON(wanted any) ([]byte, error) {
 }
 
 // readTurnRows reads rows for the turns wanted with one of the queries that take them as a JSON list, by turn ref.
-func readTurnRows(wanted []turnSpans, read func(spans []byte) ([]TextFallbackRowsRow, error)) (turnRows, error) {
+func readTurnRows(wanted []turnSpans, tail int64, read func(spans []byte) ([]storedRow, error)) (turnRows, error) {
 	if len(wanted) == 0 {
 		return turnRows{}, nil
 	}
@@ -116,60 +109,63 @@ func readTurnRows(wanted []turnSpans, read func(spans []byte) ([]TextFallbackRow
 	if err != nil {
 		return nil, fmt.Errorf("turn text rows: %w", err)
 	}
-	return turnRowsOf(rows), nil
+	return turnRowsOf(rows, tail), nil
 }
 
-// fallback reads, for each turn wanted, the rows of one role of its own spans, by turn ref: those of the latest copy of
-// the span that starts first (or last) among the ones that have a text of the role.
-func (s textScope) fallback(ctx context.Context, tx db.TenantTx, wanted []turnSpans, role semconv.TextRole, first bool) (turnRows, error) {
-	return readTurnRows(wanted, func(spans []byte) ([]TextFallbackRowsRow, error) {
-		return New(db.Q(tx)).TextFallbackRows(ctx, TextFallbackRowsParams{
+// allMessages is the tail of a side read that leaves no message out.
+const allMessages = math.MaxInt32
+
+// sideRows reads, for each turn wanted, the rows of one role of one of the spans wanted, by turn ref: those of the latest
+// copy of the span that starts first (or last) among the ones that have a text of the role, or an omitted marker that
+// stands for one. Of its messages, only the last tail of each list.
+func (s textScope) sideRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, role semconv.TextRole, first bool, tail int64) (turnRows, error) {
+	keys, patterns, eventKeys := roleKeys(role)
+	// A model call that only called tools has an output, though it wrote no text.
+	calls := []string{}
+	if role == semconv.TextOutput {
+		keys, calls = fallbackKeys(role), []string{semconv.IndexedCallKeyPattern(role)}
+	}
+	return readTurnRows(wanted, tail, func(spans []byte) ([]storedRow, error) {
+		rows, err := New(db.Q(tx)).TextSideRows(ctx, TextSideRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
-			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: fallbackKeys(role), KeyPattern: semconv.IndexedMessageKeyPattern(role),
-			EventKeys: semconv.EventTextKeys(role), First: first, RowLimit: fallbackRows,
+			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, KeyPatterns: patterns, CallPatterns: calls,
+			EventKeys: eventKeys, OmittedKey: ingest.OmittedTextKey, ListKeys: semconv.MessageListKeys(), WrappedKeys: semconv.WrappedListKeys(), Tail: tail, First: first,
 		})
+		return shapedOf(rows), err
 	})
 }
 
-// thinkingRows reads, for each turn wanted, the rows of keys of its spans whose live value is or names reasoning.
-func (s textScope) thinkingRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans, keys []string) (turnRows, error) {
-	return readTurnRows(wanted, func(spans []byte) ([]TextFallbackRowsRow, error) {
+// thinkingRows reads, for each turn wanted, the rows of the outputs of its spans whose live value is or names reasoning.
+func (s textScope) thinkingRows(ctx context.Context, tx db.TenantTx, wanted []turnSpans) (turnRows, error) {
+	_, _, eventKeys := roleKeys(semconv.TextOutput)
+	return readTurnRows(wanted, allMessages, func(spans []byte) ([]storedRow, error) {
 		rows, err := New(db.Q(tx)).ThinkingRows(ctx, ThinkingRowsParams{
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
-			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, RowLimit: thinkingRowLimit,
+			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: fallbackKeys(semconv.TextOutput),
+			KeyPattern: semconv.IndexedMessageKeyPattern(semconv.TextOutput), EventKeys: eventKeys, RowLimit: thinkingRowLimit,
 		})
-		converted := make([]TextFallbackRowsRow, len(rows))
-		for i, r := range rows {
-			converted[i] = TextFallbackRowsRow(r)
-		}
-		return converted, err
+		return storedOf(rows), err
 	})
 }
 
-// values reads the values of these rows, each cut to its limit (see TextValues), and the bytes a reader sends of each;
-// with sizesOnly no value is read out.
-func (s textScope) values(ctx context.Context, tx db.TenantTx, ids []int64, limits map[int64]int, sizesOnly bool) (texts map[int64]string, sizes map[int64]int, err error) {
-	texts, sizes = map[int64]string{}, map[int64]int{}
-	if len(ids) == 0 {
-		return texts, sizes, nil
+// values reads the values of the rows whose id is in ids, each cut to its limit (see TextValues), and the bytes a
+// reader sends of each; with sizesOnly no value is read out.
+func (s textScope) values(ctx context.Context, tx db.TenantTx, rows []*textRow, ids map[int64]bool, limits map[int64]int, sizesOnly bool) (texts map[int64]string, sizes map[int64]int, err error) {
+	wanted := wantedValues(rows, ids, limits)
+	if len(wanted) == 0 {
+		return map[int64]string{}, map[int64]int{}, nil
 	}
-	cuts := map[string]int{}
-	for id, limit := range limits {
-		cuts[strconv.FormatInt(id, 10)] = limit
-	}
-	encoded, err := json.Marshal(cuts)
+	encoded, err := json.Marshal(wanted)
 	if err != nil {
-		return nil, nil, fmt.Errorf("text limits: %w", err)
+		return nil, nil, fmt.Errorf("wanted values: %w", err)
 	}
-	rows, err := New(db.Q(tx)).TextValues(ctx, TextValuesParams{
-		TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Ids: ids, LiveFrom: s.liveFrom,
-		Floor: s.env.ReceivedFrom(), Limits: encoded, SizesOnly: sizesOnly,
+	pieces, err := New(db.Q(tx)).TextValues(ctx, TextValuesParams{
+		TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, LiveFrom: s.liveFrom,
+		Floor: s.env.ReceivedFrom(), Wanted: encoded, SizesOnly: sizesOnly,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("text values: %w", err)
 	}
-	for _, r := range rows {
-		texts[r.ID], sizes[r.ID] = r.Value, int(r.Size)
-	}
+	texts, sizes = joinValues(pieces)
 	return texts, sizes, nil
 }
