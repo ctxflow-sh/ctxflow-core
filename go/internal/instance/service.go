@@ -32,6 +32,11 @@ type Meter interface {
 	DailyUsed(ctx context.Context, tenantID string, name limits.Name, at time.Time) (int64, error)
 }
 
+// DemoAgent says whether the demo agent service can chat; the demoagent client implements it.
+type DemoAgent interface {
+	Chat(ctx context.Context) bool
+}
+
 // Service holds the use cases of the instance module.
 type Service struct {
 	repo  *Repo
@@ -39,7 +44,7 @@ type Service struct {
 	ent   Entitler
 	meter Meter
 	log   *slog.Logger
-	demo  *demoProbe
+	demo  DemoAgent
 	now   func() time.Time
 	// onPending is called, without waiting, when the rebuild status finds chains pending.
 	onPending func()
@@ -49,9 +54,9 @@ type Service struct {
 // before the service serves requests.
 func (s *Service) OnRebuildPending(f func()) { s.onPending = f }
 
-// NewService returns a Service that reads through repo.
-func NewService(repo *Repo, cfg Config, ent Entitler, meter Meter, log *slog.Logger) *Service {
-	return &Service{repo: repo, cfg: cfg, ent: ent, meter: meter, log: log, demo: newDemoProbe(), now: time.Now}
+// NewService returns a Service that reads through repo. demo is used only when cfg has a demo agent.
+func NewService(repo *Repo, cfg Config, ent Entitler, meter Meter, demo DemoAgent, log *slog.Logger) *Service {
+	return &Service{repo: repo, cfg: cfg, ent: ent, meter: meter, log: log, demo: demo, now: time.Now}
 }
 
 // IngestHealth compares the newest ledger event of the whole deployment with the threshold, by the database clock.
@@ -86,7 +91,7 @@ func (s *Service) DemoAgentStatus(ctx context.Context) (enabled, chat bool) {
 	if s.cfg.DemoAgent == nil {
 		return false, false
 	}
-	return true, s.demo.chatOf(ctx, *s.cfg.DemoAgent)
+	return true, s.demo.Chat(ctx)
 }
 
 // Usage is the month's span usage of an organization against its effective limits.
