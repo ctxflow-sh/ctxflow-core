@@ -47,7 +47,7 @@ type message struct {
 func (m message) isPerson() bool { return semconv.IsPersonRole(m.role) }
 
 func (m message) fromModel() bool {
-	return m.role == "assistant" || m.role == "model" || m.role == "ai"
+	return semconv.IsModelRole(m.role)
 }
 
 // decides is whether the message decides the question of its input: one of the person, unless it only carries tool
@@ -55,7 +55,7 @@ func (m message) fromModel() bool {
 func (m message) decides() bool { return m.isPerson() && !m.onlyResults() }
 
 // ofTool is whether the message calls a tool or holds what one gave.
-func (m message) ofTool() bool { return m.calls || m.role == "tool" || m.role == "function" }
+func (m message) ofTool() bool { return m.calls || semconv.IsToolRole(m.role) }
 
 func (m message) onlyResults() bool {
 	return m.results && !m.other && m.state == msgWhole && len(m.text) == 0

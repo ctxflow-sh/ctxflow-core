@@ -10,6 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
@@ -366,17 +367,6 @@ func storableDrafts(drafts []spantext.Text, hashes *int) error {
 	return nil
 }
 
-// isModelCall is whether the attributes of a span say that it is a call of a model.
-func isModelCall(attributes []KeyValue) bool {
-	return semconv.IsModelCall(func(key string) (string, bool) {
-		i := slices.IndexFunc(attributes, func(a KeyValue) bool { return a.Key == key })
-		if i < 0 || attributes[i].Value == nil || attributes[i].Value.String == nil {
-			return "", false
-		}
-		return *attributes[i].Value.String, true
-	})
-}
-
 // startMillis is the start of a span from its startTimeUnixNano in milliseconds; 0 when it did not say.
 func startMillis(span Span) int64 {
 	n, _ := new(big.Int).SetString(span.StartTimeUnixNano, 10)
@@ -484,14 +474,14 @@ func (b *batchBuilder) scope(scope ScopeSpans, resourceRef int) error {
 	})
 	scopeRef := len(b.out.Batch.Scopes) - 1
 	for _, span := range scope.Spans {
-		if err := b.span(span, resourceRef, scopeRef); err != nil {
+		if err := b.span(span, resourceRef, scopeRef, scope.Scope.Name); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
+func (b *batchBuilder) span(span Span, resourceRef, scopeRef int, scopeName string) error {
 	where := "span " + itoa(len(b.out.Batch.Spans))
 	if len(b.out.Batch.Spans) >= maxSpans {
 		return tooLarge("too many spans")
@@ -510,7 +500,11 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		b.content = append(b.content, spanContent{texts: content, modelCall: isModelCall(span.Attributes), started: startMillis(span)})
+		modelCall, err := projection.IsModelCall(body["attributes"], scopeName, span.Name)
+		if err != nil {
+			return err
+		}
+		b.content = append(b.content, spanContent{texts: content, modelCall: modelCall, started: startMillis(span)})
 		b.out.Texts = append(b.out.Texts, spantext.SpanTexts{
 			Span: len(b.out.Batch.Spans) - 1, TraceID: strings.ToLower(span.TraceID), SpanID: strings.ToLower(span.SpanID),
 			StartedMS: startMillis(span),

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -414,10 +416,31 @@ func apply(row semconv.CompatRow, attributes, resource *Attributes, scopeName, s
 // row of the compatibility table gives and the span does not carry. scopeName is the name of the instrumentation
 // scope.
 func toCanonical(attributes, resource *Attributes, scopeName, spanName string) canonical {
+	return canonicalOf(semconv.CompatTargets(), attributes, resource, scopeName, spanName)
+}
+
+// IsModelCall reports whether the projection will read a span as a call of a model. attributes are those the ledger
+// keeps of it, in the form of its payload.
+func IsModelCall(attributes any, scopeName, spanName string) (bool, error) {
+	encoded, err := json.Marshal(attributes)
+	if err != nil {
+		return false, fmt.Errorf("span attributes: %w", err)
+	}
+	var list []keyValue
+	if err := json.Unmarshal(encoded, &list); err != nil {
+		return false, fmt.Errorf("span attributes: %w", err)
+	}
+	targets := slices.DeleteFunc(slices.Clone(semconv.CompatTargets()), func(t semconv.CompatTarget) bool { return t.Target != semconv.LlmOperation })
+	c := canonicalOf(targets, newAttributes(list), newAttributes(nil), scopeName, spanName)
+	return llmOperationOf(c.attributes) != nil, nil
+}
+
+// canonicalOf is toCanonical for the rows of these targets alone.
+func canonicalOf(targets []semconv.CompatTarget, attributes, resource *Attributes, scopeName, spanName string) canonical {
 	added := map[string]*anyValue{}
 	var order []string
 	sources, listed := map[string]string{}, map[string]bool{}
-	for _, group := range semconv.CompatTargets() {
+	for _, group := range targets {
 		if hasValue(attributes.raw(group.Target)) {
 			continue
 		}
