@@ -5,9 +5,7 @@ package projection
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -72,7 +70,7 @@ func (p *stepsSuite) malformedLists(t *testing.T) {
 	}})
 	harness.Equal(t, "shape of bad", harness.ShapeOf(harness.EdgesOf(t, tenant), "bad"), harness.StepShape{Inputs: 2, Outputs: 2})
 
-	// 10 001 ids: the request is accepted, the list is left out and counted, the truncation stays.
+	// 10 001 ids: there is no limit on the items of a list, so it is kept whole.
 	many := make([]string, 10_001)
 	for i := range many {
 		many[i] = fmt.Sprintf("o-%d", i)
@@ -85,12 +83,7 @@ func (p *stepsSuite) malformedLists(t *testing.T) {
 	}}))
 	big := harness.Find(t, harness.StepsOf(t, tenant), "step big", func(s harness.StepRow) bool { return s.Name == "big" })
 	harness.Equal(t, "declared of big", big.Declared(), harness.StepDeclared{Truncated: true})
-	harness.Equal(t, "shape of big", harness.ShapeOf(harness.EdgesOf(t, tenant), "big"), harness.StepShape{Inputs: 1})
-	// The environment counts the dropped list in the background.
-	harness.Eventually(t, 10*time.Second, func() (string, bool) {
-		ignored := ignoredOf(t, tenant)
-		return ignored, strings.Contains(ignored, "ctxflow.step.output_ids")
-	})
+	harness.Equal(t, "shape of big", harness.ShapeOf(harness.EdgesOf(t, tenant), "big"), harness.StepShape{Inputs: 1, Outputs: 10_001})
 }
 
 // arrivalShape is what the order of arrival must not change: the runs and the attempts of ocr.

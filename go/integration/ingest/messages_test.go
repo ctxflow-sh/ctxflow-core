@@ -695,7 +695,7 @@ func (m *messagesSuite) longToolLoopIsStoredWhole(t *testing.T, tenant harness.T
 	}
 	at := time.Now().UTC().Add(-30 * time.Minute).Format(time.RFC3339)
 	trace, root := harness.TraceOf(turn+1), harness.SpanOf(1000)
-	response := harness.PostTraces(t, m.s, tenant.Secret, exportOf(
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, m.s, tenant.Secret, exportOf(
 		harness.WireSpan(harness.WireSpanOptions{
 			TraceID: trace, SpanID: harness.SpanOf(1001), ParentSpanID: root, Name: "chat",
 			Start: harness.Nano(at, 10), End: harness.Nano(at, 20), Attributes: attrs,
@@ -703,12 +703,7 @@ func (m *messagesSuite) longToolLoopIsStoredWhole(t *testing.T, tenant harness.T
 		harness.WireSpan(harness.WireSpanOptions{
 			TraceID: trace, SpanID: root, Name: "agent",
 			Start: harness.Nano(at, 0), End: harness.Nano(at, 500), Attributes: []harness.KeyValue{str("openinference.span.kind", "AGENT")},
-		})))
-	response.RequireStatus(t, http.StatusOK)
-	// the limit of 128 attributes per list still leaves out attributes of the tool calls; it leaves out no text
-	if strings.Contains(string(response.Body), "texts left out") {
-		t.Errorf("no text of an accepted request is left out: %s", response.Body)
-	}
+		}))), harness.WireJSON)
 	// SQL on purpose: no read of the API lists the texts of a span
 	harness.Equal(t, "contents of the input messages, and omitted markers", harness.One[[]int](t, `select array[
 		count(*) filter (where key like 'llm.input_messages.%.message.content'),

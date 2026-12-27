@@ -31,7 +31,7 @@ func TestSteps(t *testing.T) {
 	t.Run("nested pipelines in one trace, across traces in any arrival order, steps in steps, and ingest.run > ingest.document > ingest.chunk", p.nestedPipelines)
 	t.Run("a turn per agent inside each step, with its step; tool calls, items, tokens and operations on their own turn", p.turnPerAgent)
 	t.Run("an outer agent that contains a step turn sums only its own LLM calls: neither a CHAIN's aggregate nor its own aggregate includes the step's tokens", p.outerAgentUsage)
-	t.Run("malformed lists are left out and listed, attempt 0 is no attempt, a list over the limit is dropped and the truncation is kept", p.malformedLists)
+	t.Run("malformed lists are left out and listed, attempt 0 is no attempt, a list of more than 10,000 items is kept whole, with the truncation", p.malformedLists)
 	t.Run("the arrival order changes nothing: a child pipeline resolves its parent and a retry pair supersedes the failed attempt, by natural keys", p.arrivalOrder)
 	t.Run("an attempt above the integer column range is left out and listed in declared.ignored; the largest one fits", p.attemptRange)
 }

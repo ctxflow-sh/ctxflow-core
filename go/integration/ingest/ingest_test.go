@@ -51,7 +51,7 @@ func TestIngest(t *testing.T) {
 		t.Run("appends the span again, keeps both copies, reads the latest, counts both", f.duplicateSpan)
 	})
 	t.Run("POST /v1/traces: attributes left out", func(t *testing.T) {
-		t.Run("drops unknown ctxflow.* keys, over-limit attributes, resource end-user ids; counts them; the request is still 200", f.leftOut)
+		t.Run("drops unknown ctxflow.* keys, over-long keys, resource end-user ids; counts them; the request is still 200", f.leftOut)
 		t.Run("does not count the left-out attributes of a refused request", f.leftOutRefused)
 	})
 	t.Run("POST /v1/traces: empty export", func(t *testing.T) {
@@ -64,6 +64,7 @@ func TestIngest(t *testing.T) {
 	})
 	t.Run("POST /v1/traces: size limits", func(t *testing.T) {
 		t.Run("leaves out an attribute with a very long nested key, fast, and stores none of it", f.longNestedKey)
+		t.Run("stores a request of more than 20,000 spans whole", f.manySpans)
 		t.Run("answers 413 to bodies that decode to millions of objects, with and without gzip, and writes nothing", f.amplification)
 	})
 }
