@@ -671,8 +671,8 @@ func (m *messagesSuite) mcpTexts(t *testing.T, cred harness.Credential, tenant h
 }
 
 // toolLoopOverTheSpanLimit is RR-01 for one span over its texts: a history of the question and then tool calls and their
-// results, so every message lost comes after the question and none is from the person. The question is shown, and its
-// state says that the input is not complete.
+// results, so every message lost comes after the question and none is from the person. The question is whole, so it is
+// stored; the input as Show original gives it has lost messages, so it is truncated.
 func (m *messagesSuite) toolLoopOverTheSpanLimit(t *testing.T, tenant harness.Tenant, cred harness.Credential, turn int) {
 	t.Helper()
 	const size, question, answer = 300, "Which orders are late?", "Two orders are late."
@@ -721,6 +721,8 @@ func (m *messagesSuite) toolLoopOverTheSpanLimit(t *testing.T, tenant harness.Te
 		"Detail": {detail.Prompt, detail.Answer}, "the chat": {shown.Question, shown.Answer}, "MCP getTurnText": {mcp.Prompt, mcp.Answer},
 	} {
 		harness.Equal(t, "state of the question, question and answer of the tool loop in "+where,
-			[3]string{got[0].State, got[0].textOrState(), got[1].textOrState()}, [3]string{"over_cap", question, answer})
+			[3]string{got[0].State, got[0].textOrState(), got[1].textOrState()}, [3]string{"stored", question, answer})
 	}
+	original := harness.OK[struct{ Prompt shownText }](t, harness.Get(t, m.s, cred, tenant.API()+"/turns/"+ref+"/text?original=true"))
+	harness.Equal(t, "state of the input in Show original", original.Prompt.State, "truncated")
 }
