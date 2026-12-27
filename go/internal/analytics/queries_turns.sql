@@ -365,6 +365,8 @@ JOIN LATERAL (
   LEFT JOIN span_text_content f ON f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id
     AND f.hash = t.content_hashes[1]
   WHERE k.back <= @tail::bigint
+  -- OFFSET 0 keeps the planner from flattening this subquery: on stale statistics that plan reads it once per row.
+  OFFSET 0
   ) AS r ON true
 ORDER BY turn, r.seq, r.id;
 
