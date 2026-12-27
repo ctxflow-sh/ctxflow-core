@@ -1,9 +1,11 @@
 package analytics
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"sort"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
@@ -24,30 +26,37 @@ type runSteps struct {
 	parents   map[string]*string
 }
 
+// runsAround is true when step ran inside x. Siblings (the same parent span) may have run one after the other within
+// one millisecond, so between two steps that share it x has to start in an earlier millisecond and end in a later one:
+// some clients truncate the start to the millisecond but not the end, which makes such neighbours overlap a little.
+func runsAround(x, step stepRow) bool {
+	if x.SpanID == step.SpanID || x.StartedText == nil || x.EndedText == nil {
+		return false
+	}
+	if step.IsStep && x.ParentSpanID != nil && step.ParentSpanID != nil && *x.ParentSpanID == *step.ParentSpanID {
+		return *x.StartedISO < *step.StartedISO && *x.EndedISO > *step.EndedISO
+	}
+	return *x.StartedText <= *step.StartedText && *x.EndedText >= *step.EndedText
+}
+
+// enclosingStep is the innermost step that step ran inside: the latest start, then the earliest end.
 func enclosingStep(step stepRow, same []stepRow) *stepRow {
 	if step.StartedText == nil || step.EndedText == nil {
 		return nil
 	}
 	var containers []stepRow
 	for _, x := range same {
-		if x.SpanID != step.SpanID && x.StartedText != nil && x.EndedText != nil && *x.StartedText <= *step.StartedText && *x.EndedText >= *step.EndedText {
+		if runsAround(x, step) {
 			containers = append(containers, x)
 		}
 	}
 	if len(containers) == 0 {
 		return nil
 	}
-	sort.SliceStable(containers, func(i, j int) bool {
-		a, b := containers[i], containers[j]
-		if c := collation.Compare(*a.StartedText, *b.StartedText); c != 0 {
-			return c > 0
-		}
-		if c := collation.Compare(*a.EndedText, *b.EndedText); c != 0 {
-			return c < 0
-		}
-		return collation.Compare(a.SpanID, b.SpanID) < 0
+	innermost := slices.MinFunc(containers, func(a, b stepRow) int {
+		return cmp.Or(cmp.Compare(*b.StartedText, *a.StartedText), cmp.Compare(*a.EndedText, *b.EndedText), cmp.Compare(a.SpanID, b.SpanID))
 	})
-	return &containers[0]
+	return &innermost
 }
 
 // stepParents are the span ids of the step each row runs in, by `trace/span` of the row.

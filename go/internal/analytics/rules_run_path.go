@@ -196,9 +196,7 @@ func (m *runModel) itemPath(start pathStart, limit int) *runItemPath {
 		views[i] = m.itemView(it)
 	}
 	execIdx := sortedInts(st.execs)
-	sort.SliceStable(execIdx, func(a, b int) bool {
-		return textOr(m.steps[execIdx[a]].StartedText, noTime) < textOr(m.steps[execIdx[b]].StartedText, noTime)
-	})
+	slices.SortStableFunc(execIdx, func(a, b int) int { return compareTimings(m.steps[a].timing(), m.steps[b].timing()) })
 	executions := make([]RunPathExecution, len(execIdx))
 	for i, e := range execIdx {
 		executions[i] = RunPathExecution{Node: m.nodeOf[e], TraceID: m.steps[e].TraceID, SpanID: m.steps[e].SpanID, Seq: m.steps[e].Seq}

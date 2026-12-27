@@ -1,14 +1,13 @@
 package analytics
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -230,13 +229,22 @@ func (c *runSpanSummary) add(r *stepRow) {
 	}
 }
 
+// runTiming is when a span ran: what orders the steps of a run.
+type runTiming struct{ start, end, spanID string }
+
+func timingOf(started, ended *string, spanID string) runTiming {
+	return runTiming{textOr(started, noTime), textOr(ended, noTime), spanID}
+}
+
+// compareTimings orders by start, then end, then span id. The time texts compare byte by byte: they drop the trailing
+// zeros of the fraction, and a locale collation puts a whole second after its own fractions.
+func compareTimings(a, b runTiming) int {
+	return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.end, b.end), cmp.Compare(a.spanID, b.spanID))
+}
+
 func sortByStart(steps []stepRow) {
-	sort.SliceStable(steps, func(i, j int) bool {
-		a, b := textOr(steps[i].StartedText, ""), textOr(steps[j].StartedText, "")
-		if c := collation.Compare(a, b); c != 0 {
-			return c < 0
-		}
-		return collation.Compare(steps[i].SpanID, steps[j].SpanID) < 0
+	slices.SortStableFunc(steps, func(a, b stepRow) int {
+		return compareTimings(timingOf(a.StartedText, a.EndedText, a.SpanID), timingOf(b.StartedText, b.EndedText, b.SpanID))
 	})
 }
 
