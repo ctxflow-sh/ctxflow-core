@@ -160,7 +160,7 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 		return err
 	}
 	h.touch(ctx, "/v1/traces", *key)
-	succeed(w, format, leftOut.message(h.limits))
+	succeed(w, format, leftOut.message())
 	return nil
 }
 

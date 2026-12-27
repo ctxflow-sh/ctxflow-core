@@ -102,18 +102,14 @@ func EncodeRPCStatus(code uint32, message string) []byte {
 	return b
 }
 
-// assertRawCounts counts spans, events and links of an untrusted decoded request before any schema validation, so an
+// assertRawCounts counts events and links of an untrusted decoded request before any schema validation, so an
 // amplified body fails fast with TooLargeError.
 func assertRawCounts(raw any, limits Limits) error {
 	root, _ := raw.(map[string]any)
-	spans, events, links := 0, 0, 0
+	events, links := 0, 0
 	for _, rs := range records(root["resourceSpans"]) {
 		for _, ss := range records(rs["scopeSpans"]) {
 			list, _ := ss["spans"].([]any)
-			spans += len(list)
-			if spans > maxSpans {
-				return tooLarge("too many spans")
-			}
 			for _, span := range records(list) {
 				events += listLen(span["events"])
 				links += listLen(span["links"])

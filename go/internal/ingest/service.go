@@ -97,7 +97,7 @@ func (s *Service) append(ctx context.Context, c ledger.Context, batch Result) er
 	for _, f := range failed {
 		// A trace under a pending erasure keeps nothing, which is not a problem of the data.
 		if !f.Erased {
-			batch.Ignored.leave(causeEvaluationNotStored, evaluationEventName+": "+f.Summary, 1)
+			batch.Ignored.leave(causeEvaluationNotStored, evaluationEventName+": "+f.Summary)
 		}
 	}
 	return nil

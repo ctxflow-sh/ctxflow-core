@@ -131,7 +131,7 @@ const DOT: Record<StateTone, string> = {
 };
 /** What the ingest left out in the period: one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
-const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items, or a URL attribute (url.full and the like) whose value is not a string.`;
+const LIMITS_LINE = `a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB, or a URL attribute (url.full and the like) whose value is not a string.`;
 const IGNORED_REASON: Record<AnalyticsIgnoredAttributeKey["reason"], string> = {
   unknown_key: "unknown key",
   over_limit: "over a limit",
@@ -318,8 +318,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
         >
           {{ ignored.byReason.unusable_evaluation.toLocaleString("en-US") }}
           evaluation results with no score: a score needs a name and a number
-          from 0 to 1 that fits its field, within the limit of one request.
-          Their events stay in the span.
+          from 0 to 1 that fits its field. Their events stay in the span.
         </p>
         <ul class="flex flex-col gap-0.5" data-testid="ignored-keys">
           <li

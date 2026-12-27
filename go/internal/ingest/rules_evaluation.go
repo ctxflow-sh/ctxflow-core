@@ -16,14 +16,13 @@ const (
 	evaluationScoreKey       = "gen_ai.evaluation.score.value"
 	evaluationLabelKey       = "gen_ai.evaluation.score.label"
 	evaluationExplanationKey = "gen_ai.evaluation.explanation"
-	overScoresReason         = evaluationEventName + ": over the scores of one request"
 )
 
 // evaluationKey is what one request gives one score per: a span and the name of the evaluation.
 type evaluationKey struct{ traceID, spanID, name string }
 
-// evaluation is the score of an event, or why the event is not one; cut is true when its comment lost its end.
-func evaluation(traceID, spanID string, event Event, storeText bool) (entry evals.Entry, cut bool, problem string) {
+// evaluation is the score of an event, or why the event is not one.
+func evaluation(traceID, spanID string, event Event, storeText bool) (entry evals.Entry, problem string) {
 	attributes := make(map[string]*AnyValue, len(event.Attributes))
 	for _, a := range event.Attributes {
 		attributes[a.Key] = a.Value
@@ -33,19 +32,18 @@ func evaluation(traceID, spanID string, event Event, storeText bool) (entry eval
 		name = strings.TrimSpace(*v.String)
 	}
 	if name == "" {
-		return evals.Entry{}, false, evaluationNameKey + ": missing or not a string"
+		return evals.Entry{}, evaluationNameKey + ": missing or not a string"
 	}
 	number, problem := evaluationNumber(attributes)
 	if problem != "" {
-		return evals.Entry{}, false, problem
+		return evals.Entry{}, problem
 	}
 	entry = evals.Entry{Source: evals.SourceAPI}
 	entry.TraceID, entry.SpanID, entry.Field, entry.Number = traceID, spanID, name, &number
 	if v := attributes[evaluationExplanationKey]; storeText && v != nil && v.String != nil && assertString(*v.String) == nil {
-		entry.Comment = cutUTF8(*v.String, maxEvaluationCommentBytes)
-		cut = len(entry.Comment) < len(*v.String)
+		entry.Comment = *v.String
 	}
-	return entry, cut, ""
+	return entry, ""
 }
 
 // evaluationNumber is the score of an evaluation, or why it has none.
@@ -72,54 +70,24 @@ func evaluationNumber(attributes map[string]*AnyValue) (float64, string) {
 }
 
 // evaluations collects the scores of the events of a span. Of several events with the same name on one span, the last
-// one with a usable value wins; an unusable one is counted. The request keeps the first scores up to its limit, in the
-// order of the payload, so that sending it again keeps the same ones; the events over it are counted.
+// one with a usable value wins; an unusable one is counted.
 func (b *batchBuilder) evaluations(span Span) {
 	traceID, spanID := strings.ToLower(span.TraceID), strings.ToLower(span.SpanID)
 	for _, event := range span.Events {
 		if event.Name != evaluationEventName {
 			continue
 		}
-		entry, cut, problem := evaluation(traceID, spanID, event, b.storeText)
+		entry, problem := evaluation(traceID, spanID, event, b.storeText)
 		if problem != "" {
-			b.tally.leave(causeEvaluationUnusable, problem, 1)
+			b.tally.leave(causeEvaluationUnusable, problem)
 			continue
 		}
 		key := evaluationKey{traceID, spanID, entry.Field}
 		if at, seen := b.scored[key]; seen {
-			b.out.Evaluations[at], b.cutComments[at] = entry, cut
+			b.out.Evaluations[at] = entry
 			continue
 		}
-		if len(b.out.Evaluations) >= b.limits.MaxScores {
-			b.tally.leave(causeEvaluationScores, overScoresReason, 1)
-			continue
-		}
-		b.scored[key], b.cutComments[len(b.out.Evaluations)] = len(b.out.Evaluations), cut
+		b.scored[key] = len(b.out.Evaluations)
 		b.out.Evaluations = append(b.out.Evaluations, entry)
 	}
-}
-
-// countCutComments counts the scores of the request whose comment was cut.
-func (b *batchBuilder) countCutComments() {
-	for _, cut := range b.cutComments {
-		if cut {
-			b.tally.leave(causeCommentBytes, "", 1)
-		}
-	}
-}
-
-// maxEvaluationCommentBytes is the most UTF-8 bytes kept of the explanation of an evaluation: the size of a score comment.
-const maxEvaluationCommentBytes = 64 * 1024
-
-// cutUTF8 is the first limit UTF-8 bytes of text, cut at a code point boundary.
-func cutUTF8(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	end := limit
-	// Back off continuation bytes (10xxxxxx) so the cut never splits a code point.
-	for end > 0 && text[end]&0xc0 == 0x80 {
-		end--
-	}
-	return text[:end]
 }

@@ -18,8 +18,9 @@ import (
 // Value helpers shared by the unpackers: untrusted attribute values are checked here, so every dialect applies the
 // same bounds.
 
-// maxDocIndex bounds a document index: an index at or above it is ignored.
-const maxDocIndex = 10_000
+// sparseDocIndex is how far a document index may run ahead of the attributes of its span. A list is built by position,
+// so one key with a huge index would build a huge list; a list with no gaps always fits.
+const sparseDocIndex = 10_000
 
 var (
 	docIndexRe = regexp.MustCompile(`^(0|[1-9]\d{0,8})$`)
@@ -28,13 +29,14 @@ var (
 	intTextRe  = regexp.MustCompile(`^-?\d+$`)
 )
 
-// docIndex is the document index of a key segment: a canonical decimal below maxDocIndex.
-func docIndex(text string) (int, bool) {
+// docIndex is the document index of a key segment: a canonical decimal below the number of attributes of the span, or
+// below sparseDocIndex.
+func docIndex(text string, attributes int) (int, bool) {
 	if !docIndexRe.MatchString(text) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(text)
-	if err != nil || n >= maxDocIndex {
+	if err != nil || n >= max(sparseDocIndex, attributes) {
 		return 0, false
 	}
 	return n, true

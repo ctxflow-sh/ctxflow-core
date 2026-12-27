@@ -91,15 +91,12 @@ export const SIGNAL_CATALOG: Record<
 };
 
 /**
- * Limits of the ingest past which an attribute is left out: attributes per list (span,
- * event, link, resource, scope; the OTel SDK default), characters of a key, characters of a string
- * of a value the ledger keeps, items of a list in such a value.
+ * Limits of the ingest past which an attribute is left out: characters of a key, characters of a
+ * string of a value the ledger keeps.
  */
 export const ATTRIBUTE_LIMITS = {
-  perList: 128,
   keyChars: 256,
   valueChars: 8192,
-  listItems: 10_000,
 } as const;
 
 /** Days the ignored attributes are counted over. */

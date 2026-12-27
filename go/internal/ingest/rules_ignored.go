@@ -87,11 +87,11 @@ func shownKey(reason, key string) string {
 	return key
 }
 
-// leave counts `count` items left out for a cause; key names them in the stored tally, when the cause has one.
-func (t *Tally) leave(c cause, key string, count int64) {
-	t.left[c] += count
+// leave counts one item left out for a cause; key names it in the stored tally, when the cause has one.
+func (t *Tally) leave(c cause, key string) {
+	t.left[c]++
 	if reason := c.reason(); reason != "" {
-		t.add(reason, key, count)
+		t.add(reason, key, 1)
 	}
 }
 

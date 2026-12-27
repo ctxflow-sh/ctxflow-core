@@ -343,7 +343,7 @@ func listSource(source string, attributes *Attributes) map[int]*anyValue {
 		if !strings.HasPrefix(key, head) || !strings.HasSuffix(key, tail) || len(key) < len(head)+len(tail) {
 			continue
 		}
-		if at, ok := docIndex(key[len(head) : len(key)-len(tail)]); ok {
+		if at, ok := docIndex(key[len(head):len(key)-len(tail)], len(attributes.keys)); ok {
 			found[at] = attributes.raw(key)
 		}
 	}

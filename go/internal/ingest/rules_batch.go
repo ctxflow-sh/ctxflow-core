@@ -55,7 +55,7 @@ func validateList(where string, list []KeyValue) error {
 // this order: unknown and too long keys are left out; then every other attribute, whatever its position, has its
 // AnyValue structure checked (one member, int64 range, base64) and its known keys validated against the semantic
 // conventions, so an invalid known value rejects the request even when it holds content; then check; last the count
-// cap and the value limits on what the ledger keeps.
+// value limits on what the ledger keeps.
 func trimList(where string, list []KeyValue, tally *Tally, check func([]KeyValue) ([]KeyValue, error), dropKeys map[string]struct{}) (trimmed, error) {
 	keys := trimKeys(list, tally, dropKeys)
 	if _, err := attributesToPayload(keys.kept, 1); err != nil {
@@ -68,9 +68,8 @@ func trimList(where string, list []KeyValue, tally *Tally, check func([]KeyValue
 	if err != nil {
 		return trimmed{}, err
 	}
-	count := capCount(checked, tally)
-	values := trimValues(count.kept, tally)
-	return trimmed{kept: values.kept, dropped: keys.dropped + count.dropped + values.dropped}, nil
+	values := trimValues(checked, tally)
+	return trimmed{kept: values.kept, dropped: keys.dropped + values.dropped}, nil
 }
 
 // checkAttributes is a list where content always rejects the request (resource and scope: shared by many spans).
@@ -103,10 +102,9 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 	if err != nil {
 		return trimmed{}, err
 	}
-	// Hashes and URL parts of what was taken off, added after the caps: they are the core's, not the producer's.
+	// Hashes and URL parts of what was taken off, added after the limits: they are the core's, not the producer's.
 	if location == LocationSpan {
-		documents, left := derivedGenAIDocuments(split, tally)
-		result.dropped += left
+		documents := derivedGenAIDocuments(split)
 		hashes := append(derivedHashes(split), documents...)
 		parts := derivedURLParts(split, result.kept)
 		result.kept = append(append(result.kept, hashes...), parts...)
@@ -279,19 +277,16 @@ func keptAt(list []trimmed, i int) trimmed {
 	return trimmed{}
 }
 
-// assertCounts counts spans, events and links before any body is built; over a cap is TooLargeError.
+// assertCounts counts events and links before any body is built; over a cap is TooLargeError.
 func assertCounts(request *TraceRequest, limits Limits) error {
-	spans, events, links := 0, 0, 0
+	events, links := 0, 0
 	for _, resource := range request.ResourceSpans {
 		for _, scope := range resource.ScopeSpans {
-			spans += len(scope.Spans)
 			for _, span := range scope.Spans {
 				events += len(span.Events)
 				links += len(span.Links)
 			}
 			switch {
-			case spans > maxSpans:
-				return tooLarge("too many spans")
 			case events > limits.MaxEvents:
 				return tooLarge("too many span events")
 			case links > limits.MaxLinks:
@@ -384,8 +379,6 @@ type batchBuilder struct {
 	out       Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
-	// cutComments says, per position in out.Evaluations, whether its comment was cut.
-	cutComments map[int]bool
 }
 
 // ToLedgerBatch checks the whole request and returns what to append, or a RejectionError (400) or TooLargeError (413). The
@@ -399,7 +392,7 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 	if err := assertCounts(request, limits); err != nil {
 		return Result{}, err
 	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}, cutComments: map[int]bool{}}
+	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -413,7 +406,6 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 			}
 		}
 	}
-	b.countCutComments()
 	return b.out, nil
 }
 
@@ -465,9 +457,6 @@ func (b *batchBuilder) scope(scope ScopeSpans, resourceRef int) error {
 
 func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	where := "span " + itoa(len(b.out.Batch.Spans))
-	if len(b.out.Batch.Spans) >= maxSpans {
-		return tooLarge("too many spans")
-	}
 	kept, content, err := splitSpan(span, where, &b.counter, b.tally, b.storeText)
 	if err != nil {
 		return err

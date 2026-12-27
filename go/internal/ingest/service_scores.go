@@ -33,6 +33,8 @@ func (s *Service) scoreOptions(ctx context.Context, c ledger.Context) (evals.Bat
 // stored together. The write has a savepoint of its own: when the database refuses the data, the spans are stored all
 // the same and failed receives the entries. Any other fault fails the whole append, for the sender to try again.
 func (s *Service) scoreHook(c ledger.Context, o evals.BatchOptions, entries []evals.Entry, failed *[]evals.Failed) ledger.AppendHook {
+	// The explanation of an evaluation is stored whole: the body limit of the request bounds it.
+	o.WholeComments = true
 	return func(ctx context.Context, tx db.TenantTx, _ []int64, _ ledger.AppendInfo) error {
 		env := db.Environment{TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID}
 		err := tx.Savepoint(ctx, func(ctx context.Context, tx db.TenantTx) (err error) {

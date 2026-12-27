@@ -12,16 +12,12 @@ import (
 type cause int
 
 const (
-	causeCommentBytes cause = iota
-	causeUnknownKey
+	causeUnknownKey cause = iota
 	causeResourceUser
 	causeLongKey
-	causeAttributeCount
 	causeValueSize
 	causeURLNotString
-	causeDocuments
 	causeEvaluationUnusable
-	causeEvaluationScores
 	causeEvaluationNotStored
 	causes // the number of causes
 )
@@ -30,44 +26,34 @@ const (
 // attributes) does not hold.
 func (c cause) reason() string {
 	switch c {
-	case causeCommentBytes, causes:
+	case causes:
 		return ""
 	case causeUnknownKey, causeResourceUser:
 		return ReasonUnknownKey
-	case causeLongKey, causeAttributeCount, causeValueSize, causeURLNotString, causeDocuments:
+	case causeLongKey, causeValueSize, causeURLNotString:
 		return ReasonOverLimit
-	case causeEvaluationUnusable, causeEvaluationScores, causeEvaluationNotStored:
+	case causeEvaluationUnusable, causeEvaluationNotStored:
 		return ReasonUnusableEvaluation
 	}
 	return ""
 }
 
 // describe is what a cause leaves out (singular and plural) and why. No text of it may hold < > & ' " (see succeed).
-func (c cause) describe(limits Limits) (one, many, why string) {
+func (c cause) describe() (one, many, why string) {
 	number := strconv.Itoa
 	switch c {
-	case causeCommentBytes:
-		return "evaluation comment cut", "evaluation comments cut", "over the limit of " + number(maxEvaluationCommentBytes) + " bytes per comment"
 	case causeUnknownKey:
 		return "attribute left out", "attributes left out", "unknown or reserved key"
 	case causeResourceUser:
 		return "attribute left out", "attributes left out", "a user id is not accepted on a resource"
 	case causeLongKey:
 		return "attribute left out", "attributes left out", "key longer than " + number(keyChars) + " characters"
-	case causeAttributeCount:
-		return "attribute left out", "attributes left out", "over the limit of " + number(attributesPerList) + " attributes per list"
 	case causeValueSize:
-		return "attribute left out", "attributes left out", "value over the limits of " + number(valueChars) + " characters per string, " +
-			number(listItems) + " items per list or " + number(keyChars) + " characters per key"
+		return "attribute left out", "attributes left out", "value over " + number(valueChars/1024) + " KiB"
 	case causeURLNotString:
 		return "attribute left out", "attributes left out", "URL value that is not a string"
-	case causeDocuments:
-		return "retrieval document left out", "retrieval documents left out", "over the limit of " + number(attributesPerList) +
-			" document attributes or " + number(maxDerivedDocuments) + " documents per span"
 	case causeEvaluationUnusable:
 		return evaluationLeftOut, evaluationsLeftOut, "no usable name or score"
-	case causeEvaluationScores:
-		return evaluationLeftOut, evaluationsLeftOut, "over the limit of " + number(limits.MaxScores) + " scores per request"
 	case causeEvaluationNotStored:
 		return evaluationLeftOut, evaluationsLeftOut, "the score could not be stored"
 	case causes:
@@ -84,13 +70,13 @@ const (
 type LeftOut [causes]int64
 
 // message is what was left out, one clause per cause; "" when nothing was.
-func (l LeftOut) message(limits Limits) string {
+func (l LeftOut) message() string {
 	var clauses []string
 	for c, count := range l {
 		if count == 0 {
 			continue
 		}
-		one, many, why := cause(c).describe(limits)
+		one, many, why := cause(c).describe()
 		if count > 1 {
 			one = many
 		}
