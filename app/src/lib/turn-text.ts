@@ -139,7 +139,7 @@ export function textReason(
 
 /**
  * The note under a text that is not whole: the start of a text cut when it was stored (by earlier versions only), or the
- * messages the text limits left out; null when nothing of the value was left out.
+ * messages left out by the text limits of earlier versions; null when nothing of the value was left out.
  */
 export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated" && v.state !== "not_found") return null;

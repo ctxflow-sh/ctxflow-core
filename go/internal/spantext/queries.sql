@@ -31,18 +31,15 @@ ON CONFLICT (tenant_id, project_id, environment_id, hash) DO NOTHING;
 
 -- name: InsertSpanTexts :exec
 -- Inserts the text rows of an append, in the order of rows: a JSON array of {seq, trace_id, span_id, started_ms,
--- location, position, key, value, bytes, truncated, omitted_keys, content_hashes (base64)}. A started_ms of 0 stands
--- for no start time and a null value for no text of its own; omitted_keys is an array on the row that stands for the
--- texts left out by the caps; content_hashes is set on a split value.
+-- location, position, key, value, bytes, content_hashes (base64)}. A started_ms of 0 stands for no start time and a null
+-- value for no text of its own; content_hashes is set on a split value.
 INSERT INTO span_text (tenant_id, project_id, environment_id, seq, trace_id, span_id, started_at, location, position,
-                       key, value, bytes, truncated, omitted_keys, content_hashes)
+                       key, value, bytes, content_hashes)
 SELECT @tenant_id, @project_id, @environment_id, (e.value->>'seq')::bigint, e.value->>'trace_id', e.value->>'span_id',
        CASE WHEN (e.value->>'started_ms')::bigint > 0
             THEN timestamptz 'epoch' + (e.value->>'started_ms')::bigint * interval '1 millisecond' END,
        e.value->>'location', (e.value->>'position')::int, e.value->>'key', e.value->>'value',
-       (e.value->>'bytes')::int, (e.value->>'truncated')::boolean,
-       CASE WHEN jsonb_typeof(e.value->'omitted_keys') = 'array'
-            THEN ARRAY(SELECT jsonb_array_elements_text(e.value->'omitted_keys')) END,
+       (e.value->>'bytes')::int,
        CASE WHEN jsonb_typeof(e.value->'content_hashes') = 'array'
             THEN ARRAY(SELECT decode(h.hash, 'base64')
                        FROM jsonb_array_elements_text(e.value->'content_hashes') WITH ORDINALITY AS h(hash, ord)

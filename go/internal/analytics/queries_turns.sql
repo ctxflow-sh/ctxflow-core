@@ -291,7 +291,7 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
 -- or an omitted marker that stands for one. A role row is a whole-text key, an indexed message or an event text; an
 -- indexed role or part type does not make a span have one, and an indexed tool call only when its key is in call_patterns. The indexed messages come by their index and the events
 -- by their position: only the last `tail` of each are read, and of a list of messages kept on one row only its last `tail`
--- messages (contents from `lo` on; a wrapped list keeps the one after them). more is true when some were left out. At most row_limit values. wanted is [{"turn", "trace_id", "span_ids"}].
+-- messages (contents from `lo` on; a wrapped list keeps the one after them). more is true when some were left out. wanted is [{"turn", "trace_id", "span_ids"}].
 SELECT r.structured, r.more, w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
        r.received_at, r.omitted_keys, r.live, r.expired, r.contents, r.object, r.stored, ''::text AS value
 FROM jsonb_to_recordset(@wanted::jsonb) AS w(turn text, trace_id text, span_ids text[])
@@ -303,8 +303,7 @@ JOIN LATERAL (
          coalesce(cardinality(t.content_hashes), 0)::int AS contents, coalesce(left(f.value, 1) = '{', false)::bool AS object,
          (coalesce(octet_length(t.value), 0) + p.size)::int AS stored,
          ((t.location = 'span' AND (coalesce(f.value, t.value) = 'null' OR (left(coalesce(f.value, t.value), 64) ~ '^\s*[\[{]'
-        AND (t.truncated OR t.content_hashes IS NOT NULL OR right(coalesce(f.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
-         row_number() OVER (ORDER BY t.seq, t.id) AS value_no
+        AND (t.truncated OR t.content_hashes IS NOT NULL OR right(coalesce(f.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured
   FROM (
     SELECT m.id, m.back, bool_or(m.back > @tail::bigint OR coalesce(m.elements, 0) > @tail::bigint) OVER () AS more
     FROM (
@@ -366,7 +365,7 @@ JOIN LATERAL (
   LEFT JOIN span_text_content f ON f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id
     AND f.hash = t.content_hashes[1]
   WHERE k.back <= @tail::bigint
-  ) AS r ON r.value_no <= @row_limit::bigint
+  ) AS r ON true
 ORDER BY turn, r.seq, r.id;
 
 -- name: ThinkingRows :many

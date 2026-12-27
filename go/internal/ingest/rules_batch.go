@@ -10,7 +10,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
@@ -90,7 +89,6 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 		if err != nil {
 			return nil, err
 		}
-		// Before the content: the row cap keeps the first rows, and a part of reasoning must never be kept without its mark.
 		*content = append(*content, reasoningMarks(parts, location, position)...)
 		for _, attribute := range parts.content {
 			// The stored text never holds a URL secret (query, fragment, userinfo).
@@ -383,9 +381,7 @@ type batchBuilder struct {
 	counter   attributeCounter
 	tally     *Tally
 	hashes    int
-	// content is the texts of each span of out.Texts before the row caps, which are those of the request.
-	content []spanContent
-	out     Result
+	out       Result
 	// scored is the position in out.Evaluations of each span and evaluation name.
 	scored map[evaluationKey]int
 	// cutComments says, per position in out.Evaluations, whether its comment was cut.
@@ -417,22 +413,8 @@ func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result
 			}
 		}
 	}
-	if err := b.texts(); err != nil {
-		return Result{}, err
-	}
 	b.countCutComments()
 	return b.out, nil
-}
-
-// texts puts the texts of every span under the row caps.
-func (b *batchBuilder) texts() error {
-	for i, drafts := range capTexts(b.content, b.tally) {
-		if err := storableDrafts(drafts, &b.hashes); err != nil {
-			return err
-		}
-		b.out.Texts[i].Texts = drafts
-	}
-	return nil
 }
 
 func (b *batchBuilder) resource(resource ResourceSpans) error {
@@ -474,14 +456,14 @@ func (b *batchBuilder) scope(scope ScopeSpans, resourceRef int) error {
 	})
 	scopeRef := len(b.out.Batch.Scopes) - 1
 	for _, span := range scope.Spans {
-		if err := b.span(span, resourceRef, scopeRef, scope.Scope.Name); err != nil {
+		if err := b.span(span, resourceRef, scopeRef); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (b *batchBuilder) span(span Span, resourceRef, scopeRef int, scopeName string) error {
+func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
 	where := "span " + itoa(len(b.out.Batch.Spans))
 	if len(b.out.Batch.Spans) >= maxSpans {
 		return tooLarge("too many spans")
@@ -500,14 +482,13 @@ func (b *batchBuilder) span(span Span, resourceRef, scopeRef int, scopeName stri
 	b.out.Batch.Spans = append(b.out.Batch.Spans, ledger.BatchSpan{Resource: resourceRef, Scope: scopeRef, Span: body})
 	b.evaluations(span)
 	if b.storeText && len(content) > 0 {
-		modelCall, err := projection.IsModelCall(body["attributes"], scopeName, span.Name)
-		if err != nil {
+		drafts := draftsOf(content)
+		if err := storableDrafts(drafts, &b.hashes); err != nil {
 			return err
 		}
-		b.content = append(b.content, spanContent{texts: content, modelCall: modelCall, started: startMillis(span)})
 		b.out.Texts = append(b.out.Texts, spantext.SpanTexts{
 			Span: len(b.out.Batch.Spans) - 1, TraceID: strings.ToLower(span.TraceID), SpanID: strings.ToLower(span.SpanID),
-			StartedMS: startMillis(span),
+			StartedMS: startMillis(span), Texts: drafts,
 		})
 	}
 	return nil

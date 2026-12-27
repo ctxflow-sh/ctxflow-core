@@ -130,7 +130,6 @@ func (s textScope) sideRows(ctx context.Context, tx db.TenantTx, wanted []turnSp
 			Wanted: spans, Floor: s.env.ReceivedFrom(), LiveFrom: s.liveFrom,
 			TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, Keys: keys, KeyPatterns: patterns, CallPatterns: calls,
 			EventKeys: eventKeys, OmittedKey: ingest.OmittedTextKey, ListKeys: semconv.MessageListKeys(), WrappedKeys: semconv.WrappedListKeys(), Tail: tail, First: first,
-			RowLimit: fallbackRows,
 		})
 		return shapedOf(rows), err
 	})

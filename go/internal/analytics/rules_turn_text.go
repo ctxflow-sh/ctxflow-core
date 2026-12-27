@@ -23,9 +23,6 @@ const (
 	maxTextCalls = 100
 	// maxItemRows is the item text rows read for each turn of a read; items past them are not shown.
 	maxItemRows = maxTextCalls * maxItemsPerCall
-	// fallbackRows is the values read to find the first input and the last output of the turn's own spans: the values of
-	// one copy of a span, which holds at most 256 of them.
-	fallbackRows = 257
 	// thinkingRowLimit is the values read to find the reasoning of a turn.
 	thinkingRowLimit = 50
 	// maxResponseTextBytes is the text a response holds; values past it are not shown.

@@ -45,7 +45,7 @@ const (
 	partCall
 	// partCallList is the list of the tool calls of a reply: read for its call lines, and no text of its own.
 	partCallList
-	// partOmitted stands for a content the row caps left out: row is the marker.
+	// partOmitted stands for a content that row limits of earlier versions left out: row is the marker.
 	partOmitted
 )
 
@@ -87,7 +87,7 @@ type found struct {
 	parts  []textPart
 	label  string
 	unread bool
-	// incomplete is an assembled text that lacks parts the row caps left out.
+	// incomplete is an assembled text that lacks parts left out by row limits of earlier versions.
 	incomplete bool
 	// silent is a row that shows there was an output with no text: the text is empty.
 	silent bool
@@ -426,27 +426,18 @@ func sortEvents(rows []*textRow) {
 	}
 }
 
-// omittedEvents adds to the event texts those the omitted marker names: before the events from the position of the
-// marker on, which are later messages (a marker with no position, after all).
+// omittedEvents adds to the event texts, after them, those the omitted marker names.
 func (sr *spanRows) omittedEvents(role semconv.TextRole, speakers map[string]string, f *found) {
 	marker := sr.keyed[ingest.OmittedTextKey]
 	if marker == nil {
 		return
 	}
-	at := len(f.parts)
-	if role == semconv.TextInput && marker.Position > 0 {
-		if later := slices.IndexFunc(f.parts, func(p textPart) bool { return p.row.Position >= marker.Position }); later >= 0 {
-			at = later
-		}
-	}
-	var omitted []textPart
 	for _, key := range marker.OmittedKeys {
 		if speaker, ok := speakers[semconv.NormalizeKey(key)]; ok && semconv.IsEventTextKey(role, key) {
-			omitted = append(omitted, textPart{speaker: speaker, row: marker, kind: partOmitted})
+			f.parts = append(f.parts, textPart{speaker: speaker, row: marker, kind: partOmitted})
 			f.incomplete = true
 		}
 	}
-	f.parts = slices.Insert(f.parts, at, omitted...)
 }
 
 // rawVocabulary is whether the value of a whole-text key is not of a message format by itself.

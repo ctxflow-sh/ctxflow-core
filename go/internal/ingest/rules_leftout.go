@@ -12,9 +12,7 @@ import (
 type cause int
 
 const (
-	causeTextsPerSpan cause = iota
-	causeTextsPerRequest
-	causeCommentBytes
+	causeCommentBytes cause = iota
 	causeUnknownKey
 	causeResourceUser
 	causeLongKey
@@ -28,11 +26,11 @@ const (
 	causes // the number of causes
 )
 
-// reason is the stored reason a cause counts under; "" for the texts, which environment.ignored_attributes (a count
-// of attributes) does not hold: their rows say it.
+// reason is the stored reason a cause counts under; "" for what environment.ignored_attributes (a count of
+// attributes) does not hold.
 func (c cause) reason() string {
 	switch c {
-	case causeTextsPerSpan, causeTextsPerRequest, causeCommentBytes, causes:
+	case causeCommentBytes, causes:
 		return ""
 	case causeUnknownKey, causeResourceUser:
 		return ReasonUnknownKey
@@ -48,10 +46,6 @@ func (c cause) reason() string {
 func (c cause) describe(limits Limits) (one, many, why string) {
 	number := strconv.Itoa
 	switch c {
-	case causeTextsPerSpan:
-		return "text left out", "texts left out", "over the limit of " + number(maxTextRowsPerSpan) + " texts per span"
-	case causeTextsPerRequest:
-		return "text left out", "texts left out", "over the limit of " + number(maxTextRowsPerRequest) + " texts per request"
 	case causeCommentBytes:
 		return "evaluation comment cut", "evaluation comments cut", "over the limit of " + number(maxEvaluationCommentBytes) + " bytes per comment"
 	case causeUnknownKey:

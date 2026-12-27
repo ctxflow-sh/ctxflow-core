@@ -458,12 +458,6 @@ func memberOf(value *string, members ...string) *string {
 	return nil
 }
 
-// llmOperationOf is the kind of model call a canonical span is, or nil when it is none.
-func llmOperationOf(a *Attributes) *string {
-	return memberOf(a.textPtr(semconv.LlmOperation), semconv.LlmOperationChat, semconv.LlmOperationTextCompletion,
-		semconv.LlmOperationGenerateContent, semconv.LlmOperationLlm)
-}
-
 // unpack unpacks one canonical span. canonical.sources says which dialect gave each family discriminator, for the
 // `*_adapter` columns (`ctxflow` when the span carries the attribute itself).
 func unpack(c canonical, s structure) unpacked {
@@ -477,7 +471,8 @@ func unpack(c canonical, s structure) unpacked {
 	status := statusOfCode(s.statusCode)
 
 	isInvocation := memberOf(a.textPtr(semconv.AgentOperation), semconv.AgentOperationInvoke) != nil
-	llmOperation := llmOperationOf(a)
+	llmOperation := memberOf(a.textPtr(semconv.LlmOperation), semconv.LlmOperationChat, semconv.LlmOperationTextCompletion,
+		semconv.LlmOperationGenerateContent, semconv.LlmOperationLlm)
 	// A tool call; a tool that declares the records it read is a retrieval.
 	declaredKind := memberOf(a.textPtr(semconv.ToolKind), semconv.ToolKindTool, semconv.ToolKindRetrieval, semconv.ToolKindRerank,
 		semconv.ToolKindSelect)

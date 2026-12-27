@@ -274,15 +274,6 @@ func IsToolRole(role string) bool {
 	return strings.EqualFold(role, "tool") || strings.EqualFold(role, "function")
 }
 
-// EventSpeaker is who wrote the text a store holds under the key of a span event; empty when the event does not say.
-func EventSpeaker(key string) string {
-	i := slices.IndexFunc(eventTexts, func(e EventText) bool { return e.Key == NormalizeKey(key) })
-	if i < 0 {
-		return ""
-	}
-	return eventTexts[i].Speaker
-}
-
 // IsTextCopyKey reports whether an attribute that stays on the span is also stored as a text: the role of an
 // indexed message, which a reader needs to label its content.
 func IsTextCopyKey(key string) bool {
@@ -356,16 +347,4 @@ func EventTextKeys(role TextRole) []string {
 		}
 	}
 	return keys
-}
-
-// IsTurnTextKey reports whether a text with this key (of a span event or of the span itself) can be the input or the
-// output of a span: the ingest keeps such texts first when the caps leave some out.
-func IsTurnTextKey(event bool, key string) bool {
-	if event {
-		return IsEventTextKey(TextInput, key) || IsEventTextKey(TextOutput, key)
-	}
-	if _, ok := ParseIndexedMessageKey(key); ok {
-		return true
-	}
-	return IsTextKey(key)
 }
