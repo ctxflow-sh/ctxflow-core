@@ -137,7 +137,10 @@ export function textReason(
   return null;
 }
 
-/** The note for a text cut when it was stored (by earlier versions only); null when nothing of the stored value was left out. */
+/**
+ * The note under a text that is not whole: the start of a text cut when it was stored (by earlier versions only), or the
+ * messages the text limits left out; null when nothing of the value was left out.
+ */
 export function truncatedNote(v: TextValue): string | null {
   if (v.state !== "truncated" && v.state !== "not_found") return null;
   // With no kept size, nothing of a stored value was cut.
@@ -146,9 +149,15 @@ export function truncatedNote(v: TextValue): string | null {
   }
   const kept = v.keptBytes ?? utf8Bytes(v.text ?? "");
   const received = v.bytes ?? 0;
-  if (kept >= received) return null;
-  return `First ${formatBytes(kept)} of ${formatBytes(received)} kept.`;
+  if (kept < received) {
+    return `First ${formatBytes(kept)} of ${formatBytes(received)} kept.`;
+  }
+  // Truncated with every kept message whole: whole messages are missing.
+  return v.state === "truncated" ? MESSAGES_LEFT_OUT : null;
 }
+
+const MESSAGES_LEFT_OUT =
+  "Some messages were not stored: this step or its request sent more texts than are stored.";
 
 /** How a question is named where only its text is shown. */
 export function questionName(v: TextValue): string {

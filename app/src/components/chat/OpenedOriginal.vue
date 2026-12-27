@@ -52,7 +52,11 @@ const shown = computed(() => {
         tabindex="0"
         :aria-label="`Original ${LABELS[name].toLowerCase()}`"
         >{{ shown }}</pre>
-      <p v-if="truncatedNote(value)" class="text-xs text-muted-foreground">
+      <p
+        v-if="truncatedNote(value)"
+        class="text-xs text-muted-foreground"
+        data-testid="text-truncated"
+      >
         {{ truncatedNote(value) }}
       </p>
     </template>
