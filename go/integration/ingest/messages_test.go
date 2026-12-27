@@ -654,11 +654,73 @@ func (m *messagesSuite) historiesOverTheRequestLimit(t *testing.T) {
 		assertTurn("Detail", detail.Prompt, detail.Answer)
 		assertTurn("the chat", shown.Question, shown.Answer)
 		if k == long {
-			key := harness.OK[harness.MintedSecret](t, harness.API(t, m.s, cred, http.MethodPost, "/api/v1/organization/service-keys",
-				map[string]any{"name": "mcp-" + harness.RandomToken(8), "role": harness.RoleViewer}))
-			got := harness.ToolJSON[struct{ Prompt, Answer shownText }](t, harness.CallTool(t, m.s, key.Secret, "getTurnText",
-				map[string]string{"environmentId": tenant.EnvironmentID, "turnRef": ref}))
+			got := m.mcpTexts(t, cred, tenant, ref)
 			assertTurn("MCP getTurnText", got.Prompt, got.Answer)
 		}
+	}
+	m.toolLoopOverTheSpanLimit(t, tenant, cred, len(turns))
+}
+
+// mcpTexts is the question and the answer of a turn as the MCP tool getTurnText gives them to a viewer service key.
+func (m *messagesSuite) mcpTexts(t *testing.T, cred harness.Credential, tenant harness.Tenant, ref string) (got struct{ Prompt, Answer shownText }) {
+	t.Helper()
+	key := harness.OK[harness.MintedSecret](t, harness.API(t, m.s, cred, http.MethodPost, "/api/v1/organization/service-keys",
+		map[string]any{"name": "mcp-" + harness.RandomToken(8), "role": harness.RoleViewer}))
+	return harness.ToolJSON[struct{ Prompt, Answer shownText }](t, harness.CallTool(t, m.s, key.Secret, "getTurnText",
+		map[string]string{"environmentId": tenant.EnvironmentID, "turnRef": ref}))
+}
+
+// toolLoopOverTheSpanLimit is RR-01 for one span over its texts: a history of the question and then tool calls and their
+// results, so every message lost comes after the question and none is from the person. The question is shown, and its
+// state says that the input is not complete.
+func (m *messagesSuite) toolLoopOverTheSpanLimit(t *testing.T, tenant harness.Tenant, cred harness.Credential, turn int) {
+	t.Helper()
+	const size, question, answer = 300, "Which orders are late?", "Two orders are late."
+	attrs := []harness.KeyValue{
+		str("openinference.span.kind", "LLM"),
+		str("llm.input_messages.0.message.role", "user"), str("llm.input_messages.0.message.content", question),
+		str("llm.output_messages.0.message.role", "assistant"), str("llm.output_messages.0.message.content", answer),
+	}
+	for i := 1; i < size; i++ {
+		key := fmt.Sprintf("llm.input_messages.%d.message", i)
+		if i%2 == 1 {
+			attrs = append(attrs, str(key+".role", "assistant"),
+				str(key+".tool_calls.0.tool_call.id", fmt.Sprintf("call-%d", i)),
+				str(key+".tool_calls.0.tool_call.function.name", "find_orders"),
+				str(key+".tool_calls.0.tool_call.function.arguments", fmt.Sprintf(`{"page":%d}`, i)))
+			continue
+		}
+		attrs = append(attrs, str(key+".role", "tool"), str(key+".tool_call_id", fmt.Sprintf("call-%d", i-1)),
+			str(key+".content", fmt.Sprintf("Page %d of the orders", i)))
+	}
+	at := time.Now().UTC().Add(-30 * time.Minute).Format(time.RFC3339)
+	trace, root := harness.TraceOf(turn+1), harness.SpanOf(1000)
+	harness.IngestOK(t, m.s, tenant.Secret, exportOf(
+		harness.WireSpan(harness.WireSpanOptions{
+			TraceID: trace, SpanID: harness.SpanOf(1001), ParentSpanID: root, Name: "chat",
+			Start: harness.Nano(at, 10), End: harness.Nano(at, 20), Attributes: attrs,
+		}),
+		harness.WireSpan(harness.WireSpanOptions{
+			TraceID: trace, SpanID: root, Name: "agent",
+			Start: harness.Nano(at, 0), End: harness.Nano(at, 500), Attributes: []harness.KeyValue{str("openinference.span.kind", "AGENT")},
+		})))
+	// SQL on purpose, to prove the premise: the question is kept and the messages after it are not all kept
+	harness.Equal(t, "rows of the question and of the message after it", harness.One[[]int](t, `select array[
+		count(*) filter (where key = 'llm.input_messages.0.message.content'),
+		count(*) filter (where key like 'llm.input_messages.1.message.%')]::int[]
+		from span_text where environment_id = $1 and span_id = $2`, tenant.EnvironmentID, harness.SpanOf(1001)), []int{1, 0})
+
+	ref := harness.Only(t, harness.TraceTurns[harness.TurnDetail](t, m.s, cred, tenant, trace), "turn of the tool loop").Ref
+	detail := harness.OK[struct{ Prompt, Answer shownText }](t, harness.Get(t, m.s, cred, tenant.API()+"/turns/"+ref+"/text"))
+	chat := harness.OK[struct {
+		Turns []struct{ Question, Answer shownText }
+	}](t, harness.Get(t, m.s, cred, tenant.API()+"/chat?traceId="+trace))
+	shown := harness.Only(t, chat.Turns, "chat turn of the tool loop")
+	mcp := m.mcpTexts(t, cred, tenant, ref)
+	for where, got := range map[string][2]shownText{
+		"Detail": {detail.Prompt, detail.Answer}, "the chat": {shown.Question, shown.Answer}, "MCP getTurnText": {mcp.Prompt, mcp.Answer},
+	} {
+		harness.Equal(t, "state of the question, question and answer of the tool loop in "+where,
+			[3]string{got[0].State, got[0].textOrState(), got[1].textOrState()}, [3]string{"over_cap", question, answer})
 	}
 }
