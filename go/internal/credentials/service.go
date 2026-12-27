@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
@@ -27,14 +28,16 @@ type Service struct {
 	pool           *db.Pool
 	log            *slog.Logger
 	maxServiceDays int
-	now            func() time.Time
-	lastSweep      atomic.Int64 // unix nanoseconds of the last sweep of expired keys
+	// confirmEmail is true when the instance can mail: a personal token then needs a confirmed email.
+	confirmEmail bool
+	now          func() time.Time
+	lastSweep    atomic.Int64 // unix nanoseconds of the last sweep of expired keys
 }
 
 // NewService returns a Service that works on pool. maxServiceDays is the longest life of a service key
-// (ParseServiceMaxDays).
-func NewService(pool *db.Pool, log *slog.Logger, maxServiceDays int) *Service {
-	return &Service{pool: pool, log: log, maxServiceDays: maxServiceDays, now: time.Now}
+// (ParseServiceMaxDays); confirmEmail is true when the instance can mail.
+func NewService(pool *db.Pool, log *slog.Logger, maxServiceDays int, confirmEmail bool) *Service {
+	return &Service{pool: pool, log: log, maxServiceDays: maxServiceDays, confirmEmail: confirmEmail, now: time.Now}
 }
 
 // Creator is who creates a credential.
@@ -45,6 +48,8 @@ type Creator struct {
 	UserID string
 	// Role is the role of the caller in TenantID.
 	Role string
+	// EmailVerified is true when the user has verified the email.
+	EmailVerified bool
 }
 
 // NewServiceKey is the request to create a service key.
@@ -135,6 +140,9 @@ func (s *Service) ListPersonalTokens(ctx context.Context, userID string) (out []
 func (s *Service) CreatePersonalToken(ctx context.Context, c Creator, in NewPersonalToken) (Created, error) {
 	if c.UserID == "" {
 		return Created{}, apierr.NewForbidden("This action needs a signed-in user")
+	}
+	if err := auth.RequireConfirmedEmail(s.confirmEmail, c.EmailVerified); err != nil {
+		return Created{}, err
 	}
 	days, err := s.expiry(KindPersonal, in.ExpiresInDays)
 	if err != nil {

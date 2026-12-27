@@ -278,6 +278,7 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	st.oauth.ConfirmEmail = st.mailer.Configured()
 
 	st.versions, err = versionSettings()
 	if err != nil {
@@ -368,7 +369,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
+	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays, st.mailer.Configured())
 	credentials.Register(contract, credentialService)
 	views, err := registerReads(contract, pool, tenancy.evals, models, executions, modelprices.Books{List: priceList}, logger)
 	if err != nil {

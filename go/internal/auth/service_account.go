@@ -169,10 +169,16 @@ func (s *Accounts) SignInEmail(ctx context.Context, in SignInEmailInput) (NewSes
 	}
 	var out NewSession
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		var err error
-		out, err = s.startSession(ctx, tx, user, !in.RememberMe, in.Client)
+		current, err := holdPassword(ctx, tx, user.ID, hash)
+		if err != nil {
+			return err
+		}
+		out, err = s.startSession(ctx, tx, current, !in.RememberMe, in.Client)
 		return err
 	})
+	if errors.Is(err, errGone) {
+		return NewSession{}, errInvalidCredentials
+	}
 	return out, err
 }
 
@@ -200,12 +206,8 @@ func (s *Accounts) ChangePassword(ctx context.Context, in ChangePasswordInput) (
 		return NewSession{}, f
 	}
 	var cred FindCredentialAccountRow
-	var user User
 	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
-		if user, err = userByID(ctx, tx, in.UserID); err != nil {
-			return err
-		}
 		cred, err = credentialOf(ctx, tx, in.UserID)
 		return err
 	})
@@ -224,16 +226,22 @@ func (s *Accounts) ChangePassword(ctx context.Context, in ChangePasswordInput) (
 	}
 	var out NewSession
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		current, err := holdPassword(ctx, tx, in.UserID, *cred.Password)
+		if err != nil {
+			return err
+		}
 		if err := dropUserSessions(ctx, tx, in.UserID); err != nil {
 			return err
 		}
 		if err := setPassword(ctx, tx, cred.ID, hash, s.now()); err != nil {
 			return err
 		}
-		var err error
-		out, err = s.startSession(ctx, tx, user, false, in.Client)
+		out, err = s.startSession(ctx, tx, current, false, in.Client)
 		return err
 	})
+	if errors.Is(err, errGone) {
+		return NewSession{}, errInvalidPassword
+	}
 	return out, err
 }
 

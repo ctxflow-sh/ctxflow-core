@@ -63,6 +63,8 @@ type Principal struct {
 	CredentialID string
 	// ExpiresAt is the expiry of an OAuth access token; zero for any other credential.
 	ExpiresAt time.Time
+	// EmailVerified is true when the actor is a user who has verified the email.
+	EmailVerified bool
 }
 
 // RateLimitError is the refusal of a key or an access token that used its rate limit; it wraps the RATE_LIMITED error.
@@ -180,7 +182,7 @@ func (s *Service) SessionPrincipal(ctx context.Context, sess Session) (Principal
 	if !ok {
 		return Principal{}, apierr.NewForbidden("")
 	}
-	return Principal{Actor: ActorUser, ActorID: sess.UserID, TenantID: tenantID, Role: r}, nil
+	return Principal{Actor: ActorUser, ActorID: sess.UserID, TenantID: tenantID, Role: r, EmailVerified: sess.EmailVerified}, nil
 }
 
 // KeyPrincipal checks a service key or personal token and returns who it stands for, on every
@@ -322,7 +324,7 @@ func (s *Service) personalToken(ctx context.Context, tx db.Unscoped, row FindKey
 	if !ok {
 		return Principal{}, apierr.NewForbidden("")
 	}
-	return Principal{Actor: ActorUser, ActorID: row.ReferenceID, TenantID: meta.OrganizationID, Role: role, CredentialID: row.ID}, nil
+	return Principal{Actor: ActorUser, ActorID: row.ReferenceID, TenantID: meta.OrganizationID, Role: role, CredentialID: row.ID, EmailVerified: m.EmailVerified}, nil
 }
 
 // checkProject refuses a key limited to a project that no longer exists in its organization.

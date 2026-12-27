@@ -160,8 +160,10 @@ SELECT id, public_key, private_key, created_at, expires_at, alg FROM jwks ORDER 
 INSERT INTO jwks (id, public_key, private_key, created_at, alg, crv) VALUES (@id, @public_key, @private_key, now(), 'EdDSA', 'Ed25519');
 
 -- name: FindMembership :one
-SELECT role, ctxflow_organization_deleted(organization_id) AS deleted
-FROM member WHERE user_id = @user_id AND organization_id = @organization_id LIMIT 1;
+SELECT m.role, ctxflow_organization_deleted(m.organization_id) AS deleted, u.email_verified
+FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.user_id = @user_id AND m.organization_id = @organization_id LIMIT 1;
 
 -- name: CountLiveOrganizations :one
 SELECT count(*) FROM member WHERE user_id = @user_id AND NOT ctxflow_organization_deleted(organization_id);

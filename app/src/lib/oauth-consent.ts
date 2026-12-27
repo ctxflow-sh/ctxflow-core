@@ -1,4 +1,5 @@
 import { OAUTH_CONSENT_PATH } from "#shared/oauth";
+import { ApiError } from "@/lib/errors";
 
 /** Query parameter the authorization server sets once the organization step is done: the page then asks for the approval. */
 const POST_LOGIN_CLEARED_PARAM = "ba_pl";
@@ -32,11 +33,14 @@ async function post(
   });
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(
+    const message =
       textOf(data, "error_description") ??
-        textOf(data, "message") ??
-        `The server answered ${res.status}.`,
-    );
+      textOf(data, "message") ??
+      `The server answered ${res.status}.`;
+    // A refusal says what the user can do about it: an `ApiError` is shown with its message.
+    if (res.status === 403)
+      throw new ApiError("FORBIDDEN", { status: res.status, message });
+    throw new Error(message);
   }
   const url = textOf(data, "url");
   if (url === undefined) throw new Error("The server sent no next step.");

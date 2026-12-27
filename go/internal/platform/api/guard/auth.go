@@ -49,6 +49,8 @@ type Tenant struct {
 	Role string
 	// ProjectID is set for a key limited to one project: the only project the caller may touch.
 	ProjectID string
+	// EmailVerified is true when the actor is a user who had verified the email when the request authenticated.
+	EmailVerified bool
 }
 
 // Credential is how a request proved who it is.

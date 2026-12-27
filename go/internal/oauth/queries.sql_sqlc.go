@@ -249,8 +249,10 @@ func (q *Queries) FindLiveConsent(ctx context.Context, arg FindLiveConsentParams
 }
 
 const findMembership = `-- name: FindMembership :one
-SELECT role, ctxflow_organization_deleted(organization_id) AS deleted
-FROM member WHERE user_id = $1 AND organization_id = $2 LIMIT 1
+SELECT m.role, ctxflow_organization_deleted(m.organization_id) AS deleted, u.email_verified
+FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.user_id = $1 AND m.organization_id = $2 LIMIT 1
 `
 
 type FindMembershipParams struct {
@@ -259,14 +261,15 @@ type FindMembershipParams struct {
 }
 
 type FindMembershipRow struct {
-	Role    string
-	Deleted bool
+	Role          string
+	Deleted       bool
+	EmailVerified bool
 }
 
 func (q *Queries) FindMembership(ctx context.Context, arg FindMembershipParams) (FindMembershipRow, error) {
 	row := q.db.QueryRow(ctx, findMembership, arg.UserID, arg.OrganizationID)
 	var i FindMembershipRow
-	err := row.Scan(&i.Role, &i.Deleted)
+	err := row.Scan(&i.Role, &i.Deleted, &i.EmailVerified)
 	return i, err
 }
 
