@@ -65,7 +65,7 @@ func TestIngest(t *testing.T) {
 	t.Run("POST /v1/traces: size limits", func(t *testing.T) {
 		t.Run("leaves out an attribute with a very long nested key, fast, and stores none of it", f.longNestedKey)
 		t.Run("stores a request of more than 20,000 spans whole", f.manySpans)
-		t.Run("accepts a body under the limit that decodes to millions of objects, answers 413 to it as a gzip bomb, writes nothing", f.amplification)
+		t.Run("answers 413 to bodies that decode to millions of objects, with and without gzip, and writes nothing", f.amplification)
 	})
 }
 
