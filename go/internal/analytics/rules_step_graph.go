@@ -56,6 +56,7 @@ type graphStep struct {
 	TraceID, SpanID, Name string
 	ParentSpanID          *string
 	Seq                   int64 // ledger seq of the current version of the span
+	Depth                 int   // steps above by parent spans
 	Writer, Failed        bool
 	Superseded            bool
 	StartedText           *string
@@ -66,7 +67,9 @@ type graphStep struct {
 	Pairs                 []mentionPair
 }
 
-func (s graphStep) timing() runTiming { return timingOf(s.StartedText, s.EndedText, s.SpanID) }
+func (s graphStep) timing() runTiming {
+	return runTiming{textOr(s.StartedText, noTime), s.Depth, s.Seq, textOr(s.EndedText, noTime), s.SpanID}
+}
 
 // RunGraphNode is a node of the step graph: one step name of the run.
 type RunGraphNode struct {
@@ -511,7 +514,7 @@ func buildOrderEdges(nodes []RunGraphNode, data []RunGraphEdge, first map[string
 	for _, group := range siblingsOf(nodes) {
 		sorted := append([]RunGraphNode(nil), group...)
 		slices.SortStableFunc(sorted, func(a, b RunGraphNode) int {
-			return cmp.Or(compareTimings(timingOfNode(first, a), timingOfNode(first, b)), cmp.Compare(a.Name, b.Name))
+			return compareTimings(timingOfNode(first, a), timingOfNode(first, b))
 		})
 		for i := 0; i+1 < len(sorted); i++ {
 			a, b := sorted[i], sorted[i+1]

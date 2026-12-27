@@ -276,7 +276,7 @@ func graphStepOf(run *runRow, s stepRow, a *stepArtifacts, name string, parent *
 	}
 	g := graphStep{
 		TraceID: s.TraceID, SpanID: s.SpanID, Seq: s.Seq, Name: name, ParentSpanID: parent, Writer: writer, Failed: l.Failed,
-		Superseded: run.Superseded[s.ID], StartedText: s.StartedText, StartedISO: s.StartedISO, EndedText: s.EndedText,
+		Superseded: run.Superseded[s.ID], Depth: s.Depth, StartedText: s.StartedText, StartedISO: s.StartedISO, EndedText: s.EndedText,
 		EndedISO: s.EndedISO, ServiceName: s.ServiceName,
 	}
 	for _, e := range stepEdges(l, *a) {
@@ -301,7 +301,9 @@ func graphSteps(run *runRow, loaded *runSteps, writers []stepRow, writerArtifact
 		nameOfStep[s.TraceID+"/"+s.SpanID] = s.StepName
 		steps = append(steps, graphStepOf(run, s, loaded.artifacts[s.ID], s.StepName, loaded.parents[s.TraceID+"/"+s.SpanID], false))
 	}
+	parentSpans := stepParentSpans(loaded.steps)
 	for _, w := range writers {
+		w.Depth = stepDepth(w, parentSpans)
 		above := writerParents[w.TraceID+"/"+w.SpanID]
 		if above == nil {
 			continue

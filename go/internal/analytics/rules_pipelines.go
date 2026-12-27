@@ -229,23 +229,63 @@ func (c *runSpanSummary) add(r *stepRow) {
 	}
 }
 
-// runTiming is when a span ran: what orders the steps of a run.
-type runTiming struct{ start, end, spanID string }
-
-func timingOf(started, ended *string, spanID string) runTiming {
-	return runTiming{textOr(started, noTime), textOr(ended, noTime), spanID}
+// runTiming is where a span stands in the order of a run.
+type runTiming struct {
+	start  string
+	depth  int
+	seq    int64
+	end    string
+	spanID string
 }
 
-// compareTimings orders by start, then end, then span id. The time texts compare byte by byte: they drop the trailing
-// zeros of the fraction, and a locale collation puts a whole second after its own fractions.
+// compareTimings is the order of a run: by start; with the same start a step comes before the steps inside it, then
+// the one the ledger received first (a client exports a span when it ends), then end and span id. The time texts
+// compare byte by byte: they drop the trailing zeros of the fraction, and a locale collation puts a whole second after
+// its own fractions.
 func compareTimings(a, b runTiming) int {
-	return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.end, b.end), cmp.Compare(a.spanID, b.spanID))
+	return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.depth, b.depth), cmp.Compare(a.seq, b.seq),
+		cmp.Compare(a.end, b.end), cmp.Compare(a.spanID, b.spanID))
 }
 
+func (r stepRow) timing() runTiming {
+	return runTiming{textOr(r.StartedText, noTime), r.Depth, r.Seq, textOr(r.EndedText, noTime), r.SpanID}
+}
+
+// stepParentSpans are the parent span id of each step, by `trace/span` of the step.
+func stepParentSpans(steps []stepRow) map[string]*string {
+	out := make(map[string]*string, len(steps))
+	for _, s := range steps {
+		out[s.TraceID+"/"+s.SpanID] = s.ParentSpanID
+	}
+	return out
+}
+
+// stepDepth counts the steps above row, from a step to its parent span while that one is a step too. The bound ends
+// the walk of a parent cycle.
+func stepDepth(row stepRow, parents map[string]*string) int {
+	depth := 0
+	for id := row.ParentSpanID; id != nil && depth < maxParentHops; depth++ {
+		above, ok := parents[row.TraceID+"/"+*id]
+		if !ok {
+			break
+		}
+		id = above
+	}
+	return depth
+}
+
+// sortByStart puts the rows in the order of a run; their depth has to be filled.
 func sortByStart(steps []stepRow) {
-	slices.SortStableFunc(steps, func(a, b stepRow) int {
-		return compareTimings(timingOf(a.StartedText, a.EndedText, a.SpanID), timingOf(b.StartedText, b.EndedText, b.SpanID))
-	})
+	slices.SortStableFunc(steps, func(a, b stepRow) int { return compareTimings(a.timing(), b.timing()) })
+}
+
+// sortSteps fills the depth of the steps of a run and puts them in its order.
+func sortSteps(steps []stepRow) {
+	parents := stepParentSpans(steps)
+	for i := range steps {
+		steps[i].Depth = stepDepth(steps[i], parents)
+	}
+	sortByStart(steps)
 }
 
 func factsOfRun(ref string, runSpans []stepRow) *runFacts {
@@ -253,7 +293,7 @@ func factsOfRun(ref string, runSpans []stepRow) *runFacts {
 	for i := range runSpans {
 		c.add(&runSpans[i])
 	}
-	sortByStart(c.steps)
+	sortSteps(c.steps)
 	f := &runFacts{Ref: ref, Name: smallest(c.names), TraceCount: len(c.traces), Steps: c.steps, Units: c.units}
 	if p := smallest(c.parents); p != nil && *p != ref {
 		f.ParentRef = p
