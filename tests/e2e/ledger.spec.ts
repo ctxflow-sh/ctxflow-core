@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 import type postgres from "postgres";
 import { shiftFixtureToNow } from "./support/harness.ts";
 import { seedSession, type Tenant } from "./support/seed.ts";
@@ -1802,6 +1802,30 @@ async function signInAs(
 }
 
 const verifyStatus = (page: Page) => page.getByTestId("ledger-verify-status");
+
+/**
+ * Opens the ledger on a wide viewport and returns once the page has nothing left to read from the ledger. A read
+ * that is still on its way when `holdLedger` takes the lock waits for it on a connection of the server, and enough
+ * of them leave none for the verification or for the next page.
+ */
+async function openSettledLedger(page: Page, tenant: Tenant) {
+  const pending = new Set<Request>();
+  const track = (request: Request) => {
+    if (new URL(request.url()).pathname.startsWith(`${apiPath(tenant)}/`))
+      pending.add(request);
+  };
+  const done = (request: Request) => pending.delete(request);
+  page.on("request", track);
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  // The head opens by itself, and the timeline reads its window after its overview.
+  await openTimeline(page, tenant);
+  await expect(page.getByTestId("ledger-fact-seq")).toBeVisible();
+  await expect.poll(() => pending.size).toBe(0);
+  page.off("request", track);
+  page.off("requestfinished", done);
+  page.off("requestfailed", done);
+}
 const verifyButton = (page: Page) => page.getByTestId("ledger-verify");
 
 const latestVerification = async (page: Page, tenant: Tenant) => {
@@ -1828,7 +1852,7 @@ test("an owner verifies the chain from the Ledger page: status row with progress
     page,
     `${apiPath(tenant)}/events?limit=1`,
   );
-  await openLedger(page, tenant);
+  await openSettledLedger(page, tenant);
 
   // Idle for an owner: the button and "No verification yet".
   await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
@@ -1927,7 +1951,7 @@ test("a member sees a running verification read-only: the status row and no butt
     page,
     `${apiPath(tenant)}/events?limit=1`,
   );
-  await openLedger(page, tenant);
+  await openSettledLedger(page, tenant);
 
   // The member sees the row ("No verification yet") and no button.
   await expect(verifyStatus(page)).toHaveAttribute("data-phase", "idle");
@@ -2009,7 +2033,7 @@ test("a failed verification shows a persistent toast on any page that opens the 
     await sql`update evidence_event set payload = jsonb_set(payload, '{span,name}', '"edited"')
       where environment_id = ${tenant.environmentId} and seq = ${target.seq}`;
   });
-  await openLedger(page, tenant);
+  await openSettledLedger(page, tenant);
 
   const release = await holdLedger(admin);
   try {
@@ -2085,7 +2109,7 @@ test("after a full page load of another page the final toast still shows when th
     page,
     `${apiPath(tenant)}/events?limit=1`,
   );
-  await openLedger(page, tenant);
+  await openSettledLedger(page, tenant);
 
   const release = await holdLedger(admin);
   try {
@@ -2095,7 +2119,18 @@ test("after a full page load of another page the final toast still shows when th
     // page of the environment follows the active run.
     await page.goto(
       `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
+      { waitUntil: "commit" },
     );
+    // The new page follows the run only when it reads it before it ends (it reads it once it knows the role of
+    // the user), so the run is held until that read has its answer.
+    const read = await page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `${apiPath(tenant)}/verifications`,
+    );
+    const { verifications } = (await read.json()) as {
+      verifications: Verification[];
+    };
+    expect(["queued", "running"]).toContain(verifications[0]?.status);
     await expect(page.getByTestId("nav-traces")).toBeVisible();
     await expect(verifyStatus(page)).toHaveCount(0);
   } finally {

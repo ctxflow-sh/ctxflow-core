@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { ingestFixtureInto, postTraces } from "./support/harness.ts";
 import type { Tenant } from "./support/seed.ts";
 import { expect, test } from "./fixtures.ts";
@@ -7,6 +7,7 @@ import { expect, test } from "./fixtures.ts";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A little over `POLL_MS` of `useEnvironmentView.ts` (5 s), the poll period of an environment without data. */
 const POLL_STEP_MS = 6_000;
+const CLOCK_STEP_MS = 100;
 
 /** Start of the UTC day of `ms`, as `YYYY-MM-DDT00:00:00.000Z`. */
 const dayStart = (ms: number): string =>
@@ -81,6 +82,23 @@ async function passAMinute(page: Page) {
 }
 
 /**
+ * Moves the browser clock over a minute, then in small steps until `shown` is on screen. The answer of the poll takes
+ * real time, so a notice it brings must not live through a long step of the clock that runs after it.
+ */
+async function passAMinuteUntilShown(page: Page, shown: Locator) {
+  await page.clock.fastForward(60_000);
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(CLOCK_STEP_MS);
+        return shown.isVisible();
+      },
+      { intervals: [CLOCK_STEP_MS] },
+    )
+    .toBe(true);
+}
+
+/**
  * Records, on the root element of the page, what is too brief to assert on: `data-waiting-lost` when
  * the waiting state is gone at any moment, and `data-notices`, the count of notices ever shown.
  */
@@ -152,7 +170,7 @@ test("Overview shows pipeline steps at once and reads again at the first signal"
       "ctxflow.pipeline.id": "run-1",
       "ctxflow.step.name": "load",
     });
-    await passAMinute(page);
+    await passAMinuteUntilShown(page, tabs);
     await expect(tabs).toBeVisible();
     await expect(waiting).toHaveCount(0);
     await expect(notice).toHaveCount(1);
