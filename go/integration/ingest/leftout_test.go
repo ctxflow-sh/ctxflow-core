@@ -22,7 +22,7 @@ func keysOf(keys []ignoredKey) []string {
 	return out
 }
 
-// leftOutRequest sends 2 + 5 attributes to leave out on the first span and 130 on the second.
+// leftOutRequest sends 2 + 5 attributes to leave out on the first span and 130 to keep on the second.
 func leftOutRequest() map[string]any {
 	many := make([]harness.KeyValue, 130)
 	for i := range many {
@@ -47,7 +47,7 @@ func leftOutRequest() map[string]any {
 
 func (f *ingestSuite) leftOut(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "ignored")
-	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, leftOutRequest()), "4 attributes left out: unknown or reserved key; 1 attribute left out: a user id is not accepted on a resource; 1 attribute left out: key longer than 256 characters; 2 attributes left out: over the limit of 128 attributes per list")
+	harness.AssertLeftOut(t, harness.PostTraces(t, f.s, tenant.Secret, leftOutRequest()), "4 attributes left out: unknown or reserved key; 1 attribute left out: a user id is not accepted on a resource; 1 attribute left out: key longer than 256 characters")
 
 	rows := harness.Events(t, tenant)
 	requireKinds(t, rows, "resource", "scope", "span", "span")
@@ -60,14 +60,15 @@ func (f *ingestSuite) leftOut(t *testing.T) {
 	// ctxflow.unknown_top (nested ctxflow.* under an unknown top-level key: left out whole, ADR-015) and the long key
 	harness.Equal[any](t, "droppedAttributesCount of the first span", first["droppedAttributesCount"], float64(2+5))
 	attrs, _ := second["attributes"].([]any)
-	harness.Equal(t, "attributes kept of the second span", len(attrs), 128)
-	harness.Equal[any](t, "droppedAttributesCount of the second span", second["droppedAttributesCount"], float64(2))
+	// there is no limit on the attributes of a list
+	harness.Equal(t, "attributes kept of the second span", len(attrs), 130)
+	harness.Equal[any](t, "droppedAttributesCount of the second span", second["droppedAttributesCount"], float64(0))
 	assertAbsent(t, "the ledger", payloadsText(rows),
 		"ctxflow.foo", "ctxflow_core.bar", "ctxflow.unknown_top", "ctxflow.llm.model", "someone", strings.Repeat("k", 257))
 
 	// the tally is written in the background: poll the read
-	summary := f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 8 })
-	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 5, "over_limit": 3, "unusable_evaluation": 0})
+	summary := f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 6 })
+	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 5, "over_limit": 1, "unusable_evaluation": 0})
 	for _, want := range []ignoredKey{{"ctxflow.foo", "unknown_key", 2}, {"ctxflow.unknown_top", "unknown_key", 1}} {
 		if !slices.Contains(summary.TopKeys, want) {
 			t.Errorf("topKeys %v lack %+v", summary.TopKeys, want)

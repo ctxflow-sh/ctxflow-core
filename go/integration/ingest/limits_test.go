@@ -3,6 +3,7 @@
 package ingest
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -105,9 +106,24 @@ func (f *ingestSuite) longNestedKey(t *testing.T) {
 		`select count(*)::int from evidence_event where tenant_id = $1 and payload::text like '%wrapper%'`, tenant.TenantID), 0)
 }
 
+// manySpans is the rule of bytes only: no limit on the spans of a request under the body limit.
+func (f *ingestSuite) manySpans(t *testing.T) {
+	const count = 20_001
+	tenant := harness.SeedTenant(t, "many-spans")
+	spans := make([]harness.OTLPSpan, count)
+	for i := range spans {
+		spans[i] = harness.WireSpan(harness.WireSpanOptions{SpanID: fmt.Sprintf("%016x", i+1), Name: "w"})
+	}
+	// protobuf, so that the request stays well under the body limit
+	body := harness.EncodeExport(t, harness.WireProtobuf, harness.ExportRequest(harness.ExportOptions{Spans: spans}))
+	harness.AssertPartialSuccess(t, f.postBody(t, tenant.Secret, harness.WireProtobuf, false, body), harness.WireProtobuf)
+	harness.Equal(t, "spans stored", countRows(t, "span", tenant), count)
+}
+
+// amplification: there is no limit on the objects a body decodes to, so a plain body under the body limit is accepted
+// (it has no span, so nothing is written); the same as gzip is a bomb, refused by the guard on the decompressed size.
 func (f *ingestSuite) amplification(t *testing.T) {
 	tenant := harness.SeedTenant(t, "amplify")
-	before := harness.SnapshotTenant(t, tenant.TenantID)
 	flood := []byte(`{"resourceSpans":[` + strings.Repeat("{},", 1_699_999) + `{}]}`)
 	// Protobuf: 2.6 million empty resource_spans (field 1, length 0).
 	empties := make([]byte, 5_200_000)
@@ -115,11 +131,12 @@ func (f *ingestSuite) amplification(t *testing.T) {
 		empties[i] = 0x0a
 	}
 
-	plainJSON := f.postBody(t, tenant.Secret, harness.WireJSON, false, flood)
-	plainJSON.RequireStatus(t, http.StatusRequestEntityTooLarge)
-	harness.Equal(t, "OTLP status", harness.DecodeRPCStatus(t, plainJSON, harness.WireJSON), harness.RPCStatus{Code: 3, Message: "request has too many elements"})
-	f.postBody(t, tenant.Secret, harness.WireProtobuf, false, empties).RequireStatus(t, http.StatusRequestEntityTooLarge)
+	harness.AssertPartialSuccess(t, f.postBody(t, tenant.Secret, harness.WireJSON, false, flood), harness.WireJSON)
+	harness.AssertPartialSuccess(t, f.postBody(t, tenant.Secret, harness.WireProtobuf, false, empties), harness.WireProtobuf)
+	harness.Equal(t, "ledger rows of the accepted bodies with no span", harness.One[int](t,
+		`select count(*)::int from evidence_event where tenant_id = $1`, tenant.TenantID), 0)
 
+	before := harness.SnapshotTenant(t, tenant.TenantID)
 	gzJSON := f.postBody(t, tenant.Secret, harness.WireJSON, true, flood)
 	gzJSON.RequireStatus(t, http.StatusRequestEntityTooLarge)
 	harness.Equal(t, "OTLP status code", harness.DecodeRPCStatus(t, gzJSON, harness.WireJSON).Code, 3)
