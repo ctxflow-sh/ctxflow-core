@@ -206,8 +206,8 @@ func (s *Accounts) signInWithProfile(ctx context.Context, provider string, tok *
 func (s *Accounts) profileUser(ctx context.Context, tx db.Unscoped, provider string, tok *oauth2.Token, prof socialProfile, intent Intent, email string) (user User, refusal string, created bool, err error) {
 	acc, err := providerAccount(ctx, tx, provider, prof.ID)
 	if err == nil {
-		user, err = userByID(ctx, tx, acc.UserID)
-		return user, "", false, err
+		user, refusal, err = s.linkedUser(ctx, tx, provider, tok, prof, acc.UserID, email)
+		return user, refusal, false, err
 	}
 	if !errors.Is(err, errGone) {
 		return User{}, "", false, err
@@ -218,6 +218,8 @@ func (s *Accounts) profileUser(ctx context.Context, tx db.Unscoped, provider str
 		if !prof.EmailVerified {
 			return User{}, "account_not_linked", false, nil
 		}
+		user, err = s.proveAndLink(ctx, tx, provider, tok, prof, user.ID)
+		return user, "", false, err
 	case errors.Is(err, errGone):
 		if intent != IntentSignUp {
 			return User{}, "no_account", false, nil
@@ -237,6 +239,40 @@ func (s *Accounts) profileUser(ctx context.Context, tx db.Unscoped, provider str
 		return User{}, "", false, err
 	}
 	return user, "", created, nil
+}
+
+// linkedUser is the user of a provider account that exists. A profile that vouches for the email of an account that is
+// not verified proves the mailbox.
+func (s *Accounts) linkedUser(ctx context.Context, tx db.Unscoped, provider string, tok *oauth2.Token, prof socialProfile, userID, email string) (User, string, error) {
+	// The user is locked and the link read again: a proof of the mailbox that ran meanwhile may have removed it.
+	user, err := lockUserRow(ctx, tx, userID)
+	if err != nil {
+		return User{}, "", err
+	}
+	if _, err := providerAccount(ctx, tx, provider, prof.ID); errors.Is(err, errGone) {
+		return User{}, "account_not_linked", nil
+	} else if err != nil {
+		return User{}, "", err
+	}
+	if user.EmailVerified || !prof.EmailVerified || user.Email != email {
+		return user, "", nil
+	}
+	user, err = s.proveAndLink(ctx, tx, provider, tok, prof, userID)
+	return user, "", err
+}
+
+// proveAndLink verifies a user whose email the provider vouches for, dropping what an unverified account collected, and
+// only then links the provider account, unless it is linked.
+func (s *Accounts) proveAndLink(ctx context.Context, tx db.Unscoped, provider string, tok *oauth2.Token, prof socialProfile, userID string) (User, error) {
+	user, err := promoteUnproven(ctx, tx, userID, s.now())
+	if err != nil {
+		return User{}, err
+	}
+	_, err = providerAccount(ctx, tx, provider, prof.ID)
+	if errors.Is(err, errGone) {
+		err = s.linkAccount(ctx, tx, provider, tok, prof, userID)
+	}
+	return user, err
 }
 
 func (s *Accounts) linkAccount(ctx context.Context, tx db.Unscoped, provider string, tok *oauth2.Token, prof socialProfile, userID string) error {

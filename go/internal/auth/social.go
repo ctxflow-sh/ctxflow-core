@@ -35,6 +35,8 @@ const (
 	socialMaxBody = 1 << 20
 )
 
+const googleUserInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
+
 // The authorization and exchange addresses of the providers.
 var (
 	googleEndpoint = [2]string{"https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token"}
@@ -48,9 +50,10 @@ func newSocialProvider(id string, c OAuthCredentials, redirectURL string) (socia
 	base := oauth2.Config{ClientID: c.ClientID, ClientSecret: c.ClientSecret, RedirectURL: redirectURL}
 	switch id {
 	case providerGoogle:
-		base.Endpoint = endpoint(googleEndpoint)
+		addresses, userInfo := googleAddresses()
+		base.Endpoint = endpoint(addresses)
 		base.Scopes = []string{"email", "profile", "openid"}
-		return socialProvider{id: id, oauth: &base, profile: googleProfile}, true
+		return socialProvider{id: id, oauth: &base, profile: googleProfile(userInfo)}, true
 	case providerGitHub:
 		base.Endpoint = endpoint(githubEndpoint)
 		base.Scopes = []string{"read:user", "user:email"}
@@ -101,7 +104,14 @@ func getJSON(ctx context.Context, client *http.Client, url string, out any) erro
 	return nil
 }
 
-func googleProfile(ctx context.Context, client *http.Client) (socialProfile, error) {
+// googleProfile reads the profile of a person from the userinfo address of Google.
+func googleProfile(userInfoURL string) func(context.Context, *http.Client) (socialProfile, error) {
+	return func(ctx context.Context, client *http.Client) (socialProfile, error) {
+		return readGoogleProfile(ctx, client, userInfoURL)
+	}
+}
+
+func readGoogleProfile(ctx context.Context, client *http.Client, userInfoURL string) (socialProfile, error) {
 	var u struct {
 		Sub           string `json:"sub"`
 		Email         string `json:"email"`
@@ -109,7 +119,7 @@ func googleProfile(ctx context.Context, client *http.Client) (socialProfile, err
 		Name          string `json:"name"`
 		Picture       string `json:"picture"`
 	}
-	if err := getJSON(ctx, client, "https://openidconnect.googleapis.com/v1/userinfo", &u); err != nil {
+	if err := getJSON(ctx, client, userInfoURL, &u); err != nil {
 		return socialProfile{}, err
 	}
 	return socialProfile{ID: u.Sub, Email: u.Email, EmailVerified: u.EmailVerified, Name: u.Name, Image: u.Picture}, nil

@@ -278,6 +278,7 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	st.oauth.ConfirmEmail = st.mailer.Configured()
 
 	st.versions, err = versionSettings()
 	if err != nil {
@@ -300,7 +301,11 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	bg := &background.Group{}
 	licenses := license.NewService(pool, st.license, logger, bg)
 	meter := limits.NewService(pool, licenses, logger)
-	instances := instance.NewService(instance.NewRepo(pool), st.instance, licenses, meter, logger)
+	var demoClient *demoagent.Client // one for every module, so they share the cached health
+	if st.instance.DemoAgent != nil {
+		demoClient = demoagent.NewClient(*st.instance.DemoAgent, logger)
+	}
+	instances := instance.NewService(instance.NewRepo(pool), st.instance, licenses, meter, demoClient, logger)
 	if !offline {
 		if err := instances.AssertAppRole(txmode.Background(ctx)); err != nil {
 			return nil, err
@@ -368,7 +373,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
+	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays, st.mailer.Configured())
 	credentials.Register(contract, credentialService)
 	views, err := registerReads(contract, pool, tenancy.evals, models, executions, modelprices.Books{List: priceList}, logger)
 	if err != nil {
@@ -376,7 +381,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	tenancy.evals.WithTraceTurns(views)
 	export.Register(contract, export.NewService(pool), meter, logger)
-	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
+	demoagent.Register(contract, demoagent.NewService(pool, demoClient, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
 	traces := trace.NewService(pool, tenancy.evals)

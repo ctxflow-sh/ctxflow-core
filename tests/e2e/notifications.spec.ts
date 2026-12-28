@@ -91,6 +91,8 @@ test("the bell counts the quota warning; it is marked read in the panel and arch
 }) => {
   await signInWarned(seed, admin, context);
   await page.goto(`${server.baseUrl}/`);
+  // "/" redirects to the environment, and a change of page closes the panel.
+  await expect(page).toHaveURL(/\/environments\//);
 
   const count = page.getByTestId("notification-bell-count");
   await expect(count).toHaveText("1");
@@ -430,6 +432,8 @@ test.describe("on a 375 px screen", () => {
   }) => {
     await signInWarned(seed, admin, context);
     await page.goto(`${server.baseUrl}/`);
+    // "/" redirects to the environment, and a change of page closes the panel.
+    await expect(page).toHaveURL(/\/environments\//);
 
     const bell = page.getByTestId("notification-bell");
     await expect(bell).toBeInViewport();

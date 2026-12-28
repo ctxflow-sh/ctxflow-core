@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
 )
@@ -285,17 +284,4 @@ func tokensOf(prompt, valueType string) (int64, error) {
 	}
 	size, err := llm.RequestSize(llm.Request{Prompt: prompt, Schema: answerSchema(valueType)})
 	return int64((size + 3) / 4), err
-}
-
-// keptReason is the reason of a model as it can be stored: valid text, no longer than maxReasonBytes.
-func keptReason(reason string) string {
-	reason = strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", ""), "")
-	if len(reason) <= maxReasonBytes {
-		return reason
-	}
-	cut := maxReasonBytes
-	for cut > 0 && !utf8.RuneStart(reason[cut]) {
-		cut--
-	}
-	return reason[:cut]
 }

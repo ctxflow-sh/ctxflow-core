@@ -80,14 +80,14 @@ type Deps struct {
 	HardCaps    HardCaps
 }
 
-// NewService returns a Service of the demo agent in cfg (nil: the demo is off).
-func NewService(pool *db.Pool, cfg *Config, d Deps, log *slog.Logger) *Service {
+// NewService returns a Service of the demo agent that client calls (nil: the demo is off).
+func NewService(pool *db.Pool, client *Client, d Deps, log *slog.Logger) *Service {
 	s := &Service{
-		pool: pool, cfg: cfg, log: log, now: time.Now,
+		pool: pool, client: client, log: log, now: time.Now,
 		project: d.Projects, ingKeys: d.IngestKeys, svcKeys: d.ServiceKeys, ingest: d.Ingester, caps: d.HardCaps,
 	}
-	if cfg != nil {
-		s.client = NewClient(*cfg, log)
+	if client != nil {
+		s.cfg = &client.cfg
 	}
 	return s
 }

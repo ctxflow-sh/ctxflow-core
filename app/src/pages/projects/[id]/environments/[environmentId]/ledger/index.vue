@@ -346,6 +346,13 @@ const neighbour = ref<{
   dir: "prev" | "next";
   status: "loading" | "missing" | "error";
 } | null>(null);
+/** Number of the latest choice of the reader: a neighbour searched before it is dropped. */
+let neighbourAsked = 0;
+function dropNeighbour(): void {
+  neighbourAsked++;
+  neighbour.value = null;
+}
+onScopeDispose(dropNeighbour);
 
 /** The last change of the URL: a key pressed in the lanes waits for it, so fast presses step one event each. */
 let navigation: Promise<unknown> = Promise.resolve();
@@ -384,7 +391,7 @@ function go(
 
 /** Opens an event; when the table page lacks it the table moves to a page that starts at it. */
 function openEvent(seq: number): void {
-  neighbour.value = null;
+  dropNeighbour();
   // The rows kept from the previous window do not count: only a page read for the window now followed does.
   if (rowsCurrent.value && events.value.some((e) => e.seq === seq)) {
     go({ seq });
@@ -475,6 +482,7 @@ onScopeDispose(clearPendingFocus);
 /** Closes the detail and puts the focus back on its row, also after the table re-reads that follow. */
 async function closeDetail(): Promise<void> {
   const seq = openSeq.value;
+  dropNeighbour();
   go({ seq: null });
   if (seq === null) return;
   clearPendingFocus();
@@ -575,16 +583,20 @@ async function openNeighbour(dir: "prev" | "next"): Promise<void> {
     openEvent(known);
     return;
   }
+  dropNeighbour();
+  const turn = neighbourAsked;
   neighbour.value = { dir, status: "loading" };
   try {
     const target = await (dir === "prev" ? findOlder(seq) : findNewer(seq));
+    if (turn !== neighbourAsked) return;
     if (target === null) neighbour.value = { dir, status: "missing" };
     else openEvent(target);
   } catch {
+    if (turn !== neighbourAsked) return;
     neighbour.value = { dir, status: "error" };
   }
 }
-watch(openSeq, () => (neighbour.value = null));
+watch(openSeq, dropNeighbour);
 // "View event" of a toast, while this page is on screen.
 watch(viewEventRequest, (request) => {
   if (request?.environmentId === view.environmentId) openEvent(request.seq);

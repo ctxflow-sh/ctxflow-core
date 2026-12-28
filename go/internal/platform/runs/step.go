@@ -12,6 +12,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 )
 
 const (
@@ -109,7 +110,7 @@ func (r *Runner) work(ctx context.Context, j *gue.Job) error {
 		if j.LastError != nil {
 			last = *j.LastError
 		}
-		_, err := w.closeFailed(ctx, scope, int(j.ErrorCount), fmt.Sprintf("the queue could not run the step (database or commit failure) after %d tries: %s", j.ErrorCount, clip(last)))
+		_, err := w.closeFailed(ctx, scope, int(j.ErrorCount), fmt.Sprintf("the queue could not run the step (database or commit failure) after %d tries: %s", j.ErrorCount, textx.Storable(last, maxError)))
 		return err
 	}
 	res, err := w.run(ctx, scope)
@@ -293,7 +294,7 @@ func (w *stepWork) advance(ctx context.Context, h db.Handle, stored0 *int64, pha
 func (w *stepWork) failed(ctx context.Context, h db.Handle, attempt int, stepErr error) (stepResult, error) {
 	final := attempt >= w.e.retry.Attempts
 	w.r.log.Warn("step failed", "kind", w.e.name, "execution", w.id, "attempt", attempt, "final", final, "error", stepErr.Error())
-	if err := storeFailure(ctx, h, w.id, attempt, clip(stepErr.Error()), final); err != nil {
+	if err := storeFailure(ctx, h, w.id, attempt, textx.Storable(stepErr.Error(), maxError), final); err != nil {
 		return stepResult{}, err
 	}
 	if final {
@@ -334,11 +335,4 @@ func (w *stepWork) afterClose(ctx context.Context, h db.Handle) error {
 		return nil
 	}
 	return err
-}
-
-func clip(s string) string {
-	if len(s) > maxError {
-		return s[:maxError]
-	}
-	return s
 }

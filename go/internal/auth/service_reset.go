@@ -284,7 +284,10 @@ func (s *Accounts) VerifyEmail(ctx context.Context, token string) (string, bool,
 
 // applyReset consumes the token and sets the password inside one transaction, and starts the session of the user.
 func (s *Accounts) applyReset(ctx context.Context, tx db.Unscoped, in ResetPasswordInput, hash string) (NewSession, error) {
-	raw, err := takeVerification(ctx, tx, resetIdentifier+secretbox.SHA256Base64(in.Token))
+	// The token is read, the user locked and only then the token consumed: a proof of the mailbox that runs beside this
+	// reset takes the same lock and deletes the handed-over links, so such a one is then refused.
+	identifier := resetIdentifier + secretbox.SHA256Base64(in.Token)
+	raw, err := verificationValue(ctx, tx, identifier)
 	if err != nil {
 		return NewSession{}, err
 	}
@@ -292,8 +295,11 @@ func (s *Accounts) applyReset(ctx context.Context, tx db.Unscoped, in ResetPassw
 	if json.Unmarshal([]byte(raw), &rec) != nil {
 		return NewSession{}, errGone
 	}
-	user, err := userByID(ctx, tx, rec.UserID)
+	user, err := lockUserRow(ctx, tx, rec.UserID)
 	if err != nil {
+		return NewSession{}, err
+	}
+	if _, err := takeVerification(ctx, tx, identifier); err != nil {
 		return NewSession{}, err
 	}
 	cred, err := credentialOf(ctx, tx, user.ID)
@@ -324,7 +330,7 @@ func (s *Accounts) replacePassword(ctx context.Context, tx db.Unscoped, userID, 
 // proven) and gives it a credential account with the new password.
 func (s *Accounts) replaceUnproven(ctx context.Context, tx db.Unscoped, userID, hash string) error {
 	now := s.now()
-	if err := promoteUnproven(ctx, tx, userID, now); err != nil {
+	if _, err := promoteUnproven(ctx, tx, userID, now); err != nil {
 		return err
 	}
 	id, err := NewID()

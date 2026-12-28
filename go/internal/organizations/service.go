@@ -197,6 +197,9 @@ type Created struct {
 
 // Create makes an organization with the caller as its owner and makes it the active one of the session.
 func (s *Service) Create(ctx context.Context, c Caller, in CreateOrganizationInput) (Created, error) {
+	if err := auth.RequireConfirmedEmail(s.mailer.Configured(), c.EmailVerified); err != nil {
+		return Created{}, err
+	}
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Created, error) {
 		if err := s.assertMayCreate(ctx, tx, c, in); err != nil {
 			return Created{}, err

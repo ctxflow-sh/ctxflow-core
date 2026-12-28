@@ -69,6 +69,8 @@ type Config struct {
 	DCRRedirectHosts []string
 	// ClientIdleDays is how long a self registered client may go unused before the sweep deletes it.
 	ClientIdleDays int
+	// ConfirmEmail is true when the instance can mail: a user who has not confirmed the email may not approve a client.
+	ConfirmEmail bool
 }
 
 var defaultRedirectHosts = []string{"claude.ai", "chatgpt.com", "www.cursor.com"}

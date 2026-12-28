@@ -90,12 +90,12 @@ func send(client *http.Client, method, target string, header http.Header, body [
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return Resp{}, err
+		return Resp{}, serverGone(req.URL.Host, err)
 	}
 	defer drain(resp.Body)
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return Resp{}, fmt.Errorf("read body: %w", err)
+		return Resp{}, serverGone(req.URL.Host, fmt.Errorf("read body: %w", err))
 	}
 	return Resp{Status: resp.StatusCode, Header: resp.Header, Body: data, method: method, target: target}, nil
 }
