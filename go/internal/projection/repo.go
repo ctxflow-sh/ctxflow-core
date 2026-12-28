@@ -203,31 +203,40 @@ func replaceLists(ctx context.Context, tx db.TenantTx, c chain, batch []projecte
 			return fmt.Errorf("projection: delete child rows: %w", err)
 		}
 	}
-	t, p, e := c.TenantID, c.ProjectID, c.EnvironmentID
-	steps := []error{
-		jsonx.EncodeChunks(collect(batch, func(x *projected) []documentRow { return x.documents }), childBatch, childEncode, func(rows []byte) error {
-			return q.InsertSpanDocuments(ctx, InsertSpanDocumentsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
-		}),
-		jsonx.EncodeChunks(collect(batch, func(x *projected) []artifactRefRow { return x.artifactRefs }), childBatch, childEncode, func(rows []byte) error {
-			return q.InsertSpanArtifactRefs(ctx, InsertSpanArtifactRefsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
-		}),
-		jsonx.EncodeChunks(collect(batch, func(x *projected) []artifactPairRow { return x.artifactPairs }), childBatch, childEncode, func(rows []byte) error {
-			return q.InsertSpanArtifactPairs(ctx, InsertSpanArtifactPairsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
-		}),
-		jsonx.EncodeChunks(collect(batch, func(x *projected) []chunkRow { return x.chunks }), childBatch, childEncode, func(rows []byte) error {
-			return q.InsertSpanChunks(ctx, InsertSpanChunksParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
-		}),
-		jsonx.EncodeChunks(collect(batch, func(x *projected) []linkRow { return x.links }), childBatch, childEncode, func(rows []byte) error {
-			return q.InsertSpanLinks(ctx, InsertSpanLinksParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
-		}),
-		jsonx.EncodeChunks(collect(batch, func(x *projected) []eventRow { return x.events }), childBatch, childEncode, func(rows []byte) error {
-			return q.InsertSpanEvents(ctx, InsertSpanEventsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
-		}),
-	}
-	if err := errors.Join(steps...); err != nil {
-		return fmt.Errorf("projection: insert child rows: %w", err)
+	for _, insert := range []func() error{
+		insertChild(ctx, c, batch, func(x *projected) []documentRow { return x.documents }, q.InsertSpanDocuments),
+		insertChild(ctx, c, batch, func(x *projected) []artifactRefRow { return x.artifactRefs }, q.InsertSpanArtifactRefs),
+		insertChild(ctx, c, batch, func(x *projected) []artifactPairRow { return x.artifactPairs }, q.InsertSpanArtifactPairs),
+		insertChild(ctx, c, batch, func(x *projected) []chunkRow { return x.chunks }, q.InsertSpanChunks),
+		insertChild(ctx, c, batch, func(x *projected) []linkRow { return x.links }, q.InsertSpanLinks),
+		insertChild(ctx, c, batch, func(x *projected) []eventRow { return x.events }, q.InsertSpanEvents),
+	} {
+		if err := insert(); err != nil {
+			return fmt.Errorf("projection: insert child rows: %w", err)
+		}
 	}
 	return nil
+}
+
+// childInsert is the parameters that the insert of every child table takes.
+type childInsert interface {
+	~struct {
+		TenantID      string
+		ProjectID     string
+		EnvironmentID string
+		Rows          []byte
+	}
+}
+
+// insertChild is the insert of one child table of the batch: the rows that pick gives, in slices, each sent to query.
+func insertChild[T any, P childInsert](
+	ctx context.Context, c chain, batch []projected, pick func(*projected) []T, query func(context.Context, P) error,
+) func() error {
+	return func() error {
+		return jsonx.EncodeChunks(collect(batch, pick), childBatch, childEncode, func(rows []byte) error {
+			return query(ctx, P{TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Rows: rows})
+		})
+	}
 }
 
 // createCursor creates the cursor of a chain when missing.
@@ -268,19 +277,6 @@ func loadState(ctx context.Context, tx db.TenantTx, c chain) (cursorState, error
 		state.LastSeq = *row.LastSeq
 	}
 	return state, nil
-}
-
-// loadCursorLocked reads the tag and the rebuild position of the cursor of a chain under a row lock; found is false when
-// the chain has no cursor.
-func loadCursorLocked(ctx context.Context, tx db.TenantTx, c chain) (tag *string, rebuildSeq *int64, found bool, err error) {
-	row, err := New(db.Q(tx)).LockCursor(ctx, LockCursorParams(c))
-	if errors.Is(err, db.ErrNoRows) {
-		return nil, nil, false, nil
-	}
-	if err != nil {
-		return nil, nil, false, fmt.Errorf("projection: lock cursor: %w", err)
-	}
-	return row.ProjectionTag, row.RebuildSeq, true, nil
 }
 
 // startWalk starts the re-projection of a chain with the code tag: rebuild_seq goes to 0 and the tag to tag.

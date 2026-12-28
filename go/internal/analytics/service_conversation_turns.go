@@ -96,7 +96,7 @@ func conversationFactsOf(ctx context.Context, tx db.TenantTx, env db.Environment
 	if err != nil {
 		return kindSet{}, conversationFacts{}, err
 	}
-	all, err := loadConversationFacts(ctx, tx, env, []string{key}, kinds)
+	all, err := loadConversationFacts(ctx, tx, env, newRetrievesMemo(), []string{key}, kinds)
 	return kinds, all[key], err
 }
 

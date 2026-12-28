@@ -3,8 +3,8 @@ package analytics
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
@@ -17,7 +17,7 @@ import (
 
 const (
 	runPage = 50
-	// runDetailCap is the runs with inputs not through whose detail is read to take the union of their inputs.
+	// runDetailCap is the runs with inputs not through whose rows are read to take the union of their inputs.
 	runDetailCap = 50
 )
 
@@ -113,33 +113,37 @@ func startsIn(iso string, r Range) bool {
 }
 
 // notThroughInputs is the distinct inputs not through across the sample: the union of the keys the run details list.
+// Only the run rows of the sampled runs are read, in one call: nothing else of a run detail says anything of them.
 func notThroughInputs(ctx context.Context, tx db.TenantTx, env db.Environment, sample []PipelineRunSummary) (inputs int, listCut bool, err error) {
-	var withInputs []PipelineRunSummary
+	var refs []string
 	for _, r := range sample {
 		if r.NotThrough > 0 {
-			withInputs = append(withInputs, r)
+			refs = append(refs, r.Ref)
 		}
 	}
+	listCut = len(refs) > runDetailCap
+	refs = refs[:min(len(refs), runDetailCap)]
+	rows, err := readRunRows(ctx, tx, env, refs)
+	if err != nil {
+		return 0, false, err
+	}
 	keys := map[string]bool{}
-	listCut = len(withInputs) > runDetailCap
-	for _, r := range withInputs[:min(len(withInputs), runDetailCap)] {
-		detail, ok, err := readPipelineRun(ctx, tx, env, r.Ref)
-		if err != nil {
-			return 0, false, err
-		}
-		if ok && collectNotThrough(detail, keys) {
+	for _, ref := range refs {
+		if run := rows[ref]; run != nil && collectNotThrough(run, keys) {
 			listCut = true
 		}
 	}
 	return len(keys), listCut, nil
 }
 
-// collectNotThrough adds the inputs not through of a run to keys; true when a step lists fewer than it counts.
-func collectNotThrough(detail PipelineRunDetail, keys map[string]bool) (cut bool) {
-	for _, step := range detail.Steps {
-		cut = cut || step.NotThroughCount > len(step.NotThrough)
-		for _, i := range step.NotThrough {
-			keys[strings.Join([]string{i.Kind, i.Ref, i.VersionKey}, "\x00")] = true
+// collectNotThrough adds to keys the inputs not through that the detail of a run lists: those of its first maxRunSteps
+// steps, at most maxStepNotThrough per step. True when a step lists fewer than it counts.
+func collectNotThrough(run *runRow, keys map[string]bool) (cut bool) {
+	for _, step := range run.Steps[:min(len(run.Steps), maxRunSteps)] {
+		missing := run.NotThroughBy[step.ID]
+		cut = cut || len(missing) > maxStepNotThrough
+		for _, n := range missing[:min(len(missing), maxStepNotThrough)] {
+			keys[n.itemKey()] = true
 		}
 	}
 	return cut
@@ -180,36 +184,65 @@ func notThroughFigure(total, inputs int, sampled, listCut bool, sampleNote strin
 }
 
 // lastRunsOf is the newest run of each of the first pipelines (the groups by name, newest group first), and how many
-// groups there are (at most maxRunGroups). The newest run of a name is among the newest runs the groups were read
-// from, so it is taken from them: no read per group.
+// groups there are (at most maxRunGroups). The groups are made of the names of the newest maxGroupRuns runs; only the
+// runs shown are read in full, with their errors looked for in the traces of all those runs: no read per group.
 func lastRunsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (runs []PipelineLastRun, groups int, err error) {
-	cond, err := runConditions(PipelinesQuery{}, nil)
+	shown, among, groups, err := lastRunRefs(ctx, tx, env)
 	if err != nil {
 		return nil, 0, err
 	}
-	cond.filter.From, cond.filter.To = nil, nil
-	g, err := groupRunsOf(ctx, tx, env, cond, "", "name")
+	rows, err := readRunRowsAmong(ctx, tx, env, shown, among)
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, grp := range g.ordered[:min(len(g.ordered), maxLastRuns)] {
-		for _, ref := range g.refs {
-			row := g.rows[ref.Ref]
-			if row == nil || textOr(row.Name, "") != grp.Key {
-				continue
-			}
-			s := row.summary()
-			status := "ok"
-			if s.Status == "failed" {
-				status = "failed"
-			} else if s.Open {
-				status = "open"
-			}
-			runs = append(runs, PipelineLastRun{Name: s.Name, RunRef: s.Ref, StepNames: s.StepNames, StepNameCount: s.StepNameCount, StartedAt: s.StartedAt, Status: status})
-			break
+	for _, ref := range shown {
+		if row := rows[ref]; row != nil {
+			runs = append(runs, lastRunOf(row.summary()))
 		}
 	}
-	return runs, min(len(g.ordered), maxRunGroups), nil
+	return runs, groups, nil
+}
+
+// lastRunRefs are the runs lastRunsOf shows, in the order of their groups, the runs the groups are made of, and the
+// count of groups.
+func lastRunRefs(ctx context.Context, tx db.TenantTx, env db.Environment) (shown, among []string, groups int, err error) {
+	limit := maxGroupRuns
+	page, err := loadRunPage(ctx, tx, env, runPageFilter{Limit: &limit})
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	refs := slicesx.Map(page, func(r runPageEntry) string { return r.Ref })
+	heads, err := loadRunHeads(ctx, tx, env, refs)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	byName := map[string]*PipelineRunGroup{}
+	for _, ref := range refs {
+		if h, ok := heads[ref]; ok {
+			among = append(among, ref)
+			addToGroups(byName, &runRow{Name: &h.Name, StartedISO: &h.StartedISO}, "name", time.UTC)
+		}
+	}
+	ordered := sortedGroups(byName)
+	for _, group := range ordered[:min(len(ordered), maxLastRuns)] {
+		// The page is newest first: the first run of the name is its last one.
+		at := slices.IndexFunc(refs, func(ref string) bool {
+			h, ok := heads[ref]
+			return ok && h.Name == group.Key
+		})
+		shown = append(shown, refs[at])
+	}
+	return shown, among, min(len(ordered), maxRunGroups), nil
+}
+
+func lastRunOf(s PipelineRunSummary) PipelineLastRun {
+	status := "ok"
+	if s.Status == "failed" {
+		status = "failed"
+	} else if s.Open {
+		status = "open"
+	}
+	return PipelineLastRun{Name: s.Name, RunRef: s.Ref, StepNames: s.StepNames, StepNameCount: s.StepNameCount, StartedAt: s.StartedAt, Status: status}
 }
 
 // readFailedRuns is the start of the failed runs that started in the range, from the newest ones up to the sample cap.

@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 	"sort"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -236,11 +235,12 @@ func attentionRows(failed []failedTool, staleDocs []StaleSource, titles map[stri
 }
 
 // readHealthStaleContext is the stale context aggregate of the range when its signals are present, else nil.
-func readHealthStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, known bool) (*StaleContextAggregate, error) {
+func readHealthStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, r Range, known bool) (*StaleContextAggregate, error) {
 	if !known {
 		return nil, nil
 	}
-	agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &r.From, To: &r.To}, StaleContextOptions{StaleSources: new(maxAttention), TurnCounts: true})
+	sig := lineageSignalsOf(present)
+	agg, err := aggregateStaleContext(ctx, tx, env, StaleContextScope{From: &r.From, To: &r.To}, StaleContextOptions{StaleSources: new(maxAttention), TurnCounts: true}, &sig)
 	if err != nil {
 		return nil, err
 	}
@@ -248,18 +248,19 @@ func readHealthStaleContext(ctx context.Context, tx db.TenantTx, env db.Environm
 }
 
 // readHealthSources is the first sources of the range when the source signals are present.
-func readHealthSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, known bool) ([]SourceRow, error) {
+func readHealthSources(ctx context.Context, tx db.TenantTx, env db.Environment, documents map[Signal]bool, r Range, known bool) ([]SourceRow, error) {
 	if !known {
 		return nil, nil
 	}
-	page, err := readSources(ctx, tx, env, r, Page{Limit: maxAttention}, nil)
+	page, err := readSources(ctx, tx, env, documents, r, Page{Limit: maxAttention}, nil)
 	if err != nil {
 		return nil, err
 	}
 	return page.Items, nil
 }
 
-// readHealth is the health of the environment over the snapshot of tx.
+// readHealth is the health of the environment over the snapshot of tx. The signals of the environment are probed
+// once, and the readers it composes get the answers: inside one snapshot they cannot change.
 func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role string, r Range) (HealthSummary, error) {
 	arms, err := loadSignalArms(ctx, tx, env)
 	if err != nil {
@@ -274,19 +275,20 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	sourcesKnown := present[SignalSourceReads] && present[SignalIndexWrites]
 
 	// Stale context is read once: the tile and the stale rows come from the same slice.
-	staleContext, err := readHealthStaleContext(ctx, tx, env, r, unavailableWhy([]Signal{SignalRetrievalIDs, SignalSourceReads}, false, present, hasRetrieval) == nil)
+	staleContext, err := readHealthStaleContext(ctx, tx, env, present, r, unavailableWhy([]Signal{SignalRetrievalIDs, SignalSourceReads}, false, present, hasRetrieval) == nil)
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	never, err := neverRetrievedIn(ctx, tx, env, r, "chunks", nil, 1)
+	never, err := neverRetrievedIn(ctx, tx, env, present, r, "chunks", nil, 1)
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	docPresent, parses, err := documentSignalsOf(ctx, tx, env)
+	hasDocument, hasRecord, err := loadEventKinds(ctx, tx, env)
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	indexLag, err := readIndexLag(ctx, tx, env, docPresent, parses, r)
+	documents := documentSignals(present, hasDocument, hasRecord)
+	indexLag, err := readIndexLag(ctx, tx, env, documents, arms.SourceReadsParse, r)
 	if err != nil {
 		return HealthSummary{}, err
 	}
@@ -294,11 +296,11 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	sources, err := readHealthSources(ctx, tx, env, r, sourcesKnown)
+	sources, err := readHealthSources(ctx, tx, env, documents, r, sourcesKnown)
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	delivered, err := deliveredIn(ctx, tx, env, r)
+	delivered, err := deliveredIn(ctx, tx, env, present, r)
 	if err != nil {
 		return HealthSummary{}, err
 	}
@@ -307,7 +309,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	metrics, err := environmentMetricsIn(ctx, tx, env, MetricsQuery{Range: r}, staleContext, []string{metricStaleContext})
+	metrics, err := environmentMetricsIn(ctx, tx, env, envProbes{present, hasRetrieval}, MetricsQuery{Range: r}, staleContext, []string{metricStaleContext})
 	if err != nil {
 		return HealthSummary{}, err
 	}
@@ -438,5 +440,3 @@ func readCapabilitySignals(ctx context.Context, tx db.TenantTx, env db.Environme
 	}
 	return buildSignals(seen), nil
 }
-
-var _ = time.Second

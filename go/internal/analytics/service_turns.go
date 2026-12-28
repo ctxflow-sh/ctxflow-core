@@ -67,19 +67,11 @@ func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, m
 	if len(views) == 0 || len(kinds.Available) == 0 {
 		return out, nil
 	}
-	retrieving, err := agentsRetrieving(ctx, tx, env, memo, views)
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range views {
-		retrieves := v.AgentID == nil || retrieving[*v.AgentID]
-		var kept []Omission
-		for _, o := range omissionsOfTurn(v, retrieves) {
-			if kinds.Available[o.Kind] {
-				kept = append(kept, o)
-			}
+	// Stale context needs nothing of the turn itself, so it alone asks no probe.
+	if len(kinds.Available) > 1 || !kinds.Available["stale_context"] {
+		if err := addOwnOmissions(ctx, tx, env, memo, views, kinds, out); err != nil {
+			return nil, err
 		}
-		out[v.Ref] = kept
 	}
 	if !kinds.Available["stale_context"] {
 		return out, nil
@@ -92,6 +84,27 @@ func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, m
 		out[ref] = append(out[ref], rows...)
 	}
 	return out, nil
+}
+
+// addOwnOmissions puts in out the omissions each turn holds by itself, only of the available kinds.
+func addOwnOmissions(ctx context.Context, tx db.TenantTx, env db.Environment, memo *retrievesMemo, views []TurnView, kinds kindSet,
+	out map[string][]Omission,
+) error {
+	retrieving, err := agentsRetrieving(ctx, tx, env, memo, views)
+	if err != nil {
+		return err
+	}
+	for _, v := range views {
+		retrieves := v.AgentID == nil || retrieving[*v.AgentID]
+		var kept []Omission
+		for _, o := range omissionsOfTurn(v, retrieves) {
+			if kinds.Available[o.Kind] {
+				kept = append(kept, o)
+			}
+		}
+		out[v.Ref] = kept
+	}
+	return nil
 }
 
 // agentsRetrieving is, for each agent of the turns, whether it makes a retrieval call at all.
@@ -132,8 +145,8 @@ func (f conversationFacts) counts() map[string]int {
 }
 
 // loadConversationFacts loads and labels the traces of these conversations and builds their facts. One pass over the
-// traces of all of them.
-func loadConversationFacts(ctx context.Context, tx db.TenantTx, env db.Environment, keys []string, kinds kindSet) (map[string]conversationFacts, error) {
+// traces of all of them. memo is that of the read of the caller.
+func loadConversationFacts(ctx context.Context, tx db.TenantTx, env db.Environment, memo *retrievesMemo, keys []string, kinds kindSet) (map[string]conversationFacts, error) {
 	traceIDs, err := loadTracesOfKeys(ctx, tx, env, keys)
 	if err != nil {
 		return nil, err
@@ -153,7 +166,7 @@ func loadConversationFacts(ctx context.Context, tx db.TenantTx, env db.Environme
 		turnsOf[key] = mine
 		every = append(every, mine...)
 	}
-	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), every, kinds)
+	omissions, err := omissionsOfTurns(ctx, tx, env, memo, every, kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +363,8 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	}
 	scan := &conversationScan{
 		tx: tx, env: env, q: q, kinds: kinds, book: book, firstText: map[string]string{}, items: []ConversationSummary{}, scored: scored,
-		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Keys: scores.keys},
+		retrieves: newRetrievesMemo(),
+		filters:   candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document, Keys: scores.keys},
 	}
 	if q.Cursor != "" {
 		p, err := decodePosition(q.Cursor)
@@ -367,7 +381,7 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if !scan.exhausted {
 		scanned = scan.after
 	}
-	return ConversationPage{Items: page, after: positionsAfter(page, scan.firstText), NextCursor: nextConversationCursor(len(scan.items) > q.Limit, page, scan.firstText, scanned), OmissionKindsUnavailable: kinds.Unavailable}, nil
+	return ConversationPage{Items: page, after: positionsAfter(page, scan.firstText), traces: scan.traces[:len(page)], NextCursor: nextConversationCursor(len(scan.items) > q.Limit, page, scan.firstText, scanned), OmissionKindsUnavailable: kinds.Unavailable}, nil
 }
 
 // conversationScan is the state of a list read: candidates come in batches, and the ones whose turns pass the filters are kept.
@@ -380,6 +394,10 @@ type conversationScan struct {
 	filters candidateFilters
 	after   *position
 	items   []ConversationSummary
+	// traces is the traces of the turns of each of items.
+	traces [][]string
+	// retrieves is what the scan already learned about the agents: every batch asks again.
+	retrieves *retrievesMemo
 	// firstText is the first start of each item as the database prints it: a cursor keeps its microseconds.
 	firstText map[string]string
 	exhausted bool
@@ -452,7 +470,7 @@ func (c *conversationScan) consider(ctx context.Context, cands []candidate, keys
 	var facts map[string]conversationFacts
 	if len(keys) > 0 {
 		var err error
-		if facts, err = loadConversationFacts(ctx, c.tx, c.env, keys, c.kinds); err != nil {
+		if facts, err = loadConversationFacts(ctx, c.tx, c.env, c.retrieves, keys, c.kinds); err != nil {
 			return err
 		}
 	}
@@ -479,6 +497,16 @@ func (c *conversationScan) keep(cand candidate, f conversationFacts, match func(
 		c.firstText[f.Key] = pgTime(*cand.FirstSeen)
 	}
 	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds, c.book))
+	c.traces = append(c.traces, traceIDsOf(f.Turns))
+}
+
+// traceIDsOf is the trace of each of the turns, in their order.
+func traceIDsOf(turns []TurnView) []string {
+	ids := make([]string, len(turns))
+	for i, t := range turns {
+		ids[i] = t.TraceID
+	}
+	return ids
 }
 
 // matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user, prompt and kind filters.
@@ -507,13 +535,6 @@ func conversationSummaryOf(env db.Environment, cand candidate, f conversationFac
 	book modelprices.Book,
 ) ConversationSummary {
 	first := f.Turns[0]
-	var principal *string
-	for _, t := range f.Turns {
-		if t.Turn.EndUser != nil {
-			principal = t.Turn.EndUser
-			break
-		}
-	}
 	at := func(t *time.Time) string {
 		switch {
 		case t != nil:
@@ -525,11 +546,21 @@ func conversationSummaryOf(env db.Environment, cand candidate, f conversationFac
 	}
 	ref := trace.ConversationRefOf(env.EnvironmentID, f.Key)
 	return ConversationSummary{
-		ID: ref, Ref: ref, Key: f.Key, Agent: agentRefOfTurn(first), PrincipalRef: principal,
+		ID: ref, Ref: ref, Key: f.Key, Agent: agentRefOfTurn(first), PrincipalRef: firstEndUser(f.Turns),
 		FirstSeen: at(cand.FirstSeen), LastSeen: at(cand.LastSeen), TurnCount: len(f.Turns), Topics: f.Topics, Title: f.Title,
 		OmissionsByKind: omissionCountsOf(kinds.Available, counts), OmissionKindsUnavailable: kinds.Unavailable,
 		Cost: costOfConversation(f.Turns, book),
 	}
+}
+
+// firstEndUser is the end user of the first turn that names one; nil when none does.
+func firstEndUser(turns []TurnView) *string {
+	for _, t := range turns {
+		if t.Turn.EndUser != nil {
+			return t.Turn.EndUser
+		}
+	}
+	return nil
 }
 
 // positionsAfter is, for each conversation of a page, the cursor that continues after it.

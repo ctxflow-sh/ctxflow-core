@@ -208,19 +208,52 @@ func laterAttempt(step, later lineageStep) bool {
 
 func artifactsOfRow(m map[int64]*stepArtifacts, id int64) *stepArtifacts { return m[id] }
 
+// nameKey is the pipeline and step name that the attempts of a step share.
+func nameKey(s lineageStep) string { return refText(s.PipelineRef) + keySep + s.StepName }
+
+// attemptsOfFailed are the steps of the pipeline and name of each failed step, by that key: the only ones the retry and
+// omission rules compare with it. A step of no pipeline is in none.
+func attemptsOfFailed(steps []lineageStep) map[string][]lineageStep {
+	out := map[string][]lineageStep{}
+	for _, s := range steps {
+		if s.Failed && s.PipelineRef != nil {
+			out[nameKey(s)] = nil
+		}
+	}
+	if len(out) == 0 {
+		return out
+	}
+	for _, s := range steps {
+		if s.PipelineRef == nil {
+			continue
+		}
+		if group, ok := out[nameKey(s)]; ok {
+			out[nameKey(s)] = append(group, s)
+		}
+	}
+	return out
+}
+
 // supersededSteps are the failed steps that a later attempt took over: same pipeline and step name, the same set of
 // input versions, and a later attempt.
 func supersededSteps(steps []lineageStep, artifacts map[int64]*stepArtifacts) map[int64]bool {
 	out := map[int64]bool{}
+	sets := map[int64]string{}
+	setOf := func(id int64) string {
+		set, done := sets[id]
+		if !done {
+			set = inputSet(artifactsOfRow(artifacts, id))
+			sets[id] = set
+		}
+		return set
+	}
+	attempts := attemptsOfFailed(steps)
 	for _, step := range steps {
 		if !step.Failed || step.PipelineRef == nil {
 			continue
 		}
-		mine := inputSet(artifactsOfRow(artifacts, step.RowID))
-		for _, other := range steps {
-			if other.RowID != step.RowID && other.PipelineRef != nil && *other.PipelineRef == *step.PipelineRef &&
-				other.StepName == step.StepName && laterAttempt(step, other) &&
-				inputSet(artifactsOfRow(artifacts, other.RowID)) == mine {
+		for _, other := range attempts[nameKey(step)] {
+			if other.RowID != step.RowID && laterAttempt(step, other) && setOf(other.RowID) == setOf(step.RowID) {
 				out[step.RowID] = true
 				break
 			}
@@ -306,12 +339,13 @@ func missingInputs(a *stepArtifacts, paired, taken map[string]bool) []notThrough
 // input with no pair that derives an output from it, which no later `ok` step of the same name and pipeline took.
 func notThroughOf(steps []lineageStep, artifacts map[int64]*stepArtifacts, superseded map[int64]bool) map[int64][]notThrough {
 	out := map[int64][]notThrough{}
+	attempts := attemptsOfFailed(steps)
 	for _, f := range steps {
 		a := artifacts[f.RowID]
 		if !f.Failed || superseded[f.RowID] || a == nil {
 			continue
 		}
-		if found := missingInputs(a, pairedInputs(f, a), takenInputs(f, steps, artifacts)); len(found) > 0 {
+		if found := missingInputs(a, pairedInputs(f, a), takenInputs(f, attempts[nameKey(f)], artifacts)); len(found) > 0 {
 			out[f.RowID] = found
 		}
 	}

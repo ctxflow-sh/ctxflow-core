@@ -134,7 +134,11 @@ func readStaleContextLoad(ctx context.Context, tx db.TenantTx, env db.Environmen
 		}
 		agg = &read
 	}
-	metrics, err := environmentMetricsIn(ctx, tx, env, MetricsQuery{Range: r}, agg, []string{metricStaleContext})
+	hasRetrieval, err := loadAnyRetrieval(ctx, tx, env)
+	if err != nil {
+		return StaleContextFigure{}, err
+	}
+	metrics, err := environmentMetricsIn(ctx, tx, env, envProbes{present, hasRetrieval}, MetricsQuery{Range: r}, agg, []string{metricStaleContext})
 	if err != nil {
 		return StaleContextFigure{}, err
 	}

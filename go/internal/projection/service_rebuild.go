@@ -160,16 +160,16 @@ func (r *run) info(line string) {
 	}
 }
 
-// walk runs batches of one cursor until its walk is over; ended is false when the run was stopped first.
-func (r *run) walk(c chain, which cursorWhich) (end walkEnd, ended bool, err error) {
+// walk runs batches of one cursor until its walk is over or the run is stopped.
+func (r *run) walk(c chain, which cursorWhich) (walked, error) {
 	batches, events := 0, 0
 	for !r.stopping() {
 		b, end, err := r.s.batch(r.work, c, r.options.BatchSize, which, ProjectionTag)
 		if err != nil {
-			return "", false, err
+			return "", err
 		}
 		if end != "" {
-			return end, true, nil
+			return walked(end), nil
 		}
 		batches++
 		events += b.events
@@ -179,7 +179,7 @@ func (r *run) walk(c chain, which cursorWhich) (end walkEnd, ended bool, err err
 			r.info(fmt.Sprintf("    %s (%s): seq %d, %d events", label(c), which, b.lastSeq, events))
 		}
 	}
-	return "", false, nil
+	return walkedStopped, nil
 }
 
 // fail records the failure of a chain and goes on with the others. An error of the driver or the network
@@ -287,26 +287,15 @@ const (
 // walkChain walks the cursors of one chain: how it ended (the first walk that does not end done ends it).
 func (r *run) walkChain(p *plan) (walked, error) {
 	if p.behind {
-		ended, err := r.walkOne(p.chain, whichLastSeq)
+		ended, err := r.walk(p.chain, whichLastSeq)
 		if err != nil || ended != walkedDone {
 			return ended, err
 		}
 	}
 	if p.again {
-		return r.walkOne(p.chain, whichRebuildSeq)
+		return r.walk(p.chain, whichRebuildSeq)
 	}
 	return walkedDone, nil
-}
-
-func (r *run) walkOne(c chain, which cursorWhich) (walked, error) {
-	end, ended, err := r.walk(c, which)
-	switch {
-	case err != nil:
-		return "", err
-	case !ended:
-		return walkedStopped, nil
-	}
-	return walked(end), nil
 }
 
 // countRebuild counts one more rebuild of a chain (a finished walk, or a reset that starts it again).

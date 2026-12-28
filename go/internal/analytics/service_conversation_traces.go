@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -28,11 +27,7 @@ func (s *Service) ConversationTraceIDs(ctx context.Context, c tenant.Context, en
 		if err != nil {
 			return nil, "", err
 		}
-		turns, err := s.turnTraces(ctx, c, environmentID, page.Items)
-		if err != nil {
-			return nil, "", err
-		}
-		if walk.take(page, turns) {
+		if walk.take(page) {
 			break
 		}
 		if page.NextCursor == nil {
@@ -78,7 +73,8 @@ type turnWalk struct {
 }
 
 // take adds the turns of the conversations of a page, moving the position; true when the walk is full.
-func (w *turnWalk) take(page ConversationPage, turns [][]string) bool {
+func (w *turnWalk) take(page ConversationPage) bool {
+	turns := page.traces
 	for i, conversation := range page.Items {
 		from := 0
 		if conversation.Key == w.at.Key {
@@ -96,30 +92,4 @@ func (w *turnWalk) take(page ConversationPage, turns [][]string) bool {
 		}
 	}
 	return false
-}
-
-// turnTraces is the traces of the turns of each of the conversations.
-func (s *Service) turnTraces(ctx context.Context, c tenant.Context, environmentID string, conversations []ConversationSummary) ([][]string, error) {
-	keys := make([]string, len(conversations))
-	for i, conversation := range conversations {
-		keys[i] = conversation.Key
-	}
-	ids := make([][]string, len(keys))
-	err := s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		kinds, err := loadKindSet(ctx, tx, env)
-		if err != nil {
-			return err
-		}
-		facts, err := loadConversationFacts(ctx, tx, env, keys, kinds)
-		if err != nil {
-			return err
-		}
-		for i, key := range keys {
-			for _, turn := range facts[key].Turns {
-				ids[i] = append(ids[i], turn.TraceID)
-			}
-		}
-		return nil
-	})
-	return ids, err
 }

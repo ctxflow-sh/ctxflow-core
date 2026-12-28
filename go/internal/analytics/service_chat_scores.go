@@ -66,10 +66,8 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 		if scored[t.TraceID] {
 			out.ScoredCount++
 		}
-		if out.PrincipalRef == nil {
-			out.PrincipalRef = t.Turn.EndUser
-		}
 	}
+	out.PrincipalRef = firstEndUser(thread.turns)
 	if len(thread.turns) > 0 {
 		out.Agent, out.StartedAt = agentRefOfTurn(thread.turns[0]), isoPtr(thread.turns[0].Turn.StartedAt)
 	}

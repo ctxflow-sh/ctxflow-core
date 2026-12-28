@@ -78,6 +78,8 @@ type ConversationPage struct {
 	OmissionKindsUnavailable []UnavailableOmissionKind
 	// after is positionsAfter of Items.
 	after []string
+	// traces is the traces of the turns of each of Items, in turn order.
+	traces [][]string
 }
 
 // TurnRow is a turn as the lists show it.

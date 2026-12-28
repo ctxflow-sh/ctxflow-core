@@ -305,6 +305,27 @@ func loadRunNames(ctx context.Context, tx db.TenantTx, env db.Environment, runs 
 	return out, nil
 }
 
+// runHead is what a grouping by name needs of a run: its name and first start ("" when its spans give none).
+type runHead struct{ Name, StartedISO string }
+
+// loadRunHeads are the heads of the runs, by ref; a run with no latest run span has none.
+func loadRunHeads(ctx context.Context, tx db.TenantTx, env db.Environment, runs []string) (map[string]runHead, error) {
+	out := map[string]runHead{}
+	for i := 0; i < len(runs); i += runsPerRead {
+		rows, err := New(db.Q(tx)).PipelineRunHeads(ctx, PipelineRunHeadsParams{
+			ReceivedFloor: env.ReceivedFrom(),
+			TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Runs: runs[i:min(i+runsPerRead, len(runs))],
+		})
+		if err != nil {
+			return nil, fmt.Errorf("run heads: %w", err)
+		}
+		for _, r := range rows {
+			out[r.PipelineRef] = runHead{Name: r.Name, StartedISO: r.StartedIso}
+		}
+	}
+	return out, nil
+}
+
 // loadRunChildren are the child runs of the parents that are not in exclude, oldest first.
 func loadRunChildren(ctx context.Context, tx db.TenantTx, env db.Environment, parents, exclude []string, limit int) ([]string, error) {
 	return db.Queried(ctx, "run children", New(db.Q(tx)).PipelineRunChildren, PipelineRunChildrenParams{

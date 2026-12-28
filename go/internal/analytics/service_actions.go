@@ -210,17 +210,15 @@ func actionCallItems(ctx context.Context, tx db.TenantTx, env db.Environment, pa
 		return nil, err
 	}
 	places := placeCalls(page, calls, labeled)
-	titles := map[string]*string{}
+	var keys []string
 	for _, p := range places {
-		if p.conversation == nil {
-			continue
+		if p.conversation != nil {
+			keys = append(keys, *p.conversation)
 		}
-		if _, done := titles[*p.conversation]; done {
-			continue
-		}
-		if titles[*p.conversation], err = loadConversationTitle(ctx, tx, env, *p.conversation); err != nil {
-			return nil, err
-		}
+	}
+	titles, err := loadConversationTitles(ctx, tx, env, slicesx.Distinct(keys, func(k string) string { return k }))
+	if err != nil {
+		return nil, err
 	}
 	items := make([]ActionCall, len(places))
 	for i, p := range places {

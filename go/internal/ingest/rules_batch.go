@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
@@ -58,9 +59,6 @@ func validateList(where string, list []KeyValue) error {
 // value limits on what the ledger keeps.
 func trimList(where string, list []KeyValue, tally *Tally, check func([]KeyValue) ([]KeyValue, error), dropKeys map[string]struct{}) (trimmed, error) {
 	keys := trimKeys(list, tally, dropKeys)
-	if _, err := attributesToPayload(keys.kept, 1); err != nil {
-		return trimmed{}, err
-	}
 	if err := validateList(where, keys.kept); err != nil {
 		return trimmed{}, err
 	}
@@ -88,7 +86,8 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 		if err != nil {
 			return nil, err
 		}
-		*content = append(*content, reasoningMarks(parts, location, position)...)
+		reasoning, roles := keptCopies(parts, location, position)
+		*content = append(*content, reasoning...)
 		for _, attribute := range parts.content {
 			// The stored text never holds a URL secret (query, fragment, userinfo).
 			for _, safe := range redactURLAttributes([]KeyValue{attribute}, tally) {
@@ -96,7 +95,7 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 			}
 		}
 		split = append(split, parts.content...)
-		*content = append(*content, roleCopies(parts, location, position)...)
+		*content = append(*content, roles...)
 		return redactURLAttributes(parts.kept, tally), nil
 	}, nil)
 	if err != nil {
@@ -112,38 +111,32 @@ func keptAttributes(where string, list []KeyValue, counter *attributeCounter, ta
 	return result, nil
 }
 
-// roleCopies is the roles of the indexed messages that stay on the span and are stored as texts too: they label the
-// content in a turn's text, and say who wrote a message with no text.
-func roleCopies(parts contentSplit, location string, position int) []rawText {
-	var out []rawText
-	for _, attribute := range parts.kept {
-		if semconv.IsTextCopyKey(attribute.Key) {
-			out = append(out, rawText{location: location, position: position, attribute: attribute})
-		}
-	}
-	return out
-}
-
-// reasoningMarks is the types of the content parts that hold reasoning, stored as texts beside the text of their part:
-// the row tells a reader that the text is not one of the message.
-func reasoningMarks(parts contentSplit, location string, position int) []rawText {
+// keptCopies are the attributes of the indexed messages that stay on the span and are stored as texts too. The types of
+// the content parts that hold reasoning go beside the text of their part: the row tells a reader that the text is not one
+// of the message. The roles label the content in a turn's text, and say who wrote a message with no text.
+func keptCopies(parts contentSplit, location string, position int) (reasoning, roles []rawText) {
 	texts := map[semconv.MessageKey]bool{}
 	for _, attribute := range parts.content {
 		if k, ok := semconv.ParseIndexedMessageKey(attribute.Key); ok && k.Field == semconv.MessageContent {
 			texts[k] = true
 		}
 	}
-	var out []rawText
 	for _, attribute := range parts.kept {
 		k, ok := semconv.ParseIndexedMessageKey(attribute.Key)
-		if !ok || k.Field != semconv.MessagePartType || valueText(attribute.Value) != semconv.ReasoningPartType {
+		if !ok {
 			continue
 		}
-		if k.Field = semconv.MessageContent; texts[k] {
-			out = append(out, rawText{location: location, position: position, attribute: attribute})
+		row := rawText{location: location, position: position, attribute: attribute}
+		switch {
+		case k.Field == semconv.MessageRole:
+			roles = append(roles, row)
+		case k.Field == semconv.MessagePartType && valueText(attribute.Value) == semconv.ReasoningPartType:
+			if k.Field = semconv.MessageContent; texts[k] {
+				reasoning = append(reasoning, row)
+			}
 		}
 	}
-	return out
+	return reasoning, roles
 }
 
 // eventAttributes is the attributes of a span event, with the text of a known event (`content` of a user message) under
@@ -255,7 +248,7 @@ func linkBodies(span Span, where string, kept keptLists) ([]any, error) {
 	for i, l := range span.Links {
 		traceID, spanID := strings.ToLower(l.TraceID), strings.ToLower(l.SpanID)
 		if !validID(traceID, 16) || !validID(spanID, 8) {
-			return nil, reject(where + ": invalid id in link " + itoa(i))
+			return nil, reject(where + ": invalid id in link " + strconv.Itoa(i))
 		}
 		attributes, err := attributesToPayload(keptAt(kept.links, i).kept, 1)
 		if err != nil {
@@ -275,26 +268,6 @@ func keptAt(list []trimmed, i int) trimmed {
 		return list[i]
 	}
 	return trimmed{}
-}
-
-// assertCounts counts events and links before any body is built; over a cap is TooLargeError.
-func assertCounts(request *TraceRequest, limits Limits) error {
-	events, links := 0, 0
-	for _, resource := range request.ResourceSpans {
-		for _, scope := range resource.ScopeSpans {
-			for _, span := range scope.Spans {
-				events += len(span.Events)
-				links += len(span.Links)
-			}
-			switch {
-			case events > limits.MaxEvents:
-				return tooLarge("too many span events")
-			case links > limits.MaxLinks:
-				return tooLarge("too many span links")
-			}
-		}
-	}
-	return nil
 }
 
 func gate(t trimmed) trimmed { return trimmed{kept: WithoutGated(t.kept), dropped: t.dropped} }
@@ -318,14 +291,14 @@ func splitSpan(span Span, where string, counter *attributeCounter, tally *Tally,
 	}
 	kept.events = make([]trimmed, len(span.Events))
 	for _, i := range eventOrder(span.Events) {
-		t, err := keptAttributes(where+" event "+itoa(i), eventAttributes(span.Events[i]), counter, tally, &content, LocationEvent, i)
+		t, err := keptAttributes(where+" event "+strconv.Itoa(i), eventAttributes(span.Events[i]), counter, tally, &content, LocationEvent, i)
 		if err != nil {
 			return kept, nil, err
 		}
 		kept.events[i] = t
 	}
 	for i, l := range span.Links {
-		t, err := keptAttributes(where+" link "+itoa(i), l.Attributes, counter, tally, &content, LocationLink, i)
+		t, err := keptAttributes(where+" link "+strconv.Itoa(i), l.Attributes, counter, tally, &content, LocationLink, i)
 		if err != nil {
 			return kept, nil, err
 		}
@@ -371,7 +344,6 @@ func startMillis(span Span) int64 {
 }
 
 type batchBuilder struct {
-	limits    Limits
 	storeText bool
 	counter   attributeCounter
 	tally     *Tally
@@ -388,11 +360,8 @@ type batchBuilder struct {
 // timestamp, or an unstorable string reject everything, so nothing is written. Unknown `ctxflow.*` keys and keys over
 // the length limit are left out first; every other attribute is checked, then the ledger keeps at most the count and
 // value limits. What is left out is counted in Ignored and never stored.
-func ToLedgerBatch(request *TraceRequest, storeText bool, limits Limits) (Result, error) {
-	if err := assertCounts(request, limits); err != nil {
-		return Result{}, err
-	}
-	b := &batchBuilder{limits: limits, storeText: storeText, tally: NewTally(), hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}}
+func ToLedgerBatch(request *TraceRequest, storeText bool) (Result, error) {
+	b := &batchBuilder{storeText: storeText, tally: NewTally(), hashes: maxHashesPerRequest, scored: map[evaluationKey]int{}}
 	b.out.Ignored = b.tally
 	for _, resource := range request.ResourceSpans {
 		if err := b.resource(resource); err != nil {
@@ -456,7 +425,7 @@ func (b *batchBuilder) scope(scope ScopeSpans, resourceRef int) error {
 }
 
 func (b *batchBuilder) span(span Span, resourceRef, scopeRef int) error {
-	where := "span " + itoa(len(b.out.Batch.Spans))
+	where := "span " + strconv.Itoa(len(b.out.Batch.Spans))
 	kept, content, err := splitSpan(span, where, &b.counter, b.tally, b.storeText)
 	if err != nil {
 		return err

@@ -109,17 +109,6 @@ func attemptOf(a *Attributes) (attempt int32, ok bool, ignored []string) {
 	return attempt, ok, ignored
 }
 
-// statusOfCode is `ok`, `error` or `unset` from an OTLP status code.
-func statusOfCode(code int) string {
-	switch code {
-	case 1:
-		return "ok"
-	case 2:
-		return "error"
-	}
-	return "unset"
-}
-
 const unknownMCPServer = "Unknown server"
 
 // mcpServerName is the server of an MCP call by side: a server span names itself by its `service.name`, a client

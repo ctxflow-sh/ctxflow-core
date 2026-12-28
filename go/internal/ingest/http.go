@@ -231,10 +231,6 @@ func (h *Handler) accept(w http.ResponseWriter, r *http.Request, format WireForm
 		storesText <- stored{on, err}
 	}()
 	body, err := h.readBody(w, r, gzipped)
-	if err == nil && body == nil {
-		fail(w, format, http.StatusRequestEntityTooLarge, wire.RPCInvalidArgument, "request body too large")
-		return leftOut, true, nil
-	}
 	var request *TraceRequest
 	if err == nil {
 		request, err = DecodeTraceRequest(body, format, h.limits)
@@ -244,7 +240,7 @@ func (h *Handler) accept(w http.ResponseWriter, r *http.Request, format WireForm
 		if st.err != nil {
 			return leftOut, false, st.err
 		}
-		leftOut, err = h.svc.Ingest(ctx, chain, request, st.on, h.limits)
+		leftOut, err = h.svc.Ingest(ctx, chain, request, st.on)
 	}
 	if err != nil {
 		done, err = h.clientError(w, format, err)
@@ -272,17 +268,19 @@ func (h *Handler) clientError(w http.ResponseWriter, format WireFormat, err erro
 	return true, nil
 }
 
-// readBody reads the request body and gunzips it when asked; nil when it is over the body limit (read or
-// decompressed) or inflates over maxGzipRatio times. A RejectionError for a malformed gzip body.
+func errBodyTooLarge() error { return tooLarge("request body too large") }
+
+// readBody reads the request body and gunzips it when asked. A TooLargeError when it is over the body limit (read or
+// decompressed) or inflates over maxGzipRatio times; a RejectionError for a malformed gzip body.
 func (h *Handler) readBody(w http.ResponseWriter, r *http.Request, gzipped bool) ([]byte, error) {
 	limit := h.limits.MaxBodyBytes
 	if r.ContentLength > limit {
-		return nil, nil
+		return nil, errBodyTooLarge()
 	}
 	wire, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			return nil, nil
+			return nil, errBodyTooLarge()
 		}
 		return nil, err
 	}
@@ -298,7 +296,7 @@ func (h *Handler) readBody(w http.ResponseWriter, r *http.Request, gzipped bool)
 		return nil, reject("malformed gzip body")
 	}
 	if int64(len(body)) > limit || (len(body) > ratioFloorBytes && len(body) > len(wire)*maxGzipRatio) {
-		return nil, nil
+		return nil, errBodyTooLarge()
 	}
 	return body, nil
 }

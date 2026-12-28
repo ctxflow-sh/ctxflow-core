@@ -163,18 +163,19 @@ func (s *Service) SourceFreshness(ctx context.Context, c tenant.Context, environ
 		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
 			return err
 		}
-		out, err = readSources(ctx, tx, env, r, p, cursor)
+		documents, _, err := documentSignalsOf(ctx, tx, env)
+		if err != nil {
+			return err
+		}
+		out, err = readSources(ctx, tx, env, documents, r, p, cursor)
 		return err
 	})
 	return out, err
 }
 
-// readSources is the totals and the page of source rows over the snapshot of tx.
-func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, p Page, cursor *offsetCursor) (SourceFreshness, error) {
-	present, _, err := documentSignalsOf(ctx, tx, env)
-	if err != nil {
-		return SourceFreshness{}, err
-	}
+// readSources is the totals and the page of source rows over the snapshot of tx; present is the signals as the
+// document views see them.
+func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, r Range, p Page, cursor *offsetCursor) (SourceFreshness, error) {
 	asOf, offset := r.To, 0
 	if cursor != nil {
 		asOf, offset = cursor.AsOf, cursor.Offset
@@ -279,20 +280,16 @@ func (s *Service) offsetPosition(cursor string) (offset int, asOf time.Time, err
 
 // Delivered is the chunks given to the model in the range, counted once per turn. It is unavailable without retrieval ids.
 func (s *Service) Delivered(ctx context.Context, c tenant.Context, environmentID string, r Range) (out Delivered, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		out, err = deliveredIn(ctx, tx, env, r)
+	err = s.readWithSignals(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool) (err error) {
+		out, err = deliveredIn(ctx, tx, env, present, r)
 		return err
 	})
 	return out, err
 }
 
 // deliveredIn is Delivered over the snapshot of tx.
-func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (Delivered, error) {
+func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, r Range) (Delivered, error) {
 	out := Delivered{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To, r.Defaulted)}
-	present, err := loadSignals(ctx, tx, env)
-	if err != nil {
-		return out, err
-	}
 	needs := []Signal{SignalRetrievalIDs}
 	if why := unavailableWithout(needs, present); why != nil {
 		why.docsPath = firstGuidePath(needs)

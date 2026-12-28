@@ -420,23 +420,7 @@ func (s *omissionScan) addTurnRows(key omissionPosition, rows []Omission, hashes
 func omissionsOfViews(ctx context.Context, tx db.TenantTx, env db.Environment, memo *retrievesMemo, views []TurnView, kinds []string) (map[string][]Omission, error) {
 	set := kindSet{Available: map[string]bool{}}
 	for _, k := range kinds {
-		if k != "stale_context" {
-			set.Available[k] = true
-		}
+		set.Available[k] = true
 	}
-	out, err := omissionsOfTurns(ctx, tx, env, memo, views, set)
-	if err != nil {
-		return nil, err
-	}
-	if !hasString(kinds, "stale_context") {
-		return out, nil
-	}
-	stale, err := staleOmissionsOf(ctx, tx, env, views)
-	if err != nil {
-		return nil, err
-	}
-	for ref, rows := range stale {
-		out[ref] = append(out[ref], rows...)
-	}
-	return out, nil
+	return omissionsOfTurns(ctx, tx, env, memo, views, set)
 }

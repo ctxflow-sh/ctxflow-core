@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -172,16 +171,20 @@ func loadCallUsers(ctx context.Context, tx db.TenantTx, env db.Environment, trac
 	return jsonx.DecodeStrings[actionCallUserRow](rows, "action call users")
 }
 
-// loadConversationTitle is the title the conversation declared; nil when it declared none.
-func loadConversationTitle(ctx context.Context, tx db.TenantTx, env db.Environment, key string) (*string, error) {
-	title, err := New(db.Q(tx)).ActionConversationTitle(ctx, ActionConversationTitleParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(), ConversationKey: key,
-	})
-	if errors.Is(err, db.ErrNoRows) {
-		return nil, nil
+// loadConversationTitles is the title each of these conversations declared, by key; one that declared none is absent.
+func loadConversationTitles(ctx context.Context, tx db.TenantTx, env db.Environment, keys []string) (map[string]*string, error) {
+	titles := map[string]*string{}
+	if len(keys) == 0 {
+		return titles, nil
 	}
+	rows, err := New(db.Q(tx)).ActionConversationTitles(ctx, ActionConversationTitlesParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(), ConversationKeys: keys,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("conversation title: %w", err)
 	}
-	return title, nil
+	for _, r := range rows {
+		titles[r.ConversationKey] = &r.Title
+	}
+	return titles, nil
 }

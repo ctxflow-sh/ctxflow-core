@@ -53,10 +53,6 @@ func (h *Handler) acceptScores(w http.ResponseWriter, r *http.Request) error {
 // readScores reads and decodes the body. done is true when it already answered with a client error.
 func (h *Handler) readScores(w http.ResponseWriter, r *http.Request, gzipped bool) (request scoreRequest, done bool, err error) {
 	body, err := h.readBody(w, r, gzipped)
-	if err == nil && body == nil {
-		fail(w, FormatJSON, http.StatusRequestEntityTooLarge, wire.RPCInvalidArgument, "request body too large")
-		return request, true, nil
-	}
 	if err == nil {
 		request, err = decodeScoreRequest(body)
 	}

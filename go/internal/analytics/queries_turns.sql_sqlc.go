@@ -302,8 +302,6 @@ func (q *Queries) ChunkOrdinals(ctx context.Context, arg ChunkOrdinalsParams) ([
 const conversationCandidates = `-- name: ConversationCandidates :many
 SELECT c.conversation_key::text AS conversation_key, c.first_seen AS first_seen, c.last_seen AS last_seen
 FROM (
-  SELECT k.conversation_key, min(k.first_seen) AS first_seen, max(k.last_seen) AS last_seen
-  FROM (
     SELECT s.conversation_key, min(s.started_at) AS first_seen,
            max(CASE WHEN $1::bool THEN coalesce(s.ended_at, s.started_at) ELSE s.started_at END) AS last_seen
     FROM span s
@@ -323,10 +321,9 @@ FROM (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
           AND c.received_at >= $7 AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = $13::text))
-    GROUP BY s.conversation_key) k
-  GROUP BY k.conversation_key
-  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $14::timestamptz ELSE min(k.first_seen) >= $14::timestamptz END
-     AND min(k.first_seen) < $15::timestamptz
+    GROUP BY s.conversation_key
+    HAVING CASE WHEN $1::bool THEN max(coalesce(s.ended_at, s.started_at)) >= $14::timestamptz ELSE min(s.started_at) >= $14::timestamptz END
+       AND min(s.started_at) < $15::timestamptz
 ) c
 WHERE (NOT $16::bool OR (c.first_seen, c.conversation_key) < ($17::timestamptz, $18::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
@@ -657,8 +654,7 @@ ag_roots as (select distinct trace_id, span_id from ag_up where state = 1),
 ag_traces as (
   select distinct a.trace_id from ag a
   where not exists (select 1 from ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id))
-select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
+select count(*)::bigint as n from (
     select s.conversation_key, min(s.started_at) as first_seen,
            max(case when $1::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
@@ -670,10 +666,9 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
       and (not $10::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
           and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $11::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when $1::bool then max(k.last_seen) >= $12::timestamptz else min(k.first_seen) >= $12::timestamptz end
-     and min(k.first_seen) < $13::timestamptz) c
+    group by s.conversation_key
+    having case when $1::bool then max(coalesce(s.ended_at, s.started_at)) >= $12::timestamptz else min(s.started_at) >= $12::timestamptz end
+       and min(s.started_at) < $13::timestamptz) c
 `
 
 type IssueCountConversationsParams struct {
@@ -876,8 +871,7 @@ tstat as (
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
            f.conv, f.has_user),
-conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
+conv as (select conversation_key from (
     select s.conversation_key, min(s.started_at) as first_seen,
            max(case when $9::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
@@ -889,10 +883,9 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
       and (not $13::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
           and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $14::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when $9::bool then max(k.last_seen) >= $15::timestamptz else min(k.first_seen) >= $15::timestamptz end
-     and min(k.first_seen) < $16::timestamptz) c)
+    group by s.conversation_key
+    having case when $9::bool then max(coalesce(s.ended_at, s.started_at)) >= $15::timestamptz else min(s.started_at) >= $15::timestamptz end
+       and min(s.started_at) < $16::timestamptz) c)
 select 'no_retrieval'::text as kind, count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv)
     and not t.has_action and (not t.has_retrieval and not t.has_unlinked
@@ -1131,8 +1124,7 @@ tstat as (
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
            f.conv, f.has_user),
-conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
+conv as (select conversation_key from (
     select s.conversation_key, min(s.started_at) as first_seen,
            max(case when $10::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
@@ -1144,10 +1136,9 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
       and (not $14::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = $3 AND c.project_id = $4 AND c.environment_id = $5 and c.received_at >= $6
           and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $15::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when $10::bool then max(k.last_seen) >= $16::timestamptz else min(k.first_seen) >= $16::timestamptz end
-     and min(k.first_seen) < $17::timestamptz) c)
+    group by s.conversation_key
+    having case when $10::bool then max(coalesce(s.ended_at, s.started_at)) >= $16::timestamptz else min(s.started_at) >= $16::timestamptz end
+       and min(s.started_at) < $17::timestamptz) c)
 select count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv) and (not $1::bool or t.agent = $2::text)
 `

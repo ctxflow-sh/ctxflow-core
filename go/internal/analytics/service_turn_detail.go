@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -122,14 +123,15 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), []TurnView{view}, kinds)
+	facts, err := openTurnFacts(ctx, tx, env, view, kinds)
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	context, err := conversationContextOf(ctx, tx, env, view, kinds, book)
+	omissions, err := omissionsOfOpenTurn(ctx, tx, env, view, facts, kinds)
 	if err != nil {
 		return TurnDetail{}, err
 	}
+	context := conversationContextOf(view, facts, kinds, book)
 	step, err := stepContextOf(ctx, tx, env, view)
 	if err != nil {
 		return TurnDetail{}, err
@@ -151,12 +153,12 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		seq = &context.Position
 	}
 	detail := TurnDetail{
-		TurnRow: turnRowOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions[view.Ref])), book),
+		TurnRow: turnRowOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions)), book),
 		Span:    turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
 		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
 		Prompts:   promptsOfTurn(view.Trace, view.SpanID),
-		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable, Selections: views.selections,
+		Omissions: nonNilOmissions(omissions), Unavailable: kinds.Unavailable, Selections: views.selections,
 		Delivered: views.delivered, RetrievedItems: delivery.result.Retrieved, DeliveredItems: len(delivery.result.Delivered),
 		RetrievedComplete: delivery.result.Complete,
 	}
@@ -177,20 +179,54 @@ func nonNilOmissions(o []Omission) []Omission {
 	return o
 }
 
-// conversationContextOf is where the turn sits in its conversation; nil when it names none.
-func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, kinds kindSet,
-	book modelprices.Book,
-) (*ConversationContext, error) {
+// openTurnFacts is the facts of the conversation of the turn; nil when it names none.
+func openTurnFacts(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, kinds kindSet) (*conversationFacts, error) {
 	if open.ConversationKey == nil {
 		return nil, nil
 	}
-	all, err := loadConversationFacts(ctx, tx, env, []string{*open.ConversationKey}, kinds)
+	all, err := loadConversationFacts(ctx, tx, env, newRetrievesMemo(), []string{*open.ConversationKey}, kinds)
 	if err != nil {
 		return nil, err
 	}
 	facts, ok := all[*open.ConversationKey]
 	if !ok {
 		return nil, nil
+	}
+	return &facts, nil
+}
+
+// omissionsOfOpenTurn is the omissions of the turn: those its conversation already has, else computed for it alone.
+// It is computed alone too when another trace of the conversation repeats a span id of its calls: the items of the
+// conversation are read by span id, so there they hold those of both calls.
+func omissionsOfOpenTurn(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, facts *conversationFacts, kinds kindSet) ([]Omission, error) {
+	if facts != nil && slices.ContainsFunc(facts.Turns, func(t TurnView) bool { return t.Ref == open.Ref }) &&
+		!sharesCallSpanID(open, facts.Turns) {
+		return facts.Omissions[open.Ref], nil
+	}
+	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), []TurnView{open}, kinds)
+	if err != nil {
+		return nil, err
+	}
+	return omissions[open.Ref], nil
+}
+
+// sharesCallSpanID is whether a call of a turn in another trace has the span id of a call of the open turn.
+func sharesCallSpanID(open TurnView, turns []TurnView) bool {
+	mine := map[string]bool{}
+	for _, c := range callsOfTurn(open.Trace, open.SpanID) {
+		mine[c.SpanID] = true
+	}
+	return slices.ContainsFunc(turns, func(t TurnView) bool {
+		return t.TraceID != open.TraceID && slices.ContainsFunc(callsOfTurn(t.Trace, t.SpanID), func(c *DetailSpan) bool {
+			return mine[c.SpanID]
+		})
+	})
+}
+
+// conversationContextOf is where the turn sits in its conversation; nil when it names none.
+func conversationContextOf(open TurnView, facts *conversationFacts, kinds kindSet, book modelprices.Book) *ConversationContext {
+	if facts == nil {
+		return nil
 	}
 	at := -1
 	for i, t := range facts.Turns {
@@ -211,7 +247,7 @@ func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environme
 	if at >= 0 && at+1 < len(facts.Turns) {
 		out.NextTurnRef = &facts.Turns[at+1].Ref
 	}
-	return out, nil
+	return out
 }
 
 // turnBounds is the first start and the last end among the turns, in milliseconds; nil when none has one.

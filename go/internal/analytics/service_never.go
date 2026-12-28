@@ -25,20 +25,16 @@ func (s *Service) NeverRetrieved(ctx context.Context, c tenant.Context, environm
 	if err != nil {
 		return out, err
 	}
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		out, err = neverRetrievedIn(ctx, tx, env, r, level, after, p.Limit)
+	err = s.readWithSignals(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool) (err error) {
+		out, err = neverRetrievedIn(ctx, tx, env, present, r, level, after, p.Limit)
 		return err
 	})
 	return out, err
 }
 
 // neverRetrievedIn is NeverRetrieved over the snapshot of tx.
-func neverRetrievedIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, level string, after *neverCursor, limit int) (NeverRetrieved, error) {
+func neverRetrievedIn(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, r Range, level string, after *neverCursor, limit int) (NeverRetrieved, error) {
 	out := NeverRetrieved{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To, r.Defaulted)}
-	present, err := loadSignals(ctx, tx, env)
-	if err != nil {
-		return out, err
-	}
 	if m := missing(neverNeeds, present); len(m) > 0 {
 		out.Result = unavailable[NeverRetrievedContent](missingSignalsReason(m), new(missingSignalsUnlockedBy(m)), firstGuidePath(m))
 		return out, nil
@@ -48,6 +44,7 @@ func neverRetrievedIn(ctx context.Context, tx db.TenantTx, env db.Environment, r
 		return out, err
 	}
 	var read neverRead
+	var err error
 	if level == "documents" {
 		read, err = readNeverDocuments(ctx, tx, env, r, after, limit)
 	} else {
