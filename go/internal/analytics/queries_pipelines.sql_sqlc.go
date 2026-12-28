@@ -312,6 +312,59 @@ func (q *Queries) PipelineRunErrors(ctx context.Context, arg PipelineRunErrorsPa
 	return items, nil
 }
 
+const pipelineRunHeads = `-- name: PipelineRunHeads :many
+SELECT s.pipeline_ref::text AS pipeline_ref, COALESCE(min(s.pipeline_name COLLATE "C"), '')::text AS name,
+  COALESCE(to_char(min(s.started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '')::text AS started_iso
+FROM span s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.pipeline_ref = ANY($4::text[]) AND s.received_at >= $5
+  AND NOT EXISTS (SELECT 1 FROM span n WHERE n.tenant_id = s.tenant_id AND n.project_id = s.project_id
+    AND n.environment_id = s.environment_id AND n.trace_id = s.trace_id AND n.span_id = s.span_id AND n.seq > s.seq)
+GROUP BY s.pipeline_ref
+`
+
+type PipelineRunHeadsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Runs          []string
+	ReceivedFloor time.Time
+}
+
+type PipelineRunHeadsRow struct {
+	PipelineRef string
+	Name        string
+	StartedIso  string
+}
+
+// The name and first start of the runs, from the latest versions of their run spans (span_pipeline_idx): the two
+// facts of StepRowsOfRuns that a grouping by name needs. COLLATE "C": the smallest name is the smallest by bytes.
+func (q *Queries) PipelineRunHeads(ctx context.Context, arg PipelineRunHeadsParams) ([]PipelineRunHeadsRow, error) {
+	rows, err := q.db.Query(ctx, pipelineRunHeads,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Runs,
+		arg.ReceivedFloor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PipelineRunHeadsRow
+	for rows.Next() {
+		var i PipelineRunHeadsRow
+		if err := rows.Scan(&i.PipelineRef, &i.Name, &i.StartedIso); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pipelineRunKnown = `-- name: PipelineRunKnown :one
 SELECT EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
   AND s.pipeline_ref = $5::text)::boolean AS known

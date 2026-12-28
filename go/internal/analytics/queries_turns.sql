@@ -53,8 +53,6 @@ WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_
 -- the conversation overlaps the range. The keyset is the order.
 SELECT c.conversation_key::text AS conversation_key, c.first_seen AS first_seen, c.last_seen AS last_seen
 FROM (
-  SELECT k.conversation_key, min(k.first_seen) AS first_seen, max(k.last_seen) AS last_seen
-  FROM (
     SELECT s.conversation_key, min(s.started_at) AS first_seen,
            max(CASE WHEN @active::bool THEN coalesce(s.ended_at, s.started_at) ELSE s.started_at END) AS last_seen
     FROM span s
@@ -74,10 +72,9 @@ FROM (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id
           AND c.received_at >= @floor AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = @document::text))
-    GROUP BY s.conversation_key) k
-  GROUP BY k.conversation_key
-  HAVING CASE WHEN @active::bool THEN max(k.last_seen) >= @from_at::timestamptz ELSE min(k.first_seen) >= @from_at::timestamptz END
-     AND min(k.first_seen) < @to_at::timestamptz
+    GROUP BY s.conversation_key
+    HAVING CASE WHEN @active::bool THEN max(coalesce(s.ended_at, s.started_at)) >= @from_at::timestamptz ELSE min(s.started_at) >= @from_at::timestamptz END
+       AND min(s.started_at) < @to_at::timestamptz
 ) c
 WHERE (NOT @has_after::bool OR (c.first_seen, c.conversation_key) < (@after_first::timestamptz, @after_key::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
@@ -469,8 +466,7 @@ ag_roots as (select distinct trace_id, span_id from ag_up where state = 1),
 ag_traces as (
   select distinct a.trace_id from ag a
   where not exists (select 1 from ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id))
-select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
+select count(*)::bigint as n from (
     select s.conversation_key, min(s.started_at) as first_seen,
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
@@ -482,10 +478,9 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
           and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
-     and min(k.first_seen) < @to_at::timestamptz) c;
+    group by s.conversation_key
+    having case when @active::bool then max(coalesce(s.ended_at, s.started_at)) >= @from_at::timestamptz else min(s.started_at) >= @from_at::timestamptz end
+       and min(s.started_at) < @to_at::timestamptz) c;
 
 -- name: IssueCountStale :one
 -- Of the conversations that match the filters, how many hold a turn of the stale traces (the traces the lineage of the
@@ -649,8 +644,7 @@ tstat as (
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
            f.conv, f.has_user),
-conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
+conv as (select conversation_key from (
     select s.conversation_key, min(s.started_at) as first_seen,
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
@@ -662,10 +656,9 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
           and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
-     and min(k.first_seen) < @to_at::timestamptz) c)
+    group by s.conversation_key
+    having case when @active::bool then max(coalesce(s.ended_at, s.started_at)) >= @from_at::timestamptz else min(s.started_at) >= @from_at::timestamptz end
+       and min(s.started_at) < @to_at::timestamptz) c)
 select count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv) and (not @has_agent::bool or t.agent = @agent::text);
 
@@ -830,8 +823,7 @@ tstat as (
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
            f.conv, f.has_user),
-conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
+conv as (select conversation_key from (
     select s.conversation_key, min(s.started_at) as first_seen,
            max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
     from span s
@@ -843,10 +835,9 @@ conv as (select conversation_key from (select k.conversation_key, min(k.first_se
       and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
         where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
           and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = @document::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
-     and min(k.first_seen) < @to_at::timestamptz) c)
+    group by s.conversation_key
+    having case when @active::bool then max(coalesce(s.ended_at, s.started_at)) >= @from_at::timestamptz else min(s.started_at) >= @from_at::timestamptz end
+       and min(s.started_at) < @to_at::timestamptz) c)
 select 'no_retrieval'::text as kind, count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv)
     and not t.has_action and (not t.has_retrieval and not t.has_unlinked

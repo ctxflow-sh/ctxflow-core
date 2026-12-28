@@ -508,32 +508,6 @@ func (q *Queries) LockChainHead(ctx context.Context, arg LockChainHeadParams) (i
 	return seq, err
 }
 
-const lockCursor = `-- name: LockCursor :one
-SELECT projection_tag, rebuild_seq
-FROM span_rebuild_cursor
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-FOR UPDATE
-`
-
-type LockCursorParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-}
-
-type LockCursorRow struct {
-	ProjectionTag *string
-	RebuildSeq    *int64
-}
-
-// The cursor row, locked until the transaction ends.
-func (q *Queries) LockCursor(ctx context.Context, arg LockCursorParams) (LockCursorRow, error) {
-	row := q.db.QueryRow(ctx, lockCursor, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
-	var i LockCursorRow
-	err := row.Scan(&i.ProjectionTag, &i.RebuildSeq)
-	return i, err
-}
-
 const lockRebuildCursor = `-- name: LockRebuildCursor :one
 SELECT last_seq, rebuild_seq, projection_tag
 FROM span_rebuild_cursor

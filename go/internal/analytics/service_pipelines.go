@@ -95,6 +95,12 @@ func lineageStepOf(rows []stepRow) []lineageStep {
 
 // readRunRows are the runs refs with their steps, status, failures and inputs not through.
 func readRunRows(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) (map[string]*runRow, error) {
+	return readRunRowsAmong(ctx, tx, env, refs, nil)
+}
+
+// readRunRowsAmong is readRunRows with the run-level errors looked for in the traces of the runs among, which hold
+// refs: the error of a run can be on a span of a trace that only another run has a span in. nil is the runs of refs.
+func readRunRowsAmong(ctx context.Context, tx db.TenantTx, env db.Environment, refs, among []string) (map[string]*runRow, error) {
 	out := map[string]*runRow{}
 	if len(refs) == 0 {
 		return out, nil
@@ -112,7 +118,7 @@ func readRunRows(ctx context.Context, tx db.TenantTx, env db.Environment, refs [
 		return nil, err
 	}
 	lo := decideLineage(facts, artifacts)
-	errs, names, err := loadRunExtras(ctx, tx, env, facts)
+	errs, names, err := loadRunExtras(ctx, tx, env, facts, among)
 	if err != nil {
 		return nil, err
 	}
@@ -132,8 +138,8 @@ func parentNameOf(f *runFacts, names map[string]string) *string {
 	return nil
 }
 
-// loadRunExtras are the errors of the runs and the names of their parents.
-func loadRunExtras(ctx context.Context, tx db.TenantTx, env db.Environment, facts map[string]*runFacts) (map[string][]runError, map[string]string, error) {
+// loadRunExtras are the errors of the runs (of all of among, when given) and the names of their parents.
+func loadRunExtras(ctx context.Context, tx db.TenantTx, env db.Environment, facts map[string]*runFacts, among []string) (map[string][]runError, map[string]string, error) {
 	keys := make([]string, 0, len(facts))
 	var parents []string
 	for k, f := range facts {
@@ -141,6 +147,9 @@ func loadRunExtras(ctx context.Context, tx db.TenantTx, env db.Environment, fact
 		if f.ParentRef != nil {
 			parents = append(parents, *f.ParentRef)
 		}
+	}
+	if among != nil {
+		keys = among
 	}
 	errs, err := loadRunErrors(ctx, tx, env, keys)
 	if err != nil {

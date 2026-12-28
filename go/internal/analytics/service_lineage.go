@@ -26,7 +26,12 @@ func signalsOfLineage(ctx context.Context, tx db.TenantTx, env db.Environment) (
 	if err != nil {
 		return lineageSignals{}, err
 	}
-	return lineageSignals{hasIndexWrites: present[SignalIndexWrites], hasSourceReads: present[SignalSourceReads]}, nil
+	return lineageSignalsOf(present), nil
+}
+
+// lineageSignalsOf is the signals the verdicts depend on, among the ones present.
+func lineageSignalsOf(present map[Signal]bool) lineageSignals {
+	return lineageSignals{hasIndexWrites: present[SignalIndexWrites], hasSourceReads: present[SignalSourceReads]}
 }
 
 // evaluateWith is evaluateItems with the signals of the environment when the caller already has them (nil: read them).

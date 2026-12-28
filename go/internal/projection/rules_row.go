@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -87,9 +88,8 @@ func nameAt(names []string, i int, fallback string) string {
 	return fallback
 }
 
-// attributesJSON is an attribute list as a JSON object (the first value of a key wins); nil when it is empty.
-func attributesJSON(list []keyValue) json.RawMessage {
-	attributes := newAttributes(list)
+// attributesJSON is the attributes as a JSON object; nil when there is none.
+func attributesJSON(attributes *Attributes) json.RawMessage {
 	if len(attributes.keys) == 0 {
 		return nil
 	}
@@ -109,8 +109,8 @@ func linkRows(span spanPayload) []linkRow {
 	rows := make([]linkRow, 0, len(span.Links))
 	for position, l := range span.Links {
 		rows = append(rows, linkRow{
-			Position: position, LinkedTraceID: l.TraceID, LinkedSpanID: l.SpanID, TraceState: nilIfEmpty(l.TraceState),
-			Attributes: attributesJSON(l.Attributes),
+			Position: position, LinkedTraceID: l.TraceID, LinkedSpanID: l.SpanID, TraceState: ptrx.NilIfZero(l.TraceState),
+			Attributes: attributesJSON(newAttributes(l.Attributes)),
 		})
 	}
 	return rows
@@ -121,7 +121,7 @@ func eventRows(span spanPayload) []eventRow {
 	rows := make([]eventRow, 0, len(span.Events))
 	for position, e := range span.Events {
 		attributes := newAttributes(e.Attributes)
-		row := eventRow{Position: position, Name: e.Name, Attributes: attributesJSON(e.Attributes)}
+		row := eventRow{Position: position, Name: e.Name, Attributes: attributesJSON(attributes)}
 		if t, ok := timestampOf(e.TimeUnixNano); ok {
 			row.Time = &t
 		}
@@ -135,9 +135,8 @@ func eventRows(span spanPayload) []eventRow {
 // project normalizes one span event: the compatibility step (`toCanonical`: public attributes to `ctxflow.*`), then
 // the one unpacker of `ctxflow.*` into the columns and the child rows, then the row. receivedAt is the time the ledger
 // got the event.
-func project(c chain, seq int64, receivedAt time.Time, event eventPayload, resource resourcePayload, scope scopePayload) projected {
+func project(c chain, seq int64, receivedAt time.Time, event eventPayload, resourceAttributes *Attributes, scope scopePayload) projected {
 	s := event.Span
-	resourceAttributes := newAttributes(resource.Attributes)
 	service, hasService := resourceAttributes.str("service.name")
 	canon := toCanonical(newAttributes(s.Attributes), resourceAttributes, scope.Name, s.Name)
 	var serviceStructure *string
@@ -150,8 +149,8 @@ func project(c chain, seq int64, receivedAt time.Time, event eventPayload, resou
 	row := spanRow{
 		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, TraceID: s.TraceID, SpanID: s.SpanID,
 		TraceRef: wire.StableRef(c.EnvironmentID, s.TraceID), SpanRef: wire.StableRef(c.EnvironmentID, s.TraceID, s.SpanID),
-		ParentSpanID: nilIfEmpty(s.ParentSpanID), Name: s.Name, Kind: nameAt(spanKindNames, s.Kind, "unspecified"),
-		ScopeName: nilIfEmpty(scope.Name), ScopeVersion: nilIfEmpty(scope.Version),
+		ParentSpanID: ptrx.NilIfZero(s.ParentSpanID), Name: s.Name, Kind: nameAt(spanKindNames, s.Kind, "unspecified"),
+		ScopeName: ptrx.NilIfZero(scope.Name), ScopeVersion: ptrx.NilIfZero(scope.Version),
 		ReceivedAt: receivedAt.UTC().Format(time.RFC3339Nano), Status: nameAt(spanStatusNames, s.Status.Code, "unset"),
 		Seq: seq, columns: u.columns,
 	}

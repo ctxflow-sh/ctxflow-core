@@ -159,12 +159,7 @@ func (s *Service) readChatPage(ctx context.Context, tx db.TenantTx, env db.Envir
 	if len(thread.turns) > 0 {
 		out.Agent = agentRefOfTurn(thread.turns[0])
 	}
-	for _, t := range thread.turns {
-		if t.Turn.EndUser != nil {
-			out.PrincipalRef = t.Turn.EndUser
-			break
-		}
-	}
+	out.PrincipalRef = firstEndUser(thread.turns)
 	out.PrevCursor, out.NextCursor = chatCursors(refs, from, to)
 	book, err := s.book(ctx, tx, env)
 	if err != nil {

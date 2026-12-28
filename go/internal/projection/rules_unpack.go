@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
@@ -442,7 +443,7 @@ func toolColumnsOf(a *Attributes, s structure, kind *string, callID *string, sta
 	return toolColumns{
 		ToolName: boundNameOf(a, semconv.CtxflowToolName), ToolKind: kind, ToolSide: &side, ToolCallID: callID,
 		ToolRemote: new(isRemote(s.kind, a)), ToolServer: mcpToolServer(a, s),
-		ToolDeclaredOp: nilIfEmpty(operationaccess.ParseDeclaredOperation(a.textValue(semconv.DataOperation))),
+		ToolDeclaredOp: ptrx.NilIfZero(operationaccess.ParseDeclaredOperation(a.textValue(semconv.DataOperation))),
 		ToolStatus:     &toolStatus, ToolConfidence: new("declared"), ToolAdapter: new(dialectOf(semconv.ToolKind)),
 	}
 }
@@ -468,7 +469,7 @@ func unpack(c canonical, s structure) unpacked {
 		}
 		return "ctxflow"
 	}
-	status := statusOfCode(s.statusCode)
+	status := nameAt(spanStatusNames, s.statusCode, "unset")
 
 	isInvocation := memberOf(a.textPtr(semconv.AgentOperation), semconv.AgentOperationInvoke) != nil
 	llmOperation := memberOf(a.textPtr(semconv.LlmOperation), semconv.LlmOperationChat, semconv.LlmOperationTextCompletion,

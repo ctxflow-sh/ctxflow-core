@@ -45,20 +45,18 @@ func loadStepCalls(ctx context.Context, tx db.TenantTx, env db.Environment, step
 		return nil, err
 	}
 	out := map[string]stepCallSet{}
+	spansOf := map[string]map[string][]*DetailSpan{}
 	for _, s := range steps {
 		labeled, detail := traces[s.TraceID], details[s.TraceID]
 		if labeled == nil || detail == nil {
 			continue
 		}
-		spans := make([]*DetailSpan, len(detail.Spans))
-		for i := range detail.Spans {
-			spans[i] = &detail.Spans[i]
+		byStep := spansOf[s.TraceID]
+		if byStep == nil {
+			byStep = spansByStep(labeled, detail)
+			spansOf[s.TraceID] = byStep
 		}
-		// In the step and in no turn: a call of a turn is the turn's (its tool's).
-		views := operationViews(operationsOf(env.EnvironmentID, spans, func(x *DetailSpan) bool {
-			label, ok := labeled.Labels.Spans[x.SpanID]
-			return ok && label.Step.Value != nil && *label.Step.Value == s.SpanID && label.Turn.Value == nil
-		}))
+		views := operationViews(operationsOf(env.EnvironmentID, byStep[s.SpanID], func(*DetailSpan) bool { return true }))
 		set := stepCallSet{calls: []OperationView{}, truncated: len(views) > maxStepCalls}
 		for _, v := range views[:min(len(views), maxStepCalls)] {
 			set.calls = append(set.calls, v.node.done())
@@ -66,4 +64,17 @@ func loadStepCalls(ctx context.Context, tx db.TenantTx, env db.Environment, step
 		out[s.TraceID+"/"+s.SpanID] = set
 	}
 	return out, nil
+}
+
+// spansByStep are the spans of a trace that are in a step and in no turn (a call of a turn is the turn's, its tool's),
+// by the span id of the step, in the order of the trace.
+func spansByStep(labeled *labeledTrace, detail *DetailTrace) map[string][]*DetailSpan {
+	out := map[string][]*DetailSpan{}
+	for i := range detail.Spans {
+		x := &detail.Spans[i]
+		if label, ok := labeled.Labels.Spans[x.SpanID]; ok && label.Step.Value != nil && label.Turn.Value == nil {
+			out[*label.Step.Value] = append(out[*label.Step.Value], x)
+		}
+	}
+	return out
 }

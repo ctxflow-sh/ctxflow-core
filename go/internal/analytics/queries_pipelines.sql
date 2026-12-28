@@ -171,6 +171,18 @@ FROM span_artifact_pair p
 WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_id = @environment_id
   AND p.span_id = ANY(@span_ids::bigint[]);
 
+-- name: PipelineRunHeads :many
+-- The name and first start of the runs, from the latest versions of their run spans (span_pipeline_idx): the two
+-- facts of StepRowsOfRuns that a grouping by name needs. COLLATE "C": the smallest name is the smallest by bytes.
+SELECT s.pipeline_ref::text AS pipeline_ref, COALESCE(min(s.pipeline_name COLLATE "C"), '')::text AS name,
+  COALESCE(to_char(min(s.started_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '')::text AS started_iso
+FROM span s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.pipeline_ref = ANY(@runs::text[]) AND s.received_at >= @received_floor
+  AND NOT EXISTS (SELECT 1 FROM span n WHERE n.tenant_id = s.tenant_id AND n.project_id = s.project_id
+    AND n.environment_id = s.environment_id AND n.trace_id = s.trace_id AND n.span_id = s.span_id AND n.seq > s.seq)
+GROUP BY s.pipeline_ref;
+
 -- name: StepRowsOfRuns :many
 -- The latest versions of the run spans of the runs (span_pipeline_idx), as step rows: the run spans of a run page.
 SELECT to_jsonb(r)::jsonb AS body FROM (

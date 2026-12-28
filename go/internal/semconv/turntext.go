@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -14,7 +15,14 @@ import (
 // NormalizeKey is the NFKC-normalized, lower-cased key: the form the content patterns and the text readers match on.
 // The SQL readers only have lower(), not NFKC: a key written with compatibility characters is gated at ingest but not
 // matched by them, so its text is not shown (it never leaks).
-func NormalizeKey(key string) string { return strings.ToLower(norm.NFKC.String(key)) }
+func NormalizeKey(key string) string {
+	for i := range len(key) {
+		if c := key[i]; c >= utf8.RuneSelf || ('A' <= c && c <= 'Z') {
+			return strings.ToLower(norm.NFKC.String(key))
+		}
+	}
+	return key // lower-case ASCII is its own normal form
+}
 
 // Which stored texts are the input and the output of a span. Every reader and the ingest priority of the text store
 // use these tables, so a dialect is added in one place. Keys are matched as the text store holds them: as the client
@@ -272,13 +280,6 @@ func IsModelRole(role string) bool {
 // IsToolRole reports whether a message of this role holds what a tool gave.
 func IsToolRole(role string) bool {
 	return strings.EqualFold(role, "tool") || strings.EqualFold(role, "function")
-}
-
-// IsTextCopyKey reports whether an attribute that stays on the span is also stored as a text: the role of an
-// indexed message, which a reader needs to label its content.
-func IsTextCopyKey(key string) bool {
-	k, ok := ParseIndexedMessageKey(key)
-	return ok && k.Field == MessageRole
 }
 
 // EventText says which attribute of which span event is an input or an output of the span, and the key it is stored

@@ -4,6 +4,7 @@ import (
 	_ "embed" // the schema file
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -119,18 +120,32 @@ func ValidateAttributes(attributes map[string]any) *Problem {
 			}
 		}
 	}
-	keys := make([]string, 0, len(attributes))
-	for k := range attributes {
-		keys = append(keys, k)
+	// The order of the keys only says which problem is the first one: they are sorted when there is one to report.
+	for k, v := range attributes {
+		if checkKey(c, k, v) != nil {
+			return firstKeyProblem(c, attributes)
+		}
 	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		if problem := checkPatterns(c, k, attributes[k]); problem != nil {
+	return nil
+}
+
+// firstKeyProblem is the problem of the first key, in sorted order, that has one.
+func firstKeyProblem(c *compiled, attributes map[string]any) *Problem {
+	for _, k := range slices.Sorted(maps.Keys(attributes)) {
+		if problem := checkKey(c, k, attributes[k]); problem != nil {
 			return problem
 		}
-		if !ValidAttributeName(k) {
-			return &Problem{"", "must match a schema in anyOf"}
-		}
+	}
+	return nil
+}
+
+// checkKey checks one key of an attribute object: its value against the patterns it matches, and its name.
+func checkKey(c *compiled, key string, value any) *Problem {
+	if problem := checkPatterns(c, key, value); problem != nil {
+		return problem
+	}
+	if !ValidAttributeName(key) {
+		return &Problem{"", "must match a schema in anyOf"}
 	}
 	return nil
 }

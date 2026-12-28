@@ -223,13 +223,6 @@ LEFT JOIN span_rebuild_cursor c
   ON c.tenant_id = h.tenant_id AND c.project_id = h.project_id AND c.environment_id = h.environment_id
 WHERE h.tenant_id = @tenant_id AND h.project_id = @project_id AND h.environment_id = @environment_id;
 
--- name: LockCursor :one
--- The cursor row, locked until the transaction ends.
-SELECT projection_tag, rebuild_seq
-FROM span_rebuild_cursor
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
-FOR UPDATE;
-
 -- name: StartRebuildWalk :exec
 UPDATE span_rebuild_cursor
 SET rebuild_seq = 0, projection_tag = @projection_tag::text, updated_at = now()

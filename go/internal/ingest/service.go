@@ -61,8 +61,8 @@ func (s *Service) StoresText(ctx context.Context, c ledger.Context) (bool, error
 // accepted request. It returns ErrHardCap when the
 // organization is at or over the cap, ledger.ErrBatchTooLarge for a batch over the append limit, and a RejectionError or
 // TooLargeError for a request the conventions refuse.
-func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRequest, storeText bool, limits Limits) (LeftOut, error) {
-	batch, err := ToLedgerBatch(request, storeText, limits)
+func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRequest, storeText bool) (LeftOut, error) {
+	batch, err := ToLedgerBatch(request, storeText)
 	if err != nil {
 		return LeftOut{}, err
 	}

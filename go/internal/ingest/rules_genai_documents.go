@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // The documents a retrieval returned, as the GenAI conventions write them: one attribute `gen_ai.retrieval.documents`
@@ -29,7 +31,7 @@ const (
 // derivedGenAIDocuments is the derived attributes of the `gen_ai.retrieval.documents` attributes of a span.
 func derivedGenAIDocuments(content []KeyValue) (out []KeyValue) {
 	for _, a := range content {
-		if normalizeKey(a.Key) != genAIDocumentsKey || a.Value == nil {
+		if semconv.NormalizeKey(a.Key) != genAIDocumentsKey || a.Value == nil {
 			continue
 		}
 		for i, doc := range genAIDocuments(a.Value) {
@@ -109,7 +111,7 @@ func filteredMembers(list []KeyValue) (string, bool) {
 	var keys []string
 	members := map[string]any{}
 	for _, kv := range list {
-		if kv.Value == nil || !filterKeyAllowed(kv.Key) {
+		if kv.Value == nil || !semconv.FilterAllowedKey(kv.Key) {
 			continue
 		}
 		var scalar any
