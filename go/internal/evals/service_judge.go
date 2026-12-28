@@ -14,6 +14,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 )
 
 // The runs are worked by one background execution per environment, the oldest run first. A step takes a few turns: it
@@ -400,7 +401,7 @@ func answered(out outcome, valueType string, res llm.Response) outcome {
 		out.status, out.reason = RunItemFailed, FailInvalidAnswer
 		return out
 	}
-	out.status, out.comment = RunItemScored, keptReason(answer.Reason)
+	out.status, out.comment = RunItemScored, textx.Storable(answer.Reason, maxReasonBytes)
 	return out
 }
 

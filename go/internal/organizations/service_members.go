@@ -101,6 +101,9 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 		if len(roles) == 0 {
 			return Member{}, &FailureError{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
 		}
+		if len(roles) > 1 {
+			return Member{}, errOneRole
+		}
 		id, self, err := callerMember(ctx, tx, c, in.OrganizationID)
 		if err != nil {
 			return Member{}, err
@@ -211,8 +214,11 @@ func (s *Service) removeTarget(ctx context.Context, tx db.Handle, organizationID
 	return lookup.Need[MemberUser](errMemberNotFound)(memberByID(ctx, tx, idOrEmail))
 }
 
-// checkRemoval applies the checks of the roles to a removal: the last owner, the permission and the organization.
+// checkRemoval applies the checks of a removal: the organization of the member, then the last owner and the permission.
 func (s *Service) checkRemoval(ctx context.Context, tx db.Handle, organizationID string, self, target MemberUser) error {
+	if target.OrganizationID != organizationID {
+		return errMemberNotFound
+	}
 	if isCreatorRole(target.Role) {
 		if err := s.assertNotLastOwner(ctx, tx, organizationID, isCreatorRole(self.Role)); err != nil {
 			return err
@@ -220,9 +226,6 @@ func (s *Service) checkRemoval(ctx context.Context, tx db.Handle, organizationID
 	}
 	if !mayDo(self.Role, auth.Permissions{"member": {"delete"}}) {
 		return refuse(statusUnauthorized, "YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_MEMBER")
-	}
-	if target.OrganizationID != organizationID {
-		return errMemberNotFound
 	}
 	_, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID))
 	return err

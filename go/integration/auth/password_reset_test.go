@@ -50,8 +50,9 @@ func passwordResetOf(t *testing.T, s *harness.Server) bool {
 }
 
 // startInstanceWith starts a server on an empty instance with the given CTXFLOW_AUTH_METHODS, with the log mail
-// transport or none. It trusts the x-test-client-ip header, so that the per-address limits do not couple the cases.
-func startInstanceWith(t *testing.T, methods string, mail bool) *instance {
+// transport or none, and the extra options. It trusts the x-test-client-ip header, so that the per-address limits do not
+// couple the cases.
+func startInstanceWith(t *testing.T, methods string, mail bool, extra ...harness.ServerOption) *instance {
 	t.Helper()
 	empty := harness.NewEmptyInstance(t)
 	opts := []harness.ServerOption{
@@ -63,7 +64,7 @@ func startInstanceWith(t *testing.T, methods string, mail bool) *instance {
 	if !mail {
 		opts = append(opts, harness.WithoutEnv("CTXFLOW_MAIL_TRANSPORT", "CTXFLOW_SMTP_URL"))
 	}
-	return &instance{s: harness.StartServer(t, opts...), db: empty.Pool(t)}
+	return &instance{s: harness.StartServer(t, append(opts, extra...)...), db: empty.Pool(t)}
 }
 
 // resetSuite is an instance with its first admin created, and an organization the admin invites to.
@@ -79,9 +80,9 @@ type joined struct {
 	email, invitationID, cookie string
 }
 
-func newResetSuite(t *testing.T, methods string, mail bool) *resetSuite {
+func newResetSuite(t *testing.T, methods string, mail bool, extra ...harness.ServerOption) *resetSuite {
 	t.Helper()
-	f := &resetSuite{instance: startInstanceWith(t, methods, mail)}
+	f := &resetSuite{instance: startInstanceWith(t, methods, mail, extra...)}
 	created := f.setup(t, account{Name: "Admin", Email: adminEmail, Password: password})
 	if created.Status != http.StatusOK {
 		t.Fatalf("setup -> %d: %s", created.Status, created.Body)

@@ -117,7 +117,8 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 }
 
 // Chat is whether the service has its AI keys: its health, kept for a minute. It is false when the service cannot be
-// reached or answers badly.
+// reached or answers badly. The answer is shared by every caller, so a caller that goes away does not cancel the call
+// (the timeout of the client bounds it).
 func (c *Client) Chat(ctx context.Context) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -129,7 +130,7 @@ func (c *Client) Chat(ctx context.Context) bool {
 		Protocol *int  `json:"protocol"`
 		Chat     *bool `json:"chat"`
 	}
-	chat := c.call(ctx, http.MethodGet, "/v1/health", nil, &h) == nil &&
+	chat := c.call(context.WithoutCancel(ctx), http.MethodGet, "/v1/health", nil, &h) == nil &&
 		h.Protocol != nil && *h.Protocol == protocolVersion && h.Chat != nil && *h.Chat
 	c.healthURL, c.healthAt, c.healthChat = c.cfg.URL, now, chat
 	return chat

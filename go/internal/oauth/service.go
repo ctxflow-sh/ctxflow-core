@@ -45,6 +45,7 @@ type Session struct {
 	UserID               string
 	ActiveOrganizationID string
 	CreatedAt            time.Time
+	EmailVerified        bool
 }
 
 // Service holds the use cases of the OAuth module.
@@ -454,7 +455,7 @@ func principalOf(ctx context.Context, tx db.Unscoped, c Claims) (auth.Principal,
 		return auth.Principal{}, apierr.NewForbidden("")
 	}
 	return auth.Principal{
-		Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role, CredentialID: c.ClientID, ExpiresAt: c.ExpiresAt,
+		Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role, CredentialID: c.ClientID, ExpiresAt: c.ExpiresAt, EmailVerified: m.EmailVerified,
 	}, nil
 }
 

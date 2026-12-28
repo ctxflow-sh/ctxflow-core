@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
@@ -310,6 +311,10 @@ func (s *Service) coveringConsent(ctx context.Context, sess *Session, ref string
 // shown. A request for the API also needs the answer the user has just given, because a stored consent never stands
 // for it.
 func (s *Service) consented(ctx context.Context, in AuthorizeRequest, ref string, req authRequest) (string, error) {
+	// An account that may not approve gets no code under a stored consent either: the consent page tells it why.
+	if auth.RequireConfirmedEmail(s.cfg.ConfirmEmail, in.Session.EmailVerified) != nil {
+		return "", nil
+	}
 	if req.prompts["consent"] || (!in.approved && slices.Contains(req.scopes, ScopeAPI)) {
 		return "", nil
 	}
@@ -480,6 +485,9 @@ func (s *Service) Consent(ctx context.Context, in ConsentRequest) (string, error
 	// A login prompt the session has not satisfied sends the request back through the sign-in, not to a consent.
 	if prompts, err := ParsePrompt(q.Get("prompt")); err == nil && prompts["login"] && (sq.IssuedAt.IsZero() || sess.CreatedAt.Before(sq.IssuedAt)) {
 		return s.Authorize(ctx, again)
+	}
+	if err := auth.RequireConfirmedEmail(s.cfg.ConfirmEmail, sess.EmailVerified); err != nil {
+		return "", err
 	}
 	ref, err := s.consentOrganization(ctx, sess)
 	if err != nil {

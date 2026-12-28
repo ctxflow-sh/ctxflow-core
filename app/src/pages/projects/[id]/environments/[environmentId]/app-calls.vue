@@ -7,10 +7,10 @@
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
-import { ref, computed, watch } from "vue";
+import { computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { useAfterDelay } from "@/composables/useAfterDelay";
+import { useOffsetMore } from "@/composables/useOffsetMore";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
@@ -32,10 +32,7 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { groupDestination, groupKey } from "@/lib/app-call-group";
 import { listAppCallGroupsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import { listAppCallGroups } from "@/generated/api/sdk.gen";
-import type {
-  AnalyticsAppCallGroup as AppCallGroup,
-  AnalyticsAppCallsPage as AppCallsPage,
-} from "@/generated/api/types.gen";
+import type { AnalyticsAppCallGroup as AppCallGroup } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 const route = useRoute();
@@ -58,27 +55,22 @@ const {
 const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
 
-/** Groups read after the first page ("more": none is out of reach); a new page of the first starts again. */
-const further = ref<AppCallGroup[]>([]);
-const nextOffset = ref<number | null>(null);
-const loadingMore = ref(false);
-const moreFailed = ref(false);
-const loadingMoreLate = useAfterDelay(loadingMore);
-watch(
-  page,
-  (p) => {
-    further.value = [];
-    nextOffset.value = p?.nextOffset ?? null;
-    moreFailed.value = false;
-  },
-  { immediate: true },
-);
-/** The first page with the groups read since. */
-const shown = computed<AppCallsPage | null>(() =>
-  page.value === null || page.value === undefined
-    ? null
-    : { ...page.value, items: [...page.value.items, ...further.value] },
-);
+/** The groups of the first page with those read since ("more": none is out of reach). */
+const {
+  shown,
+  nextOffset,
+  loading: loadingMore,
+  loadingLate: loadingMoreLate,
+  failed: moreFailed,
+  loadMore,
+} = useOffsetMore(page, async (current, offset) => {
+  const { data } = await listAppCallGroups({
+    path: { environmentId: env.environmentId },
+    query: { from: current.window.from, to: current.window.to, offset },
+    throwOnError: true,
+  });
+  return data;
+});
 
 /** The group of the panel: `group` in the query, when it is among the groups read. */
 const selected = computed(() => {
@@ -101,29 +93,6 @@ watch(shown, (p) => {
     select(null);
   }
 });
-
-async function loadMore(): Promise<void> {
-  const current = page.value;
-  const offset = nextOffset.value;
-  if (!current || offset === null || loadingMore.value) return;
-  loadingMore.value = true;
-  moreFailed.value = false;
-  try {
-    const next = (
-      await listAppCallGroups({
-        path: { environmentId: env.environmentId },
-        query: { from: current.window.from, to: current.window.to, offset },
-        throwOnError: true,
-      })
-    ).data;
-    further.value = [...further.value, ...next.items];
-    nextOffset.value = next.nextOffset;
-  } catch {
-    moreFailed.value = true;
-  } finally {
-    loadingMore.value = false;
-  }
-}
 </script>
 
 <template>

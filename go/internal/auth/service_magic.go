@@ -200,11 +200,10 @@ func (s *Accounts) signInVerifiedEmail(ctx context.Context, rec magicRecord, cli
 			return err
 		}
 		if !user.EmailVerified {
-			// The link proves the mailbox: nothing that the unverified account collected stays (revokeUnprovenAccountAccess).
-			if err := promoteUnproven(ctx, tx, user.ID, s.now()); err != nil {
+			// The link proves the mailbox: nothing that the unverified account collected stays.
+			if user, err = promoteUnproven(ctx, tx, user.ID, s.now()); err != nil {
 				return err
 			}
-			user.EmailVerified = true
 		}
 		res.Session, err = s.startSession(ctx, tx, user, false, client)
 		return err

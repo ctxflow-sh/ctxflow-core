@@ -242,7 +242,27 @@ func spawn(c *serverConfig) (*Server, error) {
 		_ = err
 		close(s.exited)
 	}()
+	spawned.Store(net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), s)
 	return s, nil
+}
+
+// spawned are the servers this process started, by host:port, so that a failed request can tell that its server is gone.
+var spawned sync.Map
+
+// serverGone adds the end of the output of the server at host to err when that server's process has ended; a process
+// that is just ending is given a moment to be reaped.
+func serverGone(host string, err error) error {
+	v, _ := spawned.Load(host)
+	s, ok := v.(*Server)
+	if !ok {
+		return err
+	}
+	select {
+	case <-s.exited:
+		return fmt.Errorf("%w\nthe server process has ended (exit code %d): %s", err, s.code, tail(s.Output(), 2000))
+	case <-time.After(500 * time.Millisecond):
+		return err
+	}
 }
 
 // portClash is true when the process died because its port was taken between freePort and listen.
@@ -291,11 +311,12 @@ func StartServer(t testing.TB, opts ...ServerOption) *Server {
 	}
 }
 
-// waitHealthy polls the health route until it is ok, the process exits or 120 s pass.
+// waitHealthy polls the health route until it is ok and the process of s is the one listening, the process exits or
+// 120 s pass. A healthy answer alone may come from a server of another package that took the port first.
 func waitHealthy(s *Server) bool {
 	deadline := time.Now().Add(120 * time.Second)
 	for time.Now().Before(deadline) && !s.hasExited() {
-		if healthy(s.BaseURL) {
+		if healthy(s.BaseURL) && listening(s.Port, s.cmd.Process.Pid) {
 			return true
 		}
 		time.Sleep(50 * time.Millisecond)

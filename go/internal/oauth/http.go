@@ -95,7 +95,7 @@ func (rt *routes) session(r *http.Request) *Session {
 	if err != nil {
 		return nil
 	}
-	return &Session{ID: info.ID, UserID: info.UserID, ActiveOrganizationID: info.ActiveOrganizationID, CreatedAt: info.CreatedAt}
+	return &Session{ID: info.ID, UserID: info.UserID, ActiveOrganizationID: info.ActiveOrganizationID, CreatedAt: info.CreatedAt, EmailVerified: info.EmailVerified}
 }
 
 // redirect sends the browser to url; a caller that asks for JSON gets the address in a body instead.

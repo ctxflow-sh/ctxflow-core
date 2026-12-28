@@ -85,6 +85,7 @@ type SessionInfo struct {
 	UserID               string
 	ActiveOrganizationID string
 	CreatedAt            time.Time
+	EmailVerified        bool
 }
 
 // SessionInfo returns the session of the cookie of the request, or UNAUTHORIZED.
@@ -93,7 +94,7 @@ func (a *Authenticator) SessionInfo(r *http.Request) (SessionInfo, error) {
 	if err != nil {
 		return SessionInfo{}, err
 	}
-	return SessionInfo{ID: sess.ID, UserID: sess.UserID, ActiveOrganizationID: sess.ActiveOrganizationID, CreatedAt: sess.CreatedAt}, nil
+	return SessionInfo{ID: sess.ID, UserID: sess.UserID, ActiveOrganizationID: sess.ActiveOrganizationID, CreatedAt: sess.CreatedAt, EmailVerified: sess.EmailVerified}, nil
 }
 
 // InstanceAdmin returns the signed-in user when their verified email is listed in
@@ -160,7 +161,7 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		Actor:     guard.Actor{Kind: guard.ActorKind(p.Actor), ID: p.ActorID},
 		TenantID:  p.TenantID,
 		Role:      string(p.Role),
-		ProjectID: p.ProjectID,
+		ProjectID: p.ProjectID, EmailVerified: p.EmailVerified,
 	}, ExpiresAt: p.ExpiresAt}
 	if !p.Role.Allows(Permissions(want)) {
 		return caller, apierr.NewForbidden(roleRefusal(cred, p.Role, Permissions(want)))

@@ -25,7 +25,7 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useAfterDelay } from "@/composables/useAfterDelay";
+import { useOffsetMore } from "@/composables/useOffsetMore";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
@@ -37,10 +37,7 @@ import {
   listActionUsersOptions,
   listToolStatsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import type {
-  AnalyticsActionUsersPageBody as ActionUsersPage,
-  AnalyticsToolStatsPageBody as ToolStatsPage,
-} from "@/generated/api/types.gen";
+import type { AnalyticsActionUsersPageBody as ActionUsersPage } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Tools · ${env.environmentName.value} · ctxflow`);
@@ -137,52 +134,23 @@ const {
 });
 const loading = useViewLoading(reads);
 
-/** Tools read after the first page ("more": none is out of reach); a new response starts again. */
-const furtherTools = ref<ToolStatsPage["items"]>([]);
-const toolsNextOffset = ref<number | null>(null);
-const loadingTools = ref(false);
-const toolsMoreFailed = ref(false);
-const loadingToolsLate = useAfterDelay(loadingTools);
-watch(
-  toolStats,
-  (p) => {
-    furtherTools.value = [];
-    toolsNextOffset.value = p?.nextOffset ?? null;
-    toolsMoreFailed.value = false;
-  },
-  { immediate: true },
+/** The tools of the first page with those read since ("more": none is out of reach). */
+const {
+  shown: shownToolStats,
+  nextOffset: toolsNextOffset,
+  loading: loadingTools,
+  loadingLate: loadingToolsLate,
+  failed: toolsMoreFailed,
+  loadMore: loadMoreTools,
+} = useOffsetMore(toolStats, (current, offset) =>
+  queryClient.query({
+    ...listToolStatsOptions({
+      path: { environmentId: env.environmentId },
+      query: { from: current.window.from, to: current.window.to, offset },
+    }),
+    staleTime: 0,
+  }),
 );
-/** The first page of tools with the ones read since. */
-const shownToolStats = computed<ToolStatsPage | null>(() =>
-  toolStats.value === null || toolStats.value === undefined
-    ? null
-    : {
-        ...toolStats.value,
-        items: [...toolStats.value.items, ...furtherTools.value],
-      },
-);
-async function loadMoreTools(): Promise<void> {
-  const current = toolStats.value;
-  const offset = toolsNextOffset.value;
-  if (!current || offset === null || loadingTools.value) return;
-  loadingTools.value = true;
-  toolsMoreFailed.value = false;
-  try {
-    const next = await queryClient.query({
-      ...listToolStatsOptions({
-        path: { environmentId: env.environmentId },
-        query: { from: current.window.from, to: current.window.to, offset },
-      }),
-      staleTime: 0,
-    });
-    furtherTools.value = [...furtherTools.value, ...next.items];
-    toolsNextOffset.value = next.nextOffset;
-  } catch {
-    toolsMoreFailed.value = true;
-  } finally {
-    loadingTools.value = false;
-  }
-}
 
 /** Whether the window has no call of the linked tool: every tool of it was read and none is that one. */
 const linkedToolMissing = computed(
@@ -212,13 +180,21 @@ async function ensureSummary(): Promise<void> {
     summary.value = page.summary;
     return;
   }
-  const first = await queryClient.query(
-    listActionUsersOptions({
-      path: { environmentId: env.environmentId },
-      query: { limit: 1, ...listRange.value },
-    }),
-  );
-  summary.value = first.summary;
+  const range = env.rangeKey.value;
+  try {
+    const first = await queryClient.query(
+      listActionUsersOptions({
+        path: { environmentId: env.environmentId },
+        query: { limit: 1, ...listRange.value },
+      }),
+    );
+    // A late answer of a range left behind, or after a first page brought its own, is dropped.
+    if (range === env.rangeKey.value && summary.value === null) {
+      summary.value = first.summary;
+    }
+  } catch {
+    // The page shows no summary; the next page of users asks again.
+  }
 }
 watch(
   usersPage,

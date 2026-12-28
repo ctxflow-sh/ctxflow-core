@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // Role is a role of a member of an organization.
@@ -332,4 +334,13 @@ func VerifyValue(secret, text string) (string, bool) {
 		return "", false
 	}
 	return value, hmac.Equal([]byte(sig), []byte(signature(secret, value)))
+}
+
+// RequireConfirmedEmail is FORBIDDEN for an account that has not confirmed its email, on an instance that can mail the
+// confirmation (mailOn). Such an account may not collect access that outlives the proof of its mailbox.
+func RequireConfirmedEmail(mailOn, verified bool) error {
+	if !mailOn || verified {
+		return nil
+	}
+	return apierr.NewForbidden("Confirm your email first.")
 }

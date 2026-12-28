@@ -20802,7 +20802,7 @@
         "x-status": "done"
       },
       "post": {
-        "description": "Fixed to the active organization of the session and acting with the caller's role there. It expires in 1 to 365 days. The full secret is in this response only.",
+        "description": "Fixed to the active organization of the session and acting with the caller's role there. It expires in 1 to 365 days. The full secret is in this response only. With a mail transport configured, the caller must have confirmed the email.",
         "operationId": "createPersonalToken",
         "requestBody": {
           "content": {
