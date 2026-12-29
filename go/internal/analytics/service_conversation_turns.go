@@ -41,16 +41,24 @@ func loadTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref strin
 	if err != nil {
 		return nil, err
 	}
-	t, ok := traces[traceID]
-	if !ok {
-		return nil, nil
-	}
-	for _, v := range turnViewsOf(t) {
-		if v.SpanID == spanID {
-			return &v, nil
-		}
+	if v, ok := firstTurnView(traces, traceID, func(id string) bool { return id == spanID }); ok {
+		return &v, nil
 	}
 	return nil, nil
+}
+
+// firstTurnView is the first turn of the loaded trace whose span id match accepts.
+func firstTurnView(traces map[string]*DetailTrace, traceID string, match func(spanID string) bool) (TurnView, bool) {
+	t, ok := traces[traceID]
+	if !ok {
+		return TurnView{}, false
+	}
+	for _, v := range turnViewsOf(t) {
+		if match(v.SpanID) {
+			return v, true
+		}
+	}
+	return TurnView{}, false
 }
 
 // ListConversationTurns is the turns of a conversation in time order. The cursor is the ref of the last turn of the

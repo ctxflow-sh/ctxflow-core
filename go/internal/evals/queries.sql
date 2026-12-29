@@ -1,7 +1,3 @@
--- name: ProjectExists :one
--- True when the project is live (the row policy hides a deleted one). tenant_id stays in the predicate next to the policy.
-SELECT EXISTS (SELECT 1 FROM project WHERE tenant_id = @tenant_id AND id = @id) AS found;
-
 -- name: ListScoreConfigs :many
 -- The fields of a project in their order; the archived ones only on request.
 SELECT *

@@ -10,10 +10,9 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import TurnCost from "@/components/views/TurnCost.vue";
 import TurnPrompts from "@/components/views/TurnPrompts.vue";
 import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
+import { formatCount } from "@/lib/format";
 
 defineProps<{ turn: TurnDetail }>();
-
-const fmt = new Intl.NumberFormat("en-GB");
 </script>
 
 <template>
@@ -29,7 +28,7 @@ const fmt = new Intl.NumberFormat("en-GB");
         v-if="turn.tokensOut !== null"
         class="text-sm text-muted-foreground tabular-nums"
         data-testid="answer-tokens"
-        >{{ fmt.format(turn.tokensOut) }} tokens</span
+        >{{ formatCount(turn.tokensOut) }} tokens</span
       >
       <TurnCost v-if="turn.cost" :key="turn.ref" :cost="turn.cost" />
       <TurnPrompts v-if="turn.prompts.length > 0" :prompts="turn.prompts" />
@@ -42,7 +41,7 @@ const fmt = new Intl.NumberFormat("en-GB");
         <InfoPopover label="the answer" testid="answer-info">
           <p class="text-muted-foreground tabular-nums">
             <template v-if="turn.tokensIn !== null"
-              >{{ fmt.format(turn.tokensIn) }} tokens in.
+              >{{ formatCount(turn.tokensIn) }} tokens in.
             </template>
             <template v-if="turn.model">Model {{ turn.model }}. </template>
           </p>

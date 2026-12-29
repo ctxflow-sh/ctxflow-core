@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // EnvelopeVersion is the version of the hashed envelope; bump it if the envelope fields change.
@@ -105,7 +106,7 @@ func writeObject(b *strings.Builder, members map[string]any) error {
 		}
 		keys = append(keys, key)
 	}
-	slices.SortFunc(keys, compareUTF16)
+	slices.SortFunc(keys, wire.CompareUTF16)
 	b.WriteByte('{')
 	for i, key := range keys {
 		if i > 0 {
@@ -119,32 +120,6 @@ func writeObject(b *strings.Builder, members map[string]any) error {
 	}
 	b.WriteByte('}')
 	return nil
-}
-
-// compareUTF16 orders two strings by UTF-16 code units, as JavaScript's default sort does. It
-// differs from the UTF-8 byte order only for a character above U+FFFF against one in
-// U+E000..U+FFFF.
-func compareUTF16(a, b string) int {
-	for a != "" && b != "" {
-		ra, na := utf8.DecodeRuneInString(a)
-		rb, nb := utf8.DecodeRuneInString(b)
-		if ra != rb {
-			if ua, ub := firstUnit(ra), firstUnit(rb); ua != ub {
-				return int(ua) - int(ub)
-			}
-			return int(ra) - int(rb) // same high surrogate: the low surrogate decides
-		}
-		a, b = a[na:], b[nb:]
-	}
-	return len(a) - len(b)
-}
-
-// firstUnit is the first UTF-16 code unit of a rune.
-func firstUnit(r rune) rune {
-	if r >= 0x10000 {
-		return 0xD800 + (r-0x10000)>>10
-	}
-	return r
 }
 
 // jsonNumber is the number grammar of RFC 8259.
@@ -240,11 +215,15 @@ func ContentHash(canonicalPayload string) string {
 	return SHA256Hex(canonicalPayload)
 }
 
+// envelopeRoom is room enough for what an envelope adds to its payload.
+const envelopeRoom = 512
+
 // EnvelopeCanonical returns the canonical JSON of the envelope {v, tenant, project, environment,
 // seq, kind, receivedAt, payload}. It is built from the already canonical payload text, so a big
 // payload is serialized once. The keys are written in canonical (sorted) order.
 func EnvelopeCanonical(meta EnvelopeMeta, canonicalPayload string) string {
 	var b strings.Builder
+	b.Grow(len(canonicalPayload) + envelopeRoom)
 	b.WriteString(`{"environment":`)
 	jsonx.WriteQuoted(&b, meta.EnvironmentID)
 	b.WriteString(`,"kind":`)

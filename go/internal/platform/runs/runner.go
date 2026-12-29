@@ -16,6 +16,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -515,9 +516,9 @@ func (r *Runner) toExecution(row JobExecution) Execution {
 	ex := Execution{
 		ID: row.ID, Kind: row.Kind, Status: Status(row.Status),
 		Scope: rowScope(row),
-		Phase: deref(row.Phase), PhaseIndex: int(row.PhaseIndex), PhaseCount: int(row.PhaseCount),
+		Phase: ptrx.Or(row.Phase), PhaseIndex: int(row.PhaseIndex), PhaseCount: int(row.PhaseCount),
 		Done: row.Done, Total: row.Total, Note: row.Note, Input: row.Input, Result: row.Result,
-		Attempts: int(row.Attempts), Error: deref(row.Error), RequestedBy: deref(row.RequestedBy),
+		Attempts: int(row.Attempts), Error: ptrx.Or(row.Error), RequestedBy: ptrx.Or(row.RequestedBy),
 		RequestedAt: row.RequestedAt, StartedAt: row.StartedAt, HeartbeatAt: row.HeartbeatAt, FinishedAt: row.FinishedAt,
 	}
 	ex.Paused = r.paused(ex)
@@ -535,13 +536,6 @@ func (r *Runner) paused(ex Execution) bool {
 		due = due.Add(e.retry.Backoff(ex.Attempts))
 	}
 	return time.Since(due) > r.cfg.PausedAfter
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 // rescueDelay is how long after RunNow starts an execution its queue row waits: if the process stops before the

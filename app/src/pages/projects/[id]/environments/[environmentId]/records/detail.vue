@@ -33,7 +33,7 @@ import ViewError from "@/components/views/ViewError.vue";
 import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
 import { formatDateTime } from "@/lib/format";
 import { findWrite, writeKeys } from "@/lib/record-history";
-import { writtenVersion } from "@/lib/turn-view";
+import { writtenVersion } from "@/lib/operation-text";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { getRecordDetailOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { RecordsRecordSummary as RecordSummary } from "@/generated/api/types.gen";

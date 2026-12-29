@@ -1,6 +1,7 @@
 /** View helpers of the license screens. The server resolves the state; the UI only shows it. */
 import { z } from "zod";
 import { errorReason, errorStatus } from "@/lib/errors";
+import { UTC_DATE } from "@/lib/format";
 import type { LicenseStatusBody } from "@/generated/api/types.gen";
 
 type LicenseState = LicenseStatusBody["state"];
@@ -46,16 +47,9 @@ export const STATE_DOT: Record<LicenseState, string> = {
   expired: "bg-destructive",
 };
 
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
 /** `5 Dec 2026` (UTC) from epoch seconds. */
 export function formatEpochDay(seconds: number): string {
-  return DAY.format(new Date(seconds * 1000));
+  return UTC_DATE.format(new Date(seconds * 1000));
 }
 
 /** Label of a feature: the catalog label when known, else its name. */

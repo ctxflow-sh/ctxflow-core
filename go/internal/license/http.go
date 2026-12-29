@@ -10,13 +10,13 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 const licenseTag = "License"
@@ -369,7 +369,7 @@ func readCert(w http.ResponseWriter, r *http.Request) (string, bool) {
 		text = nil
 	}
 	cert, ok := trimmed(text)
-	if !ok || len(utf16.Encode([]rune(cert))) > MaxCertBodyChars {
+	if !ok || wire.UTF16Len(cert) > MaxCertBodyChars {
 		plainError(w, http.StatusBadRequest, apierr.BadRequest, "Invalid body", nil)
 		return "", false
 	}

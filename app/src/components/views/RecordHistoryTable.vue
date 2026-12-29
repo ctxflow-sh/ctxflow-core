@@ -25,7 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
-import { writtenVersion } from "@/lib/turn-view";
+import { writtenVersion } from "@/lib/operation-text";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import type { RecordsWriteBody as RecordWrite } from "@/generated/api/types.gen";

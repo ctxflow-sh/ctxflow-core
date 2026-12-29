@@ -3,16 +3,15 @@ package analytics
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"slices"
 	"sort"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -140,7 +139,7 @@ func stepTurns(traces map[string]*labeledTrace) map[string][]StepTurn {
 		t := traces[id]
 		turns := append([]trace.Turn(nil), t.Labels.Turns...)
 		sort.SliceStable(turns, func(i, j int) bool {
-			a, b := textOr(isoOf(turns[i].StartedAt), ""), textOr(isoOf(turns[j].StartedAt), "")
+			a, b := textOr(wire.ISOPtr(turns[i].StartedAt), ""), textOr(wire.ISOPtr(turns[j].StartedAt), "")
 			if c := collation.Compare(a, b); c != 0 {
 				return c < 0
 			}
@@ -376,26 +375,10 @@ type RunItemsQuery struct {
 	Limit            int
 }
 
-func decodeItemCursor(cursor string) (*[3]string, bool) {
-	parts := decodeCursor(cursor)
-	if len(parts) != 3 {
-		return nil, false
-	}
-	var out [3]string
-	for i, p := range parts {
-		s, ok := p.(string)
-		if !ok {
-			return nil, false
-		}
-		out[i] = s
-	}
-	return &out, true
-}
-
 // PipelineRunItems is a page of the items of a run and its kinds.
 func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, environmentID, runRef string, q RunItemsQuery) (out RunItemsPage, err error) {
 	err = s.readRunModel(ctx, c, environmentID, runRef, func(_ db.Environment, model *runModel, truncated bool) error {
-		f := itemsFilter{Kind: optText(q.Kind), Edge: optText(q.Edge), Step: optText(q.Step), Limit: q.Limit}
+		f := itemsFilter{Kind: ptrx.NilIfZero(q.Kind), Edge: ptrx.NilIfZero(q.Edge), Step: ptrx.NilIfZero(q.Step), Limit: q.Limit}
 		if q.Cursor != "" {
 			after, ok := decodeItemCursor(q.Cursor)
 			if !ok {
@@ -406,12 +389,7 @@ func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, enviro
 		items, next := model.itemsPage(f)
 		out = RunItemsPage{Items: items, Kinds: model.runKinds(), Truncated: truncated}
 		if next != nil {
-			b, err := json.Marshal(next)
-			if err != nil {
-				return err
-			}
-			cur := base64.RawURLEncoding.EncodeToString(b)
-			out.NextCursor = &cur
+			out.NextCursor = new(encodeCursor(next[0], next[1], next[2]))
 		}
 		return nil
 	})

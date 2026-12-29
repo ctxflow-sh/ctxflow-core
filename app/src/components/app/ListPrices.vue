@@ -9,9 +9,9 @@ import { computed, ref } from "vue";
 import ModelPriceRow from "@/components/app/ModelPriceRow.vue";
 import ModelPriceTable from "@/components/app/ModelPriceTable.vue";
 import QueryState from "@/components/app/QueryState.vue";
+import RowsSkeleton from "@/components/app/RowsSkeleton.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { listModelPriceDefaultsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { ModelpricesListModelPriceBody as ListPrice } from "@/generated/api/types.gen";
@@ -73,10 +73,7 @@ const checked = computed(() =>
         @retry="list.refetch()"
       >
         <template #loading>
-          <div class="flex flex-col gap-2 px-3.5 py-3" aria-busy="true">
-            <span class="sr-only">Loading…</span>
-            <Skeleton v-for="n in 4" :key="n" class="h-8 w-full" />
-          </div>
+          <RowsSkeleton :rows="4" height="h-8" />
         </template>
         <p
           v-if="data?.status === 'unavailable'"

@@ -9,8 +9,9 @@ import { computed, nextTick, ref } from "vue";
 import AnnotationFieldDialog from "@/components/app/AnnotationFieldDialog.vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import QueryState from "@/components/app/QueryState.vue";
+import RowsSkeleton from "@/components/app/RowsSkeleton.vue";
+import SectionNotice from "@/components/app/SectionNotice.vue";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
@@ -215,15 +216,7 @@ async function restoreField(field: Field): Promise<void> {
         OWNER_OR_ADMIN_ONLY
       }}</span>
     </p>
-    <p
-      role="status"
-      :class="
-        notice && 'border-b border-border px-3.5 py-2 text-sm text-success'
-      "
-      data-testid="score-fields-notice"
-    >
-      {{ notice }}
-    </p>
+    <SectionNotice :text="notice" testid="score-fields-notice" />
     <p
       v-if="failure"
       role="alert"
@@ -239,10 +232,7 @@ async function restoreField(field: Field): Promise<void> {
       @retry="fields.refetch()"
     >
       <template #loading>
-        <div class="flex flex-col gap-2 px-3.5 py-3" aria-busy="true">
-          <span class="sr-only">Loading…</span>
-          <Skeleton v-for="n in 4" :key="n" class="h-12 w-full" />
-        </div>
+        <RowsSkeleton :rows="4" height="h-12" />
       </template>
       <p
         v-if="active.length === 0"

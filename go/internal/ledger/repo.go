@@ -111,7 +111,7 @@ func updateHead(ctx context.Context, tx db.TenantTx, c Context, head Head) error
 
 // countSpans adds count spans received at receivedAt to the month counter of the chain.
 func countSpans(ctx context.Context, tx db.TenantTx, c Context, receivedAt time.Time, count int) error {
-	month := time.Date(receivedAt.UTC().Year(), receivedAt.UTC().Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	month := MonthStart(receivedAt).Format("2006-01-02")
 	if err := New(db.Q(tx)).AddMonthSpans(ctx, AddMonthSpansParams{
 		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Month: month, Spans: int64(count),
 	}); err != nil {

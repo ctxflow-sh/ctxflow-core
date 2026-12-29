@@ -283,10 +283,7 @@ type (
 		EvaluatorID string `path:"evaluatorId" minLength:"1" doc:"The evaluator: an id from listEvaluators."`
 		Body        DefaultModelBody
 	}
-	evaluatorsOutput struct{ Body []EvaluatorBody }
-	evaluatorOutput  struct{ Body EvaluatorBody }
-	versionsOutput   struct{ Body []PromptVersionBody }
-	estimateInput    struct {
+	estimateInput struct {
 		EnvironmentPath
 		Body EstimateRequestBody
 	}
@@ -316,7 +313,6 @@ type (
 	}
 	estimateOutput struct{ Body EstimateBody }
 	previewOutput  struct{ Body PreviewBody }
-	runOutput      struct{ Body RunBody }
 	runPageOutput  struct{ Body RunPageBody }
 	itemPageOutput struct{ Body RunItemPageBody }
 )
@@ -327,11 +323,7 @@ const (
 	evaluatorRes   = "evaluator"
 )
 
-func evaluatorOperation(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
-	op := operation(id, method, path, summary, description, errs...)
-	op.Tags = []string{"Evaluators"}
-	return op
-}
+var evaluatorOperation = api.ProjectOperations("Evaluators")
 
 // readable is an operation that the MCP server offers too.
 func readable(op api.Operation) api.Operation {
@@ -350,52 +342,47 @@ func RegisterJudge(a *api.API, j *Judge) {
 }
 
 func registerEvaluators(a *api.API, s *Service) {
-	list := func(ctx context.Context, t guard.Tenant, in *evaluatorsInput) (*evaluatorsOutput, error) {
-		rows, err := s.ListEvaluators(ctx, tenant.From(t), in.ProjectID)
-		return &evaluatorsOutput{Body: slicesx.Map(rows, toEvaluatorBody)}, err
+	list := func(ctx context.Context, c tenant.Context, in *evaluatorsInput) ([]EvaluatorView, error) {
+		return s.ListEvaluators(ctx, c, in.ProjectID)
 	}
 	api.Register(a, readable(evaluatorOperation("listEvaluators", http.MethodGet, evaluatorsPath, "Evaluators of a project",
 		"Each with the field it fills and the prompt it uses now.", apierr.NotFound)).
-		Columns("id", "name", "field", "valueType", "version.version", "defaultModel", "builtIn"), guard.Can(evaluatorRes, "read"), list)
-	versionsOf := func(ctx context.Context, t guard.Tenant, in *evaluatorPath) (*versionsOutput, error) {
-		rows, err := s.ListPromptVersions(ctx, tenant.From(t), in.ProjectID, in.EvaluatorID)
-		return &versionsOutput{Body: slicesx.Map(rows, toVersionBody)}, err
+		Columns("id", "name", "field", "valueType", "version.version", "defaultModel", "builtIn"),
+		guard.Can(evaluatorRes, "read"), api.RespondList(list, toEvaluatorBody))
+	versionsOf := func(ctx context.Context, c tenant.Context, in *evaluatorPath) ([]PromptVersion, error) {
+		return s.ListPromptVersions(ctx, c, in.ProjectID, in.EvaluatorID)
 	}
 	api.Register(a, readable(evaluatorOperation("listEvaluatorVersions", http.MethodGet, evaluatorsPath+"/{evaluatorId}/versions",
-		"Prompt versions of an evaluator", "Newest first.", apierr.NotFound)), guard.Can(evaluatorRes, "read"), versionsOf)
-}
-
-// answerEvaluator is the response with one evaluator, or the failure of the use case.
-func answerEvaluator(v EvaluatorView, err error) (*evaluatorOutput, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &evaluatorOutput{Body: toEvaluatorBody(v)}, nil
+		"Prompt versions of an evaluator", "Newest first.", apierr.NotFound)),
+		guard.Can(evaluatorRes, "read"), api.RespondList(versionsOf, toVersionBody))
 }
 
 func registerEvaluatorChanges(a *api.API, s *Service) {
+	add := func(ctx context.Context, c tenant.Context, in *createEvaluatorInput) (EvaluatorView, error) {
+		return s.CreateEvaluator(ctx, c, in.ProjectID, NewEvaluator(in.Body))
+	}
 	api.Register(a, evaluatorOperation("createEvaluator", http.MethodPost, evaluatorsPath, "Add an evaluator",
 		"For a number or like field. The prompt needs `{{answer}}` and may use `{{question}}`, `{{context}}`, `{{tools}}`, "+
 			"`{{field}}` and `{{values}}`. 409 `CONFLICT` when the name is in use. Owner and admin.", apierr.NotFound, apierr.Conflict),
-		guard.Can(evaluatorRes, "configure"), func(ctx context.Context, t guard.Tenant, in *createEvaluatorInput) (*evaluatorOutput, error) {
-			return answerEvaluator(s.CreateEvaluator(ctx, tenant.From(t), in.ProjectID, NewEvaluator(in.Body)))
-		})
+		guard.Can(evaluatorRes, "configure"), api.Respond(add, toEvaluatorBody))
+	change := func(ctx context.Context, c tenant.Context, in *editEvaluatorInput) (EvaluatorView, error) {
+		return s.EditPrompt(ctx, c, in.ProjectID, in.EvaluatorID, in.Body.Instructions)
+	}
 	api.Register(a, evaluatorOperation("updateEvaluator", http.MethodPatch, evaluatorsPath+"/{evaluatorId}", "Change the prompt of an evaluator",
 		"A new text is stored as a new version. Empty goes back to the ctxflow prompt of a built-in evaluator. Owner and admin.",
 		apierr.NotFound),
-		guard.Can(evaluatorRes, "configure"), func(ctx context.Context, t guard.Tenant, in *editEvaluatorInput) (*evaluatorOutput, error) {
-			return answerEvaluator(s.EditPrompt(ctx, tenant.From(t), in.ProjectID, in.EvaluatorID, in.Body.Instructions))
-		})
+		guard.Can(evaluatorRes, "configure"), api.Respond(change, toEvaluatorBody))
 }
 
 // registerDefaultModel declares the change of the model a run of an evaluator is offered.
 func registerDefaultModel(a *api.API, s *Service) {
+	set := func(ctx context.Context, c tenant.Context, in *defaultModelInput) (EvaluatorView, error) {
+		return s.SetDefaultModel(ctx, c, in.ProjectID, in.EvaluatorID, in.Body.ConnectionID, in.Body.Model)
+	}
 	api.Register(a, evaluatorOperation("setEvaluatorDefaultModel", http.MethodPut, evaluatorsPath+"/{evaluatorId}/default-model",
 		"Set the default model of an evaluator", "The connection and the model a run is offered; a run can use others. Two "+
 			"empty texts remove the default. Deleting the connection removes it too. Owner and admin.", apierr.NotFound),
-		guard.Can(evaluatorRes, "configure"), func(ctx context.Context, t guard.Tenant, in *defaultModelInput) (*evaluatorOutput, error) {
-			return answerEvaluator(s.SetDefaultModel(ctx, tenant.From(t), in.ProjectID, in.EvaluatorID, in.Body.ConnectionID, in.Body.Model))
-		})
+		guard.Can(evaluatorRes, "configure"), api.Respond(set, toEvaluatorBody))
 }
 
 // registerPlanning declares what is asked before a run: an estimate and the prompt of one turn.
@@ -427,14 +414,6 @@ func registerPlanning(a *api.API, j *Judge) {
 		})
 }
 
-// answerRun is the response with one run, or the failure of the use case.
-func answerRun(r Run, err error) (*runOutput, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &runOutput{Body: toRunBody(r)}, nil
-}
-
 func registerRuns(a *api.API, j *Judge) {
 	launch := evaluatorOperation("createEvaluatorRun", http.MethodPost, runsPath, "Launch a run",
 		"Judges the newest turns of the filter with the key of the connection, in the background. The turns are fixed now. "+
@@ -443,18 +422,20 @@ func registerRuns(a *api.API, j *Judge) {
 			"is not the expected one. A run keeps its prompt version. It does not keep the address: the turns not yet sent go "+
 			"to the address the connection has when they are sent.", apierr.NotFound, apierr.Conflict, apierr.LimitExceeded)
 	launch.SuccessStatus = http.StatusCreated
-	api.Register(a, launch, guard.Can(evaluatorRes, "run"), func(ctx context.Context, t guard.Tenant, in *newRunInput) (*runOutput, error) {
+	start := func(ctx context.Context, c tenant.Context, in *newRunInput) (Run, error) {
 		b := in.Body
-		return answerRun(j.Launch(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, NewRun{
+		return j.Launch(ctx, c, in.ProjectID, in.EnvironmentID, NewRun{
 			EvaluatorID: b.EvaluatorID, ConnectionID: b.ConnectionID, Model: b.Model, Filter: b.Filter.filter(),
 			Expected: b.expected(),
-		}))
-	})
+		})
+	}
+	api.Register(a, launch, guard.Can(evaluatorRes, "run"), api.Respond(start, toRunBody))
+	stop := func(ctx context.Context, c tenant.Context, in *runPath) (Run, error) {
+		return j.Cancel(ctx, c, in.ProjectID, in.EnvironmentID, in.RunID)
+	}
 	api.Register(a, evaluatorOperation("cancelEvaluatorRun", http.MethodPost, runsPath+"/{runId}/cancel", "Stop a run",
 		"The scores already saved stay. A finished run is returned as it is.", apierr.NotFound),
-		guard.Can(evaluatorRes, "run"), func(ctx context.Context, t guard.Tenant, in *runPath) (*runOutput, error) {
-			return answerRun(j.Cancel(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.RunID))
-		})
+		guard.Can(evaluatorRes, "run"), api.Respond(stop, toRunBody))
 }
 
 func registerRunReads(a *api.API, j *Judge) {
@@ -468,11 +449,11 @@ func registerRunReads(a *api.API, j *Judge) {
 			}
 			return &runPageOutput{Body: RunPageBody{Items: slicesx.Map(page.Items, toRunBody), NextCursor: page.NextCursor}}, nil
 		})
+	get := func(ctx context.Context, c tenant.Context, in *runPath) (Run, error) {
+		return j.Get(ctx, c, in.ProjectID, in.EnvironmentID, in.RunID)
+	}
 	api.Register(a, readable(evaluatorOperation("getEvaluatorRun", http.MethodGet, runsPath+"/{runId}", "One run and its progress",
-		"", apierr.NotFound)),
-		guard.Can(evaluatorRes, "run"), func(ctx context.Context, t guard.Tenant, in *runPath) (*runOutput, error) {
-			return answerRun(j.Get(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.RunID))
-		})
+		"", apierr.NotFound)), guard.Can(evaluatorRes, "run"), api.Respond(get, toRunBody))
 	api.Register(a, readable(evaluatorOperation("listEvaluatorRunItems", http.MethodGet, runsPath+"/{runId}/items", "Turns of a run",
 		"By trace id, paged with a cursor. Turns under a pending erasure are not listed.", apierr.NotFound)),
 		guard.Can(evaluatorRes, "run"), func(ctx context.Context, t guard.Tenant, in *listItemsInput) (*itemPageOutput, error) {

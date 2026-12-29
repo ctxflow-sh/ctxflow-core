@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -20,7 +21,7 @@ func recordID(value any) (string, bool) {
 		}
 		return v, true
 	case float64:
-		if isSafeInteger(v) && !math.IsInf(v, 0) {
+		if jsnum.IsSafeInteger(v) && !math.IsInf(v, 0) {
 			return strconv.FormatInt(int64(v), 10), true
 		}
 	}

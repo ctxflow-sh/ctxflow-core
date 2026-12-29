@@ -12,6 +12,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // Credential is a stored credential as the repo reads it; it never carries the hash of the secret.
@@ -49,11 +50,7 @@ func listOwned(ctx context.Context, tx db.Unscoped, kind Kind, referenceID strin
 	if err != nil {
 		return nil, fmt.Errorf("list credentials: %w", err)
 	}
-	out := make([]Credential, len(rows))
-	for i, r := range rows {
-		out[i] = Credential(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r ListOwnedKeysRow) Credential { return Credential(r) }), nil
 }
 
 // disableOwned disables a credential and returns it, or a NOT_FOUND domain error when referenceID owns none with that id.

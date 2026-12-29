@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -206,7 +207,7 @@ func turnItemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view
 // selectionViewOf is a step as the turn shows it, without its items. Its name is the selection name, else the tool name,
 // else the span name.
 func selectionViewOf(environmentID string, s *DetailSpan, step stepOutcome) SelectionView {
-	name := cmp.Or(deref(s.SelectionName), deref(s.ToolName), s.Name)
+	name := cmp.Or(ptrx.Or(s.SelectionName), ptrx.Or(s.ToolName), s.Name)
 	return SelectionView{
 		ID: s.SpanID, Span: trace.SpanLinkOf(environmentID, s.TraceID, s.SpanID, s.Seq), Name: name, Kind: *s.ToolKind,
 		Reason: s.SelectionReason, Status: shownStatus(s.ToolStatus, s.EndedAt), Basis: step.Basis, Received: s.SelectionReceived,

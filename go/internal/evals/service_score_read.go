@@ -8,7 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -119,7 +121,7 @@ func (q ScoreQuery) resume(environmentID string) (pageRead, error) {
 	}
 	differs := func(given, carried time.Time) bool { return !given.IsZero() && wire.ISO(given) != wire.ISO(carried) }
 	if c.Filters != q.filters(environmentID) || differs(q.From, c.From) || differs(q.To, c.To) {
-		return pageRead{}, invalidAt("the cursor is of another query", "cursor")
+		return pageRead{}, apierr.NewInvalid("the cursor is of another query", "cursor")
 	}
 	// A position after the window would read scores created past its end.
 	if c.At.After(c.To) {
@@ -181,7 +183,7 @@ func (s *Service) ListScores(ctx context.Context, c tenant.Context, projectID, e
 			return viewOf(row, r.fields.byID[row.ConfigID], r.settings.TextAfter)
 		})}
 		if n < len(keys) {
-			out.NextCursor = new(encodePageCursor(pageCursor{
+			out.NextCursor = new(pagecursor.Encode(pageCursor{
 				From: page.From, To: page.To, At: keys[n-1].CreatedAt, ID: keys[n-1].ID, Filters: q.filters(r.env.EnvironmentID),
 			}))
 		}

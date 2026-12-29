@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -39,6 +40,8 @@ type call struct {
 	rt   *routes
 	r    *http.Request
 	body []byte
+	// session is the session of the request, read on first use.
+	session func() (auth.Session, error)
 }
 
 // RegisterAuth mounts the organization operations of the browser session on a, under /api/v1/auth.
@@ -100,7 +103,7 @@ func (rt *routes) serve(w http.ResponseWriter, r *http.Request, path string, h f
 		rt.fail(w, r, &FailureError{Status: http.StatusRequestEntityTooLarge, Message: "Payload too large"})
 		return
 	}
-	c := &call{rt: rt, r: r, body: body}
+	c := &call{rt: rt, r: r, body: body, session: sync.OnceValues(func() (auth.Session, error) { return rt.sessions.OpenSession(r) })}
 	if err := c.before(path); err != nil {
 		rt.fail(w, r, err)
 		return
@@ -157,7 +160,7 @@ func missing(field string) *FailureError {
 
 // caller is the session of the request as a Caller: 401 when there is none.
 func (c *call) caller() (Caller, error) {
-	sess, err := c.rt.sessions.OpenSession(c.r)
+	sess, err := c.session()
 	if err != nil {
 		var de *apierr.Error
 		if errors.As(err, &de) && de.Code == apierr.Unauthorized {
@@ -189,7 +192,7 @@ func (c *call) before(path string) error {
 	}
 	q := c.r.URL.Query()
 	ids, slugs = appendNonEmpty(ids, q.Get("organizationId")), appendNonEmpty(slugs, q.Get("organizationSlug"))
-	sess, sessErr := c.rt.sessions.OpenSession(c.r)
+	sess, sessErr := c.session()
 	active := ""
 	if sessErr == nil {
 		active = sess.ActiveOrganizationID
@@ -197,11 +200,17 @@ func (c *call) before(path string) error {
 	if err := c.rt.svc.AssertLive(c.r.Context(), ids, slugs, active); err != nil {
 		return err
 	}
+	return c.assertMemberChange(path)
+}
+
+// assertMemberChange runs the member rules before the endpoints that change the members of an organization.
+func (c *call) assertMemberChange(path string) error {
 	switch path {
 	case pathUpdateRole, pathRemove, pathLeave:
 	default:
 		return nil
 	}
+	sess, sessErr := c.session()
 	var change memberChangeBody
 	if sessErr != nil || json.Unmarshal(c.body, &change) != nil {
 		return nil // no session or a body that does not fit: the endpoint answers 401 or 400 itself

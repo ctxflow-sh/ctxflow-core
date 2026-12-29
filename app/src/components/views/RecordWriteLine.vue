@@ -14,7 +14,7 @@ import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
 import { recordTo, spanTo } from "@/lib/trace-links";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { formatMs } from "@/lib/format";
-import { recordText, writeText } from "@/lib/turn-view";
+import { recordText, writeText } from "@/lib/operation-text";
 import type {
   AnalyticsRecordWriteBody as RecordWriteView,
   AnalyticsStepSummaryBody as StepSummary,

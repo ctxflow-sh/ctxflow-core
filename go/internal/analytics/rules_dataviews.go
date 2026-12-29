@@ -261,14 +261,6 @@ func sourcesTotalsOf(t sourcesTotals, noIndex *unavailability) SourcesTotals {
 	return out
 }
 
-// isoOf formats an optional instant as ISO 8601 with milliseconds.
-func isoOf(t *time.Time) *string {
-	if t == nil {
-		return nil
-	}
-	return new(wire.ISO(*t))
-}
-
 func recordVersionRowOf(r recordVersionRow) RecordVersionRow {
 	source, id := "", r.SourceID
 	if r.DataSource != nil {
@@ -278,8 +270,8 @@ func recordVersionRowOf(r recordVersionRow) RecordVersionRow {
 		id = *r.RecordID
 	}
 	return RecordVersionRow{
-		SourceID: r.SourceID, Source: source, ID: id, LastReadAt: isoOf(r.LastReadAt), Reads: r.Reads,
-		LastWrittenVersion: r.LastVersion, LastWrittenAt: isoOf(r.LastWrittenAt), Writer: r.Writer, Writes: r.Writes,
+		SourceID: r.SourceID, Source: source, ID: id, LastReadAt: wire.ISOPtr(r.LastReadAt), Reads: r.Reads,
+		LastWrittenVersion: r.LastVersion, LastWrittenAt: wire.ISOPtr(r.LastWrittenAt), Writer: r.Writer, Writes: r.Writes,
 	}
 }
 

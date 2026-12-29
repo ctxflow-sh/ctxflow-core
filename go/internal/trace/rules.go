@@ -1,7 +1,6 @@
 package trace
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -12,11 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
-
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Rules of the trace and span reads: the sort options, the cursor, the time window, the page shape and the refs. No
@@ -245,35 +243,11 @@ type Plan struct {
 
 func bad() error { return ErrInvalidQuery }
 
-// jsString quotes s as JSON.stringify does (no HTML escaping, U+2028 and U+2029 kept). Go's encoder always escapes
-// those two, and replacing the escape in its output would also hit a literal backslash before "u2028", so they are cut
-// out of the text and written as they are.
+// jsString quotes s as JSON.stringify does (no HTML escaping, U+2028 and U+2029 kept).
 func jsString(s string) string {
 	var b strings.Builder
-	b.WriteByte('"')
-	start := 0
-	for i, r := range s {
-		if r == '\u2028' || r == '\u2029' {
-			b.WriteString(quoteBody(s[start:i]))
-			b.WriteRune(r)
-			start = i + utf8.RuneLen(r)
-		}
-	}
-	b.WriteString(quoteBody(s[start:]))
-	b.WriteByte('"')
+	jsonx.WriteQuoted(&b, s)
 	return b.String()
-}
-
-// quoteBody is s as the inside of a JSON string, without HTML escaping.
-func quoteBody(s string) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
-		return ""
-	}
-	out := strings.TrimSuffix(b.String(), "\n")
-	return out[1 : len(out)-1]
 }
 
 func jsOptional(present bool, s string) string {
@@ -453,16 +427,13 @@ func (k Key) json() string {
 	return `{"kind":"number","value":` + jsNumber(k.Number) + `}`
 }
 
-// exponentPadding is the zero Go puts before a one-digit exponent (1e-07), which JavaScript does not write (1e-7).
-var exponentPadding = regexp.MustCompile(`e([+-])0(\d)$`)
-
 // jsNumber is a number as JavaScript's Number#toString writes it.
 func jsNumber(f float64) string {
 	out, err := json.Marshal(f)
 	if err != nil { // NaN and the infinities are no JSON numbers
 		return ""
 	}
-	return exponentPadding.ReplaceAllString(string(out), "e$1$2")
+	return string(out)
 }
 
 // SortValue is the sort value of the last row of a page, as the read returns it.

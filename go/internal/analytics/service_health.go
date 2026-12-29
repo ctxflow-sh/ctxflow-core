@@ -151,7 +151,7 @@ func readTurns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range,
 	for i, d := range days {
 		byDay[i] = TurnsDay{Day: d, Turns: counts[d]}
 	}
-	return byDay, isoOf(last), nil
+	return byDay, wire.ISOPtr(last), nil
 }
 
 // metricFigure is a metric as a ratio figure (its status, reason and unlock kept).

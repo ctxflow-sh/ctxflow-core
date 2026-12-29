@@ -5,12 +5,12 @@ package environments
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -29,13 +29,8 @@ func assertProjectLive(ctx context.Context, tx db.TenantTx, tenantID, projectID 
 	} else {
 		_, err = q.ListProjectLive(ctx, ListProjectLiveParams{TenantID: tenantID, ID: projectID})
 	}
-	if errors.Is(err, db.ErrNoRows) {
-		return apierr.NewNotFound(projectNotFound)
-	}
-	if err != nil {
-		return fmt.Errorf("find project: %w", err)
-	}
-	return nil
+	_, err = lookup.Or(struct{}{}, err, "find project", apierr.NewNotFound(projectNotFound))
+	return err
 }
 
 // insert inserts an environment; a name (slug) in use in the project is a CONFLICT.
@@ -53,37 +48,20 @@ func insert(ctx context.Context, tx db.TenantTx, p InsertEnvironmentParams) (Env
 // rename renames an environment; NOT_FOUND when the project has none with that id.
 func rename(ctx context.Context, tx db.TenantTx, p RenameEnvironmentParams) (Environment, error) {
 	row, err := New(db.Q(tx)).RenameEnvironment(ctx, p)
-	if errors.Is(err, db.ErrNoRows) {
-		return Environment{}, apierr.NewNotFound(environmentNotFound)
-	}
-	if err != nil {
-		return Environment{}, fmt.Errorf("rename environment: %w", err)
-	}
-	return row, nil
+	return lookup.Or(row, err, "rename environment", apierr.NewNotFound(environmentNotFound))
 }
 
 // exists says whether the project has a live environment with that id.
 func exists(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (bool, error) {
-	_, err := New(db.Q(tx)).FindEnvironmentID(ctx, FindEnvironmentIDParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
-	if errors.Is(err, db.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("find environment: %w", err)
-	}
-	return true, nil
+	id, err := New(db.Q(tx)).FindEnvironmentID(ctx, FindEnvironmentIDParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
+	_, found, err := lookup.Found(id, err, "find environment")
+	return found, err
 }
 
 // readSettings returns the ledger retention of an environment; NOT_FOUND when there is none.
 func readSettings(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (*int32, error) {
 	days, err := New(db.Q(tx)).ReadEnvironmentSettings(ctx, ReadEnvironmentSettingsParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
-	if errors.Is(err, db.ErrNoRows) {
-		return nil, apierr.NewNotFound(environmentNotFound)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read environment settings: %w", err)
-	}
-	return days, nil
+	return lookup.Or(days, err, "read environment settings", apierr.NewNotFound(environmentNotFound))
 }
 
 // updateSettings sets the ledger retention of an environment; NOT_FOUND when there is none.
@@ -91,13 +69,7 @@ func updateSettings(ctx context.Context, tx db.TenantTx, tenantID, projectID, en
 	out, err := New(db.Q(tx)).UpdateEnvironmentSettings(ctx, UpdateEnvironmentSettingsParams{
 		TenantID: tenantID, ProjectID: projectID, ID: environmentID, LedgerRetentionDays: wire.Int32Ptr(days),
 	})
-	if errors.Is(err, db.ErrNoRows) {
-		return nil, apierr.NewNotFound(environmentNotFound)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("update environment settings: %w", err)
-	}
-	return out, nil
+	return lookup.Or(out, err, "update environment settings", apierr.NewNotFound(environmentNotFound))
 }
 
 // StatusRow is an environment with its ingest status.
@@ -110,9 +82,8 @@ type StatusRow struct {
 	status    status
 }
 
-// readStatuses reads the environments of a project with their ingest status. The keys come in one query for the whole
-// project, and the signals in one per environment.
-// readStatuses is the status of every environment of a project, or only of the environment `only` (nil: all).
+// readStatuses reads the environments of a project with their ingest status, or only the environment `only` (nil: all).
+// The keys come in one query for the whole project, and the signals in one per environment.
 func readStatuses(ctx context.Context, tx db.TenantTx, tenantID, projectID string, only *string, role string, now time.Time) ([]StatusRow, error) {
 	q := New(db.Q(tx))
 	envs, err := q.ListEnvironments(ctx, ListEnvironmentsParams{TenantID: tenantID, ProjectID: projectID, Only: only})

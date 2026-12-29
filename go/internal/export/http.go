@@ -122,22 +122,11 @@ func (s *stream) run(ctx context.Context, q Query) error {
 }
 
 // write sends text and flushes it, so the client reads page by page and a slow client slows the reads down.
-func (s *stream) write(text string) error {
-	if _, err := s.w.Write([]byte(text)); err != nil {
+func (s *stream) write(text []byte) error {
+	if _, err := s.w.Write(text); err != nil {
 		return err
 	}
 	return s.rc.Flush()
-}
-
-// line is the NDJSON text of one line, written as JSON.stringify writes it: `<`, `>`, `&`, U+2028 and U+2029 stay raw.
-func line(v any) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return "", err
-	}
-	return string(rawLineSeparators(buf.Bytes())), nil
 }
 
 // rawLineSeparators turns the `\u2028` and `\u2029` escapes of encoded JSON back to the characters, which the
@@ -204,11 +193,7 @@ func (s *stream) scores(ctx context.Context, env EnvironmentRef, emit func([]Sco
 // the counts.
 func (s *stream) ndjson(ctx context.Context) error {
 	var counts Counts
-	first, err := line(s.opened.Manifest)
-	if err != nil {
-		return err
-	}
-	if err := s.write(first); err != nil {
+	if err := writeLines(s, []ManifestLine{s.opened.Manifest}); err != nil {
 		return err
 	}
 	counts.ScoreField = len(s.opened.Fields)
@@ -238,29 +223,30 @@ func (s *stream) ndjson(ctx context.Context) error {
 			return err
 		}
 	}
-	last, err := line(EndLine{Type: "end", Counts: counts})
-	if err != nil {
-		return err
-	}
-	return s.write(last)
+	return writeLines(s, []EndLine{{Type: "end", Counts: counts}})
 }
 
-// writeLines sends lines as NDJSON.
+// writeLines sends lines as NDJSON, each written as JSON.stringify writes it: `<`, `>`, `&`, U+2028 and U+2029 stay
+// raw.
 func writeLines[T any](s *stream, lines []T) error {
-	var out strings.Builder
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
 	for _, l := range lines {
-		text, err := line(l)
-		if err != nil {
+		if err := enc.Encode(l); err != nil {
 			return err
 		}
-		out.WriteString(text)
 	}
-	return s.write(out.String())
+	out := buf.Bytes()
+	if bytes.Contains(out, []byte(`\u202`)) {
+		out = rawLineSeparators(out)
+	}
+	return s.write(out)
 }
 
 // csvTable streams one table of every environment under one header row; walk reads the pages of one environment.
 func csvTable[T any](s *stream, columns []string, cells func(T) []any, walk func(EnvironmentRef, func([]T) error) error) error {
-	if err := s.write(header(columns)); err != nil {
+	if err := s.write([]byte(header(columns))); err != nil {
 		return err
 	}
 	for _, env := range s.opened.Manifest.Environments {
@@ -278,7 +264,7 @@ func writeRecords[T any](s *stream, lines []T, cells func(T) []any) error {
 	for _, l := range lines {
 		out.WriteString(CSVRecord(cells(l)))
 	}
-	return s.write(out.String())
+	return s.write([]byte(out.String()))
 }
 
 // csv streams one table of every environment, or the score fields of the project.
@@ -297,7 +283,7 @@ func (s *stream) csv(ctx context.Context, table string) error {
 			return s.scores(ctx, env, emit)
 		})
 	}
-	if err := s.write(header(ScoreFieldColumns)); err != nil {
+	if err := s.write([]byte(header(ScoreFieldColumns))); err != nil {
 		return err
 	}
 	return writeRecords(s, s.opened.Fields, ScoreFieldCells)

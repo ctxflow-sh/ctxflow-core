@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 func userByEmail(ctx context.Context, tx db.Unscoped, email string) (User, error) {
@@ -270,11 +271,9 @@ func organizationsOf(ctx context.Context, tx db.Unscoped, userID string) ([]owne
 	if err != nil {
 		return nil, fmt.Errorf("list organizations of user: %w", err)
 	}
-	out := make([]ownedOrganization, len(rows))
-	for i, r := range rows {
-		out[i] = ownedOrganization{Name: r.Name, Members: r.Members, Owner: r.Owners, IsOwner: r.IsOwner}
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r AccountOrganizationsRow) ownedOrganization {
+		return ownedOrganization{Name: r.Name, Members: r.Members, Owner: r.Owners, IsOwner: r.IsOwner}
+	}), nil
 }
 
 // markVerified marks the email of a user as proven, and nothing else.

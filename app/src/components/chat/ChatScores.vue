@@ -25,6 +25,13 @@ defineProps<{
 }>();
 defineEmits<{ saved: [] }>();
 
+const annotation = ref<InstanceType<typeof AnnotationForm> | null>(null);
+defineExpose({
+  pressSave: () => {
+    annotation.value?.pressSave();
+  },
+});
+
 const open = ref(false);
 function toggled(event: Event): void {
   if (event.target instanceof HTMLDetailsElement)
@@ -36,6 +43,7 @@ function toggled(event: Event): void {
   <div class="flex min-w-0 flex-col gap-3">
     <AnnotationForm
       v-if="form"
+      ref="annotation"
       :key="targetKey(target)"
       :project-id="projectId"
       :environment-id="environmentId"

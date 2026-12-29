@@ -9,9 +9,11 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 )
 
 // The work on a queue by conversation: the turns of a queue that share a conversation are reserved and closed
@@ -63,12 +65,11 @@ func (s *QueueService) Conversations(ctx context.Context, c tenant.Context, ref 
 			return err
 		}
 		out.Total, out.Done = rows[0].Total, rows[0].Done
-		if len(rows) > limit {
-			rows = rows[:limit]
-			last := rows[limit-1]
-			out.NextCursor = new(encodePageCursor(pageCursor{At: last.FirstAdded, ID: last.FirstID, Filters: q.filters(ref.QueueID)}))
-		}
-		out.Items, err = s.conversationsOf(ctx, tx, env, c.UserID, ref.QueueID, rows)
+		page := pagecursor.Cut(rows, limit, func(last ListQueueConversationsRow) string {
+			return pagecursor.Encode(pageCursor{At: last.FirstAdded, ID: last.FirstID, Filters: q.filters(ref.QueueID)})
+		})
+		out.NextCursor = page.Next
+		out.Items, err = s.conversationsOf(ctx, tx, env, c.UserID, ref.QueueID, page.Items)
 		return err
 	})
 	return out, err
@@ -205,7 +206,7 @@ func (s *QueueService) onConversation(ctx context.Context, c tenant.Context, ref
 	if err := person(c); err != nil {
 		return QueueConversation{}, err
 	}
-	if !storable(id) {
+	if !textx.IsStorable(id) {
 		return QueueConversation{}, apierr.NewNotFound(conversationNotQueuedMessage)
 	}
 	err = s.onOpenQueue(ctx, c, ref, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
@@ -335,7 +336,7 @@ func (s *QueueService) queuedConversation(ctx context.Context, c tenant.Context,
 		}
 	}
 	err = s.run(ctx, c, ref, true, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if storable(conversationRef) {
+		if textx.IsStorable(conversationRef) {
 			if ids, err = conversationTraces(ctx, tx, env, conversationRef); err != nil {
 				return err
 			}

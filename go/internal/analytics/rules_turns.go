@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -165,14 +164,6 @@ func shownStatus(status *string, endedAt *time.Time) *string {
 		return &ok
 	}
 	return status
-}
-
-func isoPtr(t *time.Time) *string {
-	if t == nil {
-		return nil
-	}
-	s := wire.ISO(*t)
-	return &s
 }
 
 // agentRefOf is an agent as the read API names it: its declared id and its name, never a service.

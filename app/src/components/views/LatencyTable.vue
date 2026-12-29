@@ -8,7 +8,8 @@ import PanelHeader from "@/components/views/PanelHeader.vue";
 import Pulse from "@/components/views/Pulse.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import type { AnalyticsLatency as Latency } from "@/generated/api/types.gen";
-import { formatCount, formatDuration } from "@/lib/overview";
+import { formatDuration } from "@/lib/overview";
+import { formatCount } from "@/lib/format";
 
 withDefaults(
   defineProps<{

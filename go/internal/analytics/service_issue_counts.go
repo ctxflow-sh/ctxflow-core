@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -67,7 +68,7 @@ func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q Co
 		}
 		counts[staleContext], have[staleContext] = stale.conversations, true
 		if stale.truncated {
-			out.Partial = append(out.Partial, PartialKind{Kind: staleContext, Reason: lineageCappedReason})
+			out.Partial = append(out.Partial, PartialKind{Kind: staleContext, Reason: staleContextCappedReason})
 		}
 	}
 	out.ByKind = omissionCountsOf(have, counts)
@@ -76,9 +77,6 @@ func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q Co
 
 // staleContext is the kind of an item whose chunk or source changed after it was retrieved.
 const staleContext = "stale_context"
-
-// lineageCappedReason is why a stale_context count is partial: the lineage of the window was cut.
-const lineageCappedReason = staleContextCappedReason
 
 // staleCount is the conversations with a stale item, and whether the lineage read of the window was cut.
 type staleCount struct {
@@ -89,7 +87,7 @@ type staleCount struct {
 // staleConversations is the conversations of the filters with a stale item: the lineage of the window gives the stale
 // traces, and those that hold one are counted among the conversations the filters match.
 func staleConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, scores conversationScope) (staleCount, error) {
-	agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &q.From, To: &q.To, Agent: nonEmpty(q.Agent)}, StaleContextOptions{StaleTurns: true})
+	agg, err := aggregateStaleContext(ctx, tx, env, StaleContextScope{From: &q.From, To: &q.To, Agent: ptrx.NilIfZero(q.Agent)}, StaleContextOptions{StaleTurns: true}, nil)
 	if err != nil {
 		return staleCount{}, err
 	}

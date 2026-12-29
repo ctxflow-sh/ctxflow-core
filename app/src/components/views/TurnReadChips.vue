@@ -5,12 +5,8 @@
  */
 import { computed } from "vue";
 import type { PickedItem } from "@/composables/useTurnSelection";
-import {
-  callSpanRef,
-  operationText,
-  toolLabel,
-  type CallRow,
-} from "@/lib/turn-view";
+import { callSpanRef, type CallRow } from "@/lib/turn-rows";
+import { operationText, toolLabel } from "@/lib/operation-text";
 
 const props = defineProps<{ calls: CallRow[] }>();
 defineEmits<{ item: [item: PickedItem]; span: [spanRef: string] }>();

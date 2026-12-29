@@ -147,6 +147,15 @@ export interface FlowCanvasEmits<N, E> {
   resetLayout: [];
 }
 
+/** What the canvas exposes to its owner. */
+export interface FlowCanvasHandle {
+  /** Moves the focus to the node `id`. */
+  focusNode: (id: string) => Promise<void>;
+  /** Moves the focus to the button of the pressable edge `id`. */
+  focusEdge: (id: string) => Promise<void>;
+  fit: () => void;
+}
+
 export interface FlowCanvasSlots<N, E> {
   /** Content of a node (the header of a container). */
   node(props: { node: N; container: boolean }): unknown;

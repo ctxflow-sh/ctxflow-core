@@ -57,7 +57,8 @@ Only the libraries the code uses are in `go.mod`; the rest arrive with the work 
 
 ## The ctxflow hub (`internal/platform/hub`)
 
-The one place that calls the ctxflow hub. The contract is the hub's OpenAPI document: `openapi.json` is a copy of it cut to
+The generated client of the ctxflow hub, used for the model prices; `license` and `versioncheck` call the hub with their
+own HTTP clients. The contract is the hub's OpenAPI document: `openapi.json` is a copy of it cut to
 the operations the core calls and the schemas they use, and `hubapi/gen.go` (the types and the request of each operation)
 is generated from that copy by [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen), pinned in `tools.mod`. The
 only library it adds to the binary is `oapi-codegen/runtime`.
@@ -367,7 +368,7 @@ Run from `go/` with `make check` (CI runs the same):
 `tools/layers` is a `go/analysis` analyzer (its own module, type-aware) that golangci-lint runs as a module plugin. It covers every package of the module. The role of a file is its name: `repo*.go`, `service*.go`, `rules*.go`, `http*.go`, and the sqlc output `*_sqlc.go`. Test files are not analyzed. `tools/layers/testdata` has one case per bypass that the rules close; `go test` there runs in `make lint`.
 
 - **SQL doors.**
-  - `db.Q`, `db.Collect` and `db.CollectOne` (and the `db.Queryer` type) only in `repo*.go` and `*_sqlc.go`.
+  - `db.Q` and `db.Collect` (and the `db.Queryer` type) only in `repo*.go` and `*_sqlc.go`.
   - Every selector that resolves to a method `Exec`, `Query` or `QueryRow` shaped `(context.Context, string, ...)` (`db.Queryer`, sqlc's `DBTX`, the pgx types, a type parameter constrained by such an interface) is checked: calls, method values (`f := q.Exec`) and method expressions alike. Only `*_sqlc.go` may use one, and only as a call whose query is a package-level constant (the shape sqlc emits), so a repo never writes a SQL string. `platform/db` and `platform/migrate` are the low-level exceptions.
   - The statement of `Collect` must be jet's own `SelectStatement`, and no struct outside `platform/db` may embed a jet type: embedding it and overriding `Sql()` would pass the sealed interface with free text.
 - **Sqlc output.** A `*_sqlc.go` file gets the same checks as any file, and may import only `context`, `time` and `pgx`. `tools/quality` accepts a `*_sqlc.go` file only in an output directory listed in `sqlc.yaml`, and only as db, models or one file per listed query file. `make sqlc-check` (`tools/sqlccheck`) regenerates into a scratch directory and compares the full file set: a stale, missing or extra file fails. A generated-code header is valid only there and in the jet output; it exempts nothing.

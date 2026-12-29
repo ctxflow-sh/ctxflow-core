@@ -19,6 +19,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import type { AnalyticsPipelineFacets as PipelineFacets } from "@/generated/api/types.gen";
+import { FILTER_BUTTON } from "@/lib/chip";
 
 const props = defineProps<{
   /** The values the pickers offer; null while they are not read (the pickers are then empty). */
@@ -91,8 +92,6 @@ function remove(key: string): void {
     set({ [key]: "" });
   }
 }
-const BUTTON =
-  "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 </script>
 
 <template>
@@ -151,7 +150,7 @@ const BUTTON =
       <PopoverTrigger as-child>
         <button
           type="button"
-          :class="BUTTON"
+          :class="FILTER_BUTTON"
           data-testid="pipeline-filter-artifact"
         >
           Artifact

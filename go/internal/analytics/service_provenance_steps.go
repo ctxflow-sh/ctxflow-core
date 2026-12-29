@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
@@ -67,7 +68,7 @@ func inRuns(r stepRow, runs []string, ofRun map[string]runOfSpan) bool {
 		return false
 	}
 	run := f(r.SpanID)
-	return run != nil && hasString(runs, *run)
+	return run != nil && slices.Contains(runs, *run)
 }
 
 // withArtifacts pairs each row with what it names; a row that names nothing is not a step of the walk.

@@ -5,8 +5,8 @@
  * own test id and `label` completes its aria-label ("Copy {label}").
  */
 import { Copy } from "@lucide/vue";
-import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/lib/clipboard";
 
 const props = defineProps<{
   /** The value shown and copied. */
@@ -19,13 +19,10 @@ const props = defineProps<{
   icon?: boolean;
 }>();
 
-async function copy(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.value);
-    toast.success("Copied to the clipboard.");
-  } catch {
-    toast.error("Could not copy. Select the id and copy it by hand.");
-  }
+function copy(): Promise<void> {
+  return copyText(props.value, {
+    failed: "Could not copy. Select the id and copy it by hand.",
+  });
 }
 </script>
 

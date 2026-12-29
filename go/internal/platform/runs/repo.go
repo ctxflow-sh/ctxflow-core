@@ -53,7 +53,7 @@ func readExecution(ctx context.Context, h db.Handle, id string, s Scope) (JobExe
 
 // rowScope is the scope a row belongs to.
 func rowScope(row JobExecution) Scope {
-	return Scope{TenantID: deref(row.TenantID), ProjectID: deref(row.ProjectID), EnvironmentID: deref(row.EnvironmentID)}
+	return Scope{TenantID: ptrx.Or(row.TenantID), ProjectID: ptrx.Or(row.ProjectID), EnvironmentID: ptrx.Or(row.EnvironmentID)}
 }
 
 func lockRow(ctx context.Context, h db.Handle, id string) (JobExecution, error) {

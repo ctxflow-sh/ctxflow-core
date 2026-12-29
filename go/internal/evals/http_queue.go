@@ -192,10 +192,8 @@ type (
 			Scores []NewScore `json:"scores" minItems:"1" maxItems:"50" doc:"One score per field, only of fields the queue asks for."`
 		}
 	}
-	queuesOutput struct{ Body []QueueBody }
-	queueOutput  struct{ Body QueueBody }
-	addedOutput  struct{ Body AddedTurnsBody }
-	itemsOutput  struct {
+	addedOutput struct{ Body AddedTurnsBody }
+	itemsOutput struct {
 		Body struct {
 			Items      []QueueItemBody `json:"items" nullable:"false"`
 			NextCursor *string         `json:"nextCursor" nullable:"true"`
@@ -247,29 +245,29 @@ func registerQueueChanges(a *api.API, s *QueueService) {
 		"Oldest first, with the fields each one asks for and its items by status. Archived queues only with `includeArchived`.").
 		Columns("id", "name", "counts.pending", "counts.done", "counts.skipped", "createdAt", "archivedAt")
 	list.MCP = &api.MCP{Expose: true}
-	api.Register(a, list, guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *queuesInput) (*queuesOutput, error) {
+	queues := func(ctx context.Context, c tenant.Context, in *queuesInput) ([]QueueView, error) {
 		ref := QueueRef{ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID}
-		views, err := s.List(ctx, tenant.From(t), ref, in.IncludeArchived)
-		if err != nil {
-			return nil, err
-		}
-		return &queuesOutput{Body: slicesx.Map(views, toQueueBody)}, nil
-	})
+		return s.List(ctx, c, ref, in.IncludeArchived)
+	}
+	api.Register(a, list, guard.Can("score", "read"), api.RespondList(queues, toQueueBody))
+	add := func(ctx context.Context, c tenant.Context, in *createQueueInput) (QueueView, error) {
+		ref := QueueRef{ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID}
+		return s.Create(ctx, c, ref, in.Body.Name, in.Body.FieldIDs)
+	}
 	api.Register(a, queueOperation("createAnnotationQueue", http.MethodPost, queuesPath, "Create an annotation queue",
 		"409 `LIMIT_EXCEEDED` at `annotation_queues.max`.", apierr.LimitExceeded),
-		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *createQueueInput) (*queueOutput, error) {
-			ref := QueueRef{ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID}
-			return queueAnswer(s.Create(ctx, tenant.From(t), ref, in.Body.Name, in.Body.FieldIDs))
-		})
+		guard.Can("score", "annotate"), api.Respond(add, toQueueBody))
+	rename := func(ctx context.Context, c tenant.Context, in *renameQueueInput) (QueueView, error) {
+		return s.Rename(ctx, c, in.ref(), in.Body.Name)
+	}
 	api.Register(a, queueOperation("renameAnnotationQueue", http.MethodPatch, queueRoute, "Rename an annotation queue", ""),
-		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *renameQueueInput) (*queueOutput, error) {
-			return queueAnswer(s.Rename(ctx, tenant.From(t), in.ref(), in.Body.Name))
-		})
+		guard.Can("score", "annotate"), api.Respond(rename, toQueueBody))
+	archive := func(ctx context.Context, c tenant.Context, in *QueuePath) (QueueView, error) {
+		return s.Archive(ctx, c, in.ref())
+	}
 	api.Register(a, queueOperation("archiveAnnotationQueue", http.MethodPost, queueRoute+"/archive", "Archive an annotation queue",
 		"The queue leaves the list and can no longer be worked; its items and their scores are kept.").AsDestructive(),
-		guard.Can("score", "annotate"), func(ctx context.Context, t guard.Tenant, in *QueuePath) (*queueOutput, error) {
-			return queueAnswer(s.Archive(ctx, tenant.From(t), in.ref()))
-		})
+		guard.Can("score", "annotate"), api.Respond(archive, toQueueBody))
 }
 
 // registerQueueDelete declares the removal of a queue, which needs the permission that configures the evaluations.
@@ -284,13 +282,6 @@ func registerQueueDelete(a *api.API, s *QueueService) {
 		}
 		return &struct{}{}, nil
 	})
-}
-
-func queueAnswer(v QueueView, err error) (*queueOutput, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &queueOutput{Body: toQueueBody(v)}, nil
 }
 
 func registerQueueItems(a *api.API, s *QueueService) {

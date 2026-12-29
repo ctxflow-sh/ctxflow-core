@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/popover";
 import type { AnalyticsIssueCounts as IssueCounts } from "@/generated/api/types.gen";
 import { agentLabel } from "@/lib/format";
+import { FILTER_BUTTON } from "@/lib/chip";
 
 const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
@@ -115,8 +116,7 @@ function setDateMode(id: string): void {
   if (mode !== undefined) filters.value.dateMode = mode.value;
 }
 
-const BUTTON =
-  "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50";
+const BUTTON = `${FILTER_BUTTON} disabled:opacity-50`;
 </script>
 
 <template>

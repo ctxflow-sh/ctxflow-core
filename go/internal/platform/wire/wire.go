@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // isoMillis is the layout of Date.prototype.toISOString: UTC with exactly three fractional digits.
@@ -77,6 +78,32 @@ func UTF16Len(s string) int {
 		}
 	}
 	return n
+}
+
+// CompareUTF16 orders two strings by UTF-16 code units, as JavaScript's default sort does. It
+// differs from the UTF-8 byte order only for a character above U+FFFF against one in
+// U+E000..U+FFFF.
+func CompareUTF16(a, b string) int {
+	for a != "" && b != "" {
+		ra, na := utf8.DecodeRuneInString(a)
+		rb, nb := utf8.DecodeRuneInString(b)
+		if ra != rb {
+			if ua, ub := firstUnit(ra), firstUnit(rb); ua != ub {
+				return int(ua) - int(ub)
+			}
+			return int(ra) - int(rb) // same high surrogate: the low surrogate decides
+		}
+		a, b = a[na:], b[nb:]
+	}
+	return len(a) - len(b)
+}
+
+// firstUnit is the first UTF-16 code unit of a rune.
+func firstUnit(r rune) rune {
+	if r >= 0x10000 {
+		return 0xD800 + (r-0x10000)>>10
+	}
+	return r
 }
 
 // UTF16Prefix is the longest prefix of s that has at most units UTF-16 code units, never splitting a character.

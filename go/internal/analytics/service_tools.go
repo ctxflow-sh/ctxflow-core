@@ -35,10 +35,7 @@ func readToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, q To
 	if w := unavailableWithout([]Signal{SignalTools}, present); w != nil {
 		return ToolStatsPage{Window: window, Items: []ToolStat{}, Unavailable: &w.reason}, nil
 	}
-	w := omissionWindow{From: env.RaiseToFloor(q.From), To: q.To}
-	if q.Agent != "" {
-		w.Agent = &q.Agent
-	}
+	w := agentWindowOf(env, q.From, q.To, q.Agent)
 	var tools []toolRow
 	var targets []targetRow
 	err = withoutNestedLoops(ctx, tx, func() (err error) {

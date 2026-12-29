@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { spanTo } from "@/lib/trace-links";
-import { accessMark } from "@/lib/turn-view";
+import { accessMark } from "@/lib/operation-text";
 import type { AnalyticsOperationView as OperationView } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();

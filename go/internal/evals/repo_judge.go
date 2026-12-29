@@ -152,7 +152,7 @@ func insertTurns(ctx context.Context, tx db.TenantTx, p InsertRunItemsParams) er
 	return db.Wrap(judgeQueries(tx).InsertRunItems(ctx, p), "insert turns")
 }
 
-// runOpen reports whether a run of the environment has not ended.
+// isRunOpen reports whether a run of the environment has not ended.
 func isRunOpen(ctx context.Context, tx db.TenantTx, env db.Environment, runID string) (bool, error) {
 	open, err := judgeQueries(tx).RunOpen(ctx, RunOpenParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ID: runID,

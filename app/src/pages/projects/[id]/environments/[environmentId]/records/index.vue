@@ -1,28 +1,23 @@
 <script setup lang="ts">
 /** Records read by the tools of an environment, by data source. */
 
+import EnvironmentViewPage from "@/components/views/EnvironmentViewPage.vue";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
-import EdgePage from "@/components/app/EdgePage.vue";
-import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
-import { watch } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
+import { usePagerRange } from "@/composables/usePagerRange";
 import { usePagedDataView } from "@/composables/usePagedDataView";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
 import RecordVersionsTable from "@/components/views/RecordVersionsTable.vue";
-import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import RecordsBySource from "@/components/views/RecordsBySource.vue";
-import WindowNote from "@/components/views/WindowNote.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
-import ViewHeader from "@/components/views/ViewHeader.vue";
-import RangePicker from "@/components/app/RangePicker.vue";
 import {
   getRecordsReadOptions,
   listRecordVersionsOptions,
@@ -58,10 +53,7 @@ const {
       query: { cursor: versionsPager.cursor.value, ...env.callWindow.value },
     }),
 });
-watch(env.rangeKey, () => {
-  if (!env.restoring.value) versionsPager.reset();
-});
-reads.restorePoint(versionsPager.snapshot, versionsPager.restore);
+usePagerRange(reads, versionsPager);
 const loading = useViewLoading(reads);
 env.refreshWhenReady(refreshVersions);
 async function retry(): Promise<void> {
@@ -74,82 +66,62 @@ function olderVersions(): void {
 </script>
 
 <template>
-  <EnvironmentBoundary :env="env">
-    <EdgePage>
-      <RangePicker
-        :preset="env.rangePreset.value"
-        :range="env.range.value"
-        v-bind="loading.picker.value"
-        @select="env.setRange"
-        @apply="env.setCustomRange"
-      />
-      <ViewHeader title="Records" />
-      <WindowNote :note="env.callWindowNote.value" class="mx-3 mt-3" />
-      <EnvironmentGate
-        :state="env.state.value"
-        :loading="loading"
-        :caps="env.caps.value"
-        :keys-href="env.keysHref"
-        :keys="env.keys.value"
-        @check="env.recheck"
-      >
-        <ViewError
-          v-if="error || versionsError"
-          class="m-3"
-          what="the records"
-          @retry="retry"
-        />
-        <ListSkeleton
-          v-else-if="loading.skeleton.value && !records"
-          class="p-3"
-        />
-        <BusyRegion v-else class="flex flex-col" v-bind="loading.region.value">
-          <div class="flex flex-col">
-            <div class="flex min-w-0 flex-col border-b border-border">
-              <RecordsBySource
-                v-if="records"
-                :data="records"
-                :has-newer="pager.hasNewer.value"
-                :busy="loading.busy.value"
-                @newer="pager.newer"
-                @older="older"
-              />
-            </div>
-            <div class="flex min-w-0 flex-col">
-              <template v-if="versions">
-                <Panel>
-                  <template #header>
-                    <PanelHeader title="Per record" />
-                  </template>
-                  <RecordVersionsTable
-                    v-if="
-                      versions.items.length > 0 || versionsPager.hasNewer.value
-                    "
-                    :page="versions"
-                  />
-                  <PanelEmpty v-else data-testid="record-versions-empty">
-                    No records in the window.
-                  </PanelEmpty>
-                </Panel>
-                <PaginationBar
-                  v-if="
-                    versions.nextCursor !== null || versionsPager.hasNewer.value
-                  "
-                  docked
-                  :busy="loading.busy.value"
-                  :shown="versions.items.length"
-                  :has-newer="versionsPager.hasNewer.value"
-                  :has-older="versions.nextCursor !== null"
-                  noun="records"
-                  order="latest activity first"
-                  @newer="versionsPager.newer"
-                  @older="olderVersions"
-                />
+  <EnvironmentViewPage
+    :env="env"
+    :loading="loading"
+    title="Records"
+    :note="env.callWindowNote.value"
+  >
+    <ViewError
+      v-if="error || versionsError"
+      class="m-3"
+      what="the records"
+      @retry="retry"
+    />
+    <ListSkeleton v-else-if="loading.skeleton.value && !records" class="p-3" />
+    <BusyRegion v-else class="flex flex-col" v-bind="loading.region.value">
+      <div class="flex flex-col">
+        <div class="flex min-w-0 flex-col border-b border-border">
+          <RecordsBySource
+            v-if="records"
+            :data="records"
+            :has-newer="pager.hasNewer.value"
+            :busy="loading.busy.value"
+            @newer="pager.newer"
+            @older="older"
+          />
+        </div>
+        <div class="flex min-w-0 flex-col">
+          <template v-if="versions">
+            <Panel>
+              <template #header>
+                <PanelHeader title="Per record" />
               </template>
-            </div>
-          </div>
-        </BusyRegion>
-      </EnvironmentGate>
-    </EdgePage>
-  </EnvironmentBoundary>
+              <RecordVersionsTable
+                v-if="versions.items.length > 0 || versionsPager.hasNewer.value"
+                :page="versions"
+              />
+              <PanelEmpty v-else data-testid="record-versions-empty">
+                No records in the window.
+              </PanelEmpty>
+            </Panel>
+            <PaginationBar
+              v-if="
+                versions.nextCursor !== null || versionsPager.hasNewer.value
+              "
+              docked
+              :busy="loading.busy.value"
+              :shown="versions.items.length"
+              :has-newer="versionsPager.hasNewer.value"
+              :has-older="versions.nextCursor !== null"
+              noun="records"
+              order="latest activity first"
+              @newer="versionsPager.newer"
+              @older="olderVersions"
+            />
+          </template>
+        </div>
+      </div>
+    </BusyRegion>
+  </EnvironmentViewPage>
 </template>

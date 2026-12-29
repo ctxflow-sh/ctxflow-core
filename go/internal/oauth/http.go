@@ -16,6 +16,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -320,10 +321,7 @@ func registerContract(a *api.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		orgs := make([]organizationDTO, len(c.Organizations))
-		for i, o := range c.Organizations {
-			orgs[i] = organizationDTO(o)
-		}
+		orgs := slicesx.Map(c.Organizations, func(o Organization) organizationDTO { return organizationDTO(o) })
 		return &struct{ Body consentClientDTO }{consentClientDTO{
 			ClientID: c.ClientID, Name: c.Name, Origin: string(c.Origin), Host: c.Host,
 			RedirectsBound: c.RedirectsBound, RedirectURIRegistered: c.RedirectURIRegistered, Organizations: orgs,

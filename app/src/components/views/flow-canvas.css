@@ -1,0 +1,235 @@
+/* The library's own look is replaced by the theme tokens of the app: its default colours are neutral greys that do not match the app's surfaces. */
+.fc-root {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: color-mix(
+    in srgb,
+    var(--muted-foreground) 30%,
+    transparent
+  );
+}
+.fc-root .vue-flow {
+  background: transparent;
+}
+.fc-root .vue-flow__pane {
+  cursor: grab;
+}
+/* Inside a page a vertical swipe on the canvas scrolls the page; a sideways swipe and a pinch move the canvas. */
+.fc-root.fc-scrolls-page .vue-flow__pane {
+  touch-action: pan-y !important;
+}
+.fc-root .vue-flow__pane.dragging {
+  cursor: grabbing;
+}
+/* The graph library turns pointer events off for nodes it does not drag or select; ours are the real controls. */
+.fc-root .fc-node {
+  pointer-events: auto;
+}
+/* A container lets the pointer through its empty body (to pan the canvas); its header content stays live. */
+.fc-root .fc-container {
+  pointer-events: none;
+}
+.fc-root .fc-container > * {
+  pointer-events: auto;
+}
+.fc-root .fc-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+.fc-root .fc-edge {
+  stroke-linecap: butt;
+}
+/* The arrowhead: a chevron in the colour of its edge, not dashed, a little thicker while the edge is lit. */
+.fc-root .fc-arrow {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: opacity var(--fc-highlight) ease-out;
+}
+.fc-root .fc-arrow.fc-lit {
+  stroke-width: 3;
+}
+/* The labels sit above every edge: the library draws the edges of nested nodes at z-index 2, and a label under its line is struck through and cannot be pressed. */
+.fc-root .vue-flow__edgelabel-renderer {
+  z-index: 10;
+}
+.fc-root .fc-edge.fc-dotted {
+  stroke-dasharray: var(--fc-dotted-dash);
+  stroke-linecap: round;
+}
+.fc-root .fc-container {
+  border-style: dashed;
+}
+
+.fc-root .vue-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 0.5rem);
+  overflow: hidden;
+}
+.fc-root .vue-flow__controls-button {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  color: var(--foreground);
+  fill: currentColor;
+}
+.fc-root .vue-flow__controls-button svg {
+  fill: none;
+}
+.fc-root .vue-flow__controls-button:hover {
+  background: var(--accent);
+}
+.fc-root .vue-flow__controls-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.fc-root .vue-flow__minimap {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 0.5rem);
+  overflow: hidden;
+}
+.fc-root .vue-flow__minimap-mask {
+  fill: color-mix(in srgb, var(--background) 70%, transparent);
+}
+.fc-root .vue-flow__minimap-node.fc-mini-node {
+  fill: var(--muted-foreground);
+  stroke: none;
+}
+.fc-root .vue-flow__minimap-node.fc-mini-container {
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-opacity: 0.6;
+  stroke-width: 2;
+}
+
+/*
+ * Motion. Only opacity, transform, stroke and colour move; never a layout property, and no script
+ * runs per frame. The durations are the variables of `lib/canvas-motion.ts`. While the viewport
+ * is dragged or zoomed (`fc-moving`) every transition and the moving dash pause, so a big graph
+ * stays smooth. No `will-change` is left on the nodes.
+ */
+.fc-root .fc-node {
+  transition:
+    opacity var(--fc-highlight) ease-out,
+    background-color var(--fc-hover) ease-out,
+    border-color var(--fc-hover) ease-out,
+    box-shadow var(--fc-hover) ease-out,
+    color var(--fc-hover) ease-out;
+}
+.fc-root .fc-edge {
+  transition:
+    opacity var(--fc-highlight) ease-out,
+    stroke var(--fc-highlight) ease-out,
+    stroke-width var(--fc-hover) ease-out;
+}
+.fc-root .fc-label {
+  transition: opacity var(--fc-highlight) ease-out;
+}
+.fc-root .fc-hit:hover + .fc-edge {
+  stroke-width: 3.5;
+}
+.fc-root .fc-hit ~ .fc-edge {
+  pointer-events: none;
+}
+/* A node that appears after the first layout (a group opens): fade and scale in. */
+.fc-root .fc-appear {
+  animation: fc-appear var(--fc-appear) ease-out backwards;
+}
+/* The highlighted path: a thicker line with a slow moving dash, only on these edges. */
+.fc-root .fc-edge.fc-lit {
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+  animation: fc-flow 0.9s linear infinite;
+}
+.fc-root.fc-moving .fc-node,
+.fc-root.fc-moving .fc-edge,
+.fc-root.fc-moving .fc-label {
+  transition: none;
+}
+.fc-root.fc-moving .fc-edge.fc-lit {
+  animation-play-state: paused;
+}
+
+/* A quick entrance for the whole graph (a page that opts in with `fc-enter`): one fade and scale, no stagger. */
+.fc-enter .fc-flow {
+  animation: fc-enter 0.18s ease-out backwards;
+}
+@keyframes fc-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+/* One entrance on mount, 1.2 s at most: edges draw column by column, nodes fade in, stale pulses once. */
+.lg-animating .fc-edge:not(.fc-dotted) {
+  stroke-dasharray: var(--len, 2000);
+  animation: fc-draw 0.4s ease-out backwards;
+  animation-delay: calc(var(--c) * 0.14s);
+}
+.lg-animating .fc-dotted,
+.lg-animating .fc-label {
+  animation: fc-fade 0.4s ease-out backwards;
+  animation-delay: calc(var(--c) * 0.14s + 0.1s);
+}
+.lg-animating .fc-node {
+  animation: fc-in 0.3s ease-out backwards;
+  animation-delay: calc(var(--c) * 0.14s + 0.05s + var(--i) * 0.015s);
+}
+.lg-animating .fc-node[data-state="stale"] {
+  animation:
+    fc-in 0.3s ease-out backwards,
+    fc-pulse 0.45s ease-out 1;
+  animation-delay: calc(var(--c) * 0.14s + 0.05s + var(--i) * 0.015s), 0.7s;
+}
+@keyframes fc-appear {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+/* The edges of a node that appears fade in with it. */
+.fc-root .fc-appear-fade {
+  animation: fc-fade var(--fc-appear) ease-out backwards;
+}
+@keyframes fc-flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+@keyframes fc-draw {
+  from {
+    stroke-dashoffset: var(--len, 2000);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes fc-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fc-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes fc-pulse {
+  40% {
+    transform: scale(1.05);
+  }
+}
+
+/* The durations are 0 through the variables; the animations are off. */
+@media (prefers-reduced-motion: reduce) {
+  .fc-enter .fc-flow,
+  .fc-root .fc-node,
+  .fc-root .fc-edge,
+  .fc-root .fc-label {
+    animation: none !important;
+    transition: none !important;
+  }
+}

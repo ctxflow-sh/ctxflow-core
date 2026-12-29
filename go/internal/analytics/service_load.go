@@ -21,7 +21,7 @@ func (s *Service) TurnMetrics(ctx context.Context, c tenant.Context, environment
 }
 
 // ModelCallMetrics is the model calls of the environment over r, per day, per provider and model and in total, in one
-// snapshot. With groupBy (groupByAgent or groupByService, else empty) also per group.
+// snapshot. With groupBy (groupByAgent or "service", else empty) also per group.
 func (s *Service) ModelCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range, groupBy string) (CallLoad, error) {
 	load := func(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]callReading, error) {
 		return loadCallReadings(ctx, tx, env, from, to, groupBy)
@@ -128,7 +128,7 @@ func (s *Service) ContextMetrics(ctx context.Context, c tenant.Context, environm
 func readStaleContextLoad(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, present map[Signal]bool) (StaleContextFigure, error) {
 	var agg *StaleContextAggregate
 	if unavailableWithout(metricCatalog[metricStaleContext].requires, present) == nil {
-		read, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &r.From, To: &r.To}, StaleContextOptions{ItemDays: true})
+		read, err := aggregateStaleContext(ctx, tx, env, StaleContextScope{From: &r.From, To: &r.To}, StaleContextOptions{ItemDays: true}, nil)
 		if err != nil {
 			return StaleContextFigure{}, err
 		}

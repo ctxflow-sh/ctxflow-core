@@ -187,3 +187,18 @@ export function parseBound(text: string | number): number | null | undefined {
   const n = Number(t);
   return n >= 0 && n <= 1 ? n : undefined;
 }
+
+/** What is wrong with a pair of bounds that `boundsInvalid` rejects. */
+export const BOUNDS_HINT =
+  "Give numbers from 0 to 1, the first not above the second.";
+
+/** True when a typed bound is not a number from 0 to 1, or the lower one is above the upper one. */
+export function boundsInvalid(
+  from: string | number,
+  to: string | number,
+): boolean {
+  const min = parseBound(from);
+  const max = parseBound(to);
+  if (min === undefined || max === undefined) return true;
+  return min !== null && max !== null && min > max;
+}

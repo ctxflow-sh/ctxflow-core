@@ -14,11 +14,11 @@ import type {
 } from "@/generated/api/types.gen";
 import {
   coveredText,
-  formatCount,
   formatDuration,
   formatTokens,
   type BlockRead,
 } from "@/lib/overview";
+import { formatCount } from "@/lib/format";
 
 const props = defineProps<{
   health: BlockRead<Health>;

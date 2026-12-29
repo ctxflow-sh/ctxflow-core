@@ -232,6 +232,24 @@ type VersionFacts struct {
 	FirstSeenAt    *string `json:"firstSeenAt" nullable:"true" format:"date-time"`
 }
 
+// hashAlias is a content hash that a version of a source was seen with.
+type hashAlias struct {
+	hash string
+	fact VersionFacts
+}
+
+// addHashAliases makes each hash of a version point at that version (the earliest one when it is under two), unless the
+// hash is itself the key of another one. Both maps are by source id.
+func addHashAliases(versions map[string]map[string]VersionFacts, aliases map[string][]hashAlias) {
+	for id, forSource := range versions {
+		for _, a := range aliases[id] {
+			if _, ok := forSource[a.hash]; !ok {
+				forSource[a.hash] = a.fact
+			}
+		}
+	}
+}
+
 // SignalCoverage is the units that carry a signal over the units that could.
 type SignalCoverage struct {
 	Numerator   int `json:"numerator"`

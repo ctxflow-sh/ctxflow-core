@@ -204,13 +204,6 @@ type turnOperation struct {
 	llmCallSeq     int64 // ledger seq of the model or MCP host call span
 }
 
-func valueOr(v *string, fallback string) string {
-	if v != nil {
-		return *v
-	}
-	return fallback
-}
-
 func orDefault(v *string, ok map[string]bool, fallback string) string {
 	if v != nil && ok[*v] {
 		return *v

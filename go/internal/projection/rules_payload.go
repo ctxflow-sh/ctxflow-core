@@ -160,7 +160,7 @@ func (a *Attributes) number(key string) (float64, bool) {
 		return 0, false
 	}
 	n := jsNumber(*v.Int)
-	if !isSafeInteger(n) {
+	if !jsnum.IsSafeInteger(n) {
 		return 0, false
 	}
 	return n, true
@@ -217,9 +217,4 @@ func jsNumber(text string) float64 {
 		return math.NaN()
 	}
 	return f
-}
-
-// isSafeInteger is Number.isSafeInteger.
-func isSafeInteger(f float64) bool {
-	return f == math.Trunc(f) && math.Abs(f) <= jsnum.MaxSafeInteger
 }

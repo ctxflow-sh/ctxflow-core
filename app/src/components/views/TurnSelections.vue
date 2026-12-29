@@ -7,12 +7,12 @@ import { computed, ref, useId } from "vue";
 import { Badge } from "@/components/ui/badge";
 import ChunkRows from "@/components/views/ChunkRows.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import type { CallRow } from "@/lib/turn-rows";
 import type {
-  CallRow,
   PlacedRow,
   SelectionGroup,
   SelectionTrail,
-} from "@/lib/turn-view";
+} from "@/lib/selection-trail";
 import type { TextsOf } from "@/lib/turn-text";
 import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 

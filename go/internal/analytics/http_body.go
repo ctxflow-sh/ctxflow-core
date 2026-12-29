@@ -1,6 +1,9 @@
 package analytics
 
-import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+)
 
 // The bodies of the responses: the wire shape of the figures and of the objects that may be null. The domain types
 // hold plain pointers; the contract needs api.Nullable for an object, so a body copies a domain value into it.
@@ -55,14 +58,9 @@ type IndexLagBody struct {
 }
 
 func indexLagBody(f Figure[IndexLag]) FigureBody[IndexLagBody] {
-	out := FigureBody[IndexLagBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
-	if f.Value != nil {
-		v := *f.Value
-		out.Value = nullableOf(&IndexLagBody{
-			FromChange: figureBody(v.FromChange), FromRead: figureBody(v.FromRead), InitialLoad: v.InitialLoad, Pending: v.Pending,
-		})
-	}
-	return out
+	return figureBody(mapFigure(f, func(v IndexLag) IndexLagBody {
+		return IndexLagBody{FromChange: figureBody(v.FromChange), FromRead: figureBody(v.FromRead), InitialLoad: v.InitialLoad, Pending: v.Pending}
+	}))
 }
 
 // IndexHealthBody is the response of the index health view.
@@ -89,15 +87,11 @@ func indexHealthBody(h IndexHealth) IndexHealthBody {
 }
 
 func idStabilityBody(f Figure[[]IDStabilityRow]) FigureBody[[]IDStabilityRowBody] {
-	out := FigureBody[[]IDStabilityRowBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
-	if f.Value != nil {
-		rows := make([]IDStabilityRowBody, len(*f.Value))
-		for i, r := range *f.Value {
-			rows[i] = IDStabilityRowBody{IDMode: r.IDMode, Stability: figureBody(r.Stability)}
-		}
-		out.Value = nullableOf(&rows)
-	}
-	return out
+	return figureBody(mapFigure(f, func(rows []IDStabilityRow) []IDStabilityRowBody {
+		return slicesx.Map(rows, func(r IDStabilityRow) IDStabilityRowBody {
+			return IDStabilityRowBody{IDMode: r.IDMode, Stability: figureBody(r.Stability)}
+		})
+	}))
 }
 
 // SourceRowBody is one source with its last version.
@@ -199,22 +193,19 @@ type NeverRetrievedBody struct {
 }
 
 func neverRetrievedBody(n NeverRetrieved) NeverRetrievedBody {
-	out := NeverRetrievedBody{EnvironmentID: n.EnvironmentID, Range: n.Range}
-	f := n.Result
-	out.Result = FigureBody[NeverRetrievedContentBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
-	if f.Value != nil {
-		c, p := f.Value, f.Value.Page
-		items := NeverItemsBody{A: &p.Documents}
-		if p.Level == "chunks" {
-			items = NeverItemsBody{B: &p.Chunks}
-		}
-		body := NeverRetrievedContentBody{
-			Guard: MatchGuardBody{MatchRate: nullableOf(c.Guard.MatchRate), RetrievalIDCoverage: nullableOf(c.Guard.RetrievalIDCoverage), Complete: c.Guard.Complete},
-			Total: c.Total, Page: NeverRetrievedPageBody{Level: p.Level, Items: items, NextCursor: p.NextCursor},
-		}
-		out.Result.Value = nullableOf(&body)
+	return NeverRetrievedBody{EnvironmentID: n.EnvironmentID, Range: n.Range, Result: figureBody(mapFigure(n.Result, neverContentBody))}
+}
+
+func neverContentBody(c NeverRetrievedContent) NeverRetrievedContentBody {
+	p := c.Page
+	items := NeverItemsBody{A: &p.Documents}
+	if p.Level == "chunks" {
+		items = NeverItemsBody{B: &p.Chunks}
 	}
-	return out
+	return NeverRetrievedContentBody{
+		Guard: MatchGuardBody{MatchRate: nullableOf(c.Guard.MatchRate), RetrievalIDCoverage: nullableOf(c.Guard.RetrievalIDCoverage), Complete: c.Guard.Complete},
+		Total: c.Total, Page: NeverRetrievedPageBody{Level: p.Level, Items: items, NextCursor: p.NextCursor},
+	}
 }
 
 // SignalCapabilityBody is one signal of an environment.

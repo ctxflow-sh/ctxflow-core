@@ -11,11 +11,11 @@ import {
   signInWithPassword,
   signInWithProvider,
 } from "@/generated/api/sdk.gen";
+import { returnPath, useAuthRequest } from "@/composables/useAuthRequest";
 import { useTerms } from "@/composables/useTerms";
 import { currentNotice } from "@/lib/notice";
 import { absoluteAppUrl } from "@/lib/app-url";
 import { callbackErrorCode } from "@/lib/callback-error";
-import { errorStatus } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { oauthResumePath } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
@@ -54,11 +54,7 @@ const nextQuery = computed((): Record<string, string> =>
 );
 /** This page, with its return target: where a provider or a link sends the user back when it refuses. */
 const loginUrl = computed(() =>
-  absoluteAppUrl(
-    next.value === "/"
-      ? "/login"
-      : `/login?next=${encodeURIComponent(next.value)}`,
-  ),
+  absoluteAppUrl(returnPath("/login", next.value)),
 );
 
 /**
@@ -82,9 +78,8 @@ const { data: invitationPreview } = useQuery(
  * may have no account yet and may create it, so it signs up; `/login` itself never creates an account.
  */
 const intent = computed(() => (props.embedded ? "signup" : "signin"));
-const pending = ref(false);
+const { pending, failure, run } = useAuthRequest();
 const sent = ref(false);
-const failure = ref<string | undefined>(undefined);
 const error = computed(() => {
   if (failure.value !== undefined) return failure.value;
   const code = route.query.error;
@@ -133,28 +128,6 @@ watch(
   },
   { immediate: true },
 );
-
-/** Runs an auth request, mapping a failed result to an error code. */
-async function run(
-  request: () => Promise<{ error?: unknown }>,
-  fallback: string,
-  byStatus: Readonly<Record<number, string>> = {},
-): Promise<boolean> {
-  pending.value = true;
-  failure.value = undefined;
-  try {
-    const result = await request();
-    if (result.error === undefined || result.error === null) return true;
-    const status = errorStatus(result.error) ?? 0;
-    failure.value =
-      status === 429 ? "rate_limited" : (byStatus[status] ?? fallback);
-  } catch {
-    failure.value = fallback;
-  } finally {
-    pending.value = false;
-  }
-  return false;
-}
 
 async function onMagicLink(email: string): Promise<void> {
   terms?.remember();

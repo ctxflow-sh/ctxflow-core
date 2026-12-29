@@ -8,6 +8,7 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { formatTimestampMs } from "#shared/format-time";
 import LedgerCopyButton from "@/components/ledger/LedgerCopyButton.vue";
+import LedgerFact from "@/components/ledger/LedgerFact.vue";
 import LedgerHash from "@/components/ledger/LedgerHash.vue";
 import LedgerNeighbourState from "@/components/ledger/LedgerNeighbourState.vue";
 import LedgerKindGlyph from "@/components/ledger/LedgerKindGlyph.vue";
@@ -68,6 +69,39 @@ const traceLink = computed(() => {
     ? spanTo(props.pathOf, { traceRef: e.traceRef, spanRef: e.spanRef })
     : null;
 });
+/** The ids of a span event, each copied whole; null once erased. */
+const idRows = computed(() => [
+  {
+    label: "Trace ID",
+    name: "trace ID",
+    value: props.event?.traceId ?? null,
+    testid: "ledger-fact-trace-id",
+    copyTestid: "ledger-copy-trace-id",
+  },
+  {
+    label: "Span ID",
+    name: "span ID",
+    value: props.event?.spanId ?? null,
+    testid: "ledger-fact-span-id",
+    copyTestid: "ledger-copy-span-id",
+  },
+]);
+const hashRows = computed(() => [
+  {
+    label: "Resource hash",
+    name: "resource hash",
+    value: props.event?.resourceHash ?? null,
+    testid: "ledger-fact-resource-hash",
+    copyTestid: "ledger-copy-resource-hash",
+  },
+  {
+    label: "Scope hash",
+    name: "scope hash",
+    value: props.event?.scopeHash ?? null,
+    testid: "ledger-fact-scope-hash",
+    copyTestid: "ledger-copy-scope-hash",
+  },
+]);
 const tokens = computed(() =>
   props.event === undefined || props.event === null || props.event.redacted
     ? []
@@ -170,203 +204,146 @@ const TOKEN_CLASS: Record<string, string> = {
       </button>
     </div>
     <dl class="mt-3.5">
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
+      <LedgerFact
+        label="Seq"
+        testid="ledger-fact-seq"
+        value-class="tabular-nums"
       >
-        <dt>Seq</dt>
-        <dd class="tabular-nums" data-testid="ledger-fact-seq">
-          {{ event.seq }}
-        </dd>
-      </div>
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
+        {{ event.seq }}
+      </LedgerFact>
+      <LedgerFact label="Kind" testid="ledger-fact-kind">{{
+        event.kind
+      }}</LedgerFact>
+      <LedgerFact label="Hash" testid="ledger-fact-hash">
+        <LedgerHash
+          :value="event.hash"
+          label="hash"
+          copy-testid="ledger-copy-hash"
+        />
+      </LedgerFact>
+      <LedgerFact label="Previous hash">
+        <span data-testid="ledger-fact-prev-hash"
+          ><LedgerHash
+            :value="event.prevHash"
+            label="previous hash"
+            copy-testid="ledger-copy-prev-hash"
+        /></span>
+        <p
+          v-if="event.prevHash === null"
+          class="mt-0.5 text-xs text-muted-foreground"
+          data-testid="ledger-first-event"
+        >
+          First event of the chain
+        </p>
+        <p
+          v-else-if="prevIsFloor"
+          class="mt-0.5 text-xs text-muted-foreground"
+          data-testid="ledger-floor-note"
+        >
+          The hash of the stored floor (seq {{ floor?.seq }}). That event was
+          removed by the retention.
+        </p>
+        <button
+          v-else
+          type="button"
+          class="mt-0.5 text-xs text-primary hover:underline"
+          data-testid="ledger-detail-prev"
+          @click="$emit('openPrev')"
+        >
+          Open seq {{ prevSeq }}
+        </button>
+        <LedgerNeighbourState
+          v-if="neighbour?.dir === 'prev'"
+          :status="neighbour.status"
+          which="older"
+          @retry="$emit('openPrev')"
+        />
+      </LedgerFact>
+      <LedgerFact label="Next hash">
+        <span data-testid="ledger-fact-next-hash"
+          ><LedgerHash
+            :value="event.nextHash"
+            label="next hash"
+            copy-testid="ledger-copy-next-hash"
+        /></span>
+        <p
+          v-if="isHead"
+          class="mt-0.5 text-xs text-muted-foreground"
+          data-testid="ledger-head-note"
+        >
+          None: this event is the head of the chain.
+        </p>
+        <button
+          v-else
+          type="button"
+          class="mt-0.5 text-xs text-primary hover:underline"
+          data-testid="ledger-detail-next"
+          @click="$emit('openNext')"
+        >
+          Open seq {{ nextSeq }}
+        </button>
+        <LedgerNeighbourState
+          v-if="neighbour?.dir === 'next'"
+          :status="neighbour.status"
+          which="newer"
+          @retry="$emit('openNext')"
+        />
+      </LedgerFact>
+      <LedgerFact label="Content hash" testid="ledger-fact-content-hash">
+        <LedgerHash
+          :value="event.contentHash"
+          label="content hash"
+          copy-testid="ledger-copy-content-hash"
+        />
+      </LedgerFact>
+      <LedgerFact
+        label="Received"
+        testid="ledger-fact-received"
+        value-class="tabular-nums"
       >
-        <dt>Kind</dt>
-        <dd data-testid="ledger-fact-kind">{{ event.kind }}</dd>
-      </div>
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
+        {{ formatTimestampMs(event.receivedAt) }}
+      </LedgerFact>
+      <LedgerFact
+        label="Event time"
+        testid="ledger-fact-event-time"
+        value-class="tabular-nums"
       >
-        <dt>Hash</dt>
-        <dd data-testid="ledger-fact-hash">
-          <LedgerHash
-            :value="event.hash"
-            label="hash"
-            copy-testid="ledger-copy-hash"
-          />
-        </dd>
-      </div>
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
-      >
-        <dt>Previous hash</dt>
-        <dd>
-          <span data-testid="ledger-fact-prev-hash"
-            ><LedgerHash
-              :value="event.prevHash"
-              label="previous hash"
-              copy-testid="ledger-copy-prev-hash"
-          /></span>
-          <p
-            v-if="event.prevHash === null"
-            class="mt-0.5 text-xs text-muted-foreground"
-            data-testid="ledger-first-event"
-          >
-            First event of the chain
-          </p>
-          <p
-            v-else-if="prevIsFloor"
-            class="mt-0.5 text-xs text-muted-foreground"
-            data-testid="ledger-floor-note"
-          >
-            The hash of the stored floor (seq {{ floor?.seq }}). That event was
-            removed by the retention.
-          </p>
-          <button
-            v-else
-            type="button"
-            class="mt-0.5 text-xs text-primary hover:underline"
-            data-testid="ledger-detail-prev"
-            @click="$emit('openPrev')"
-          >
-            Open seq {{ prevSeq }}
-          </button>
-          <LedgerNeighbourState
-            v-if="neighbour?.dir === 'prev'"
-            :status="neighbour.status"
-            which="older"
-            @retry="$emit('openPrev')"
-          />
-        </dd>
-      </div>
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
-      >
-        <dt>Next hash</dt>
-        <dd>
-          <span data-testid="ledger-fact-next-hash"
-            ><LedgerHash
-              :value="event.nextHash"
-              label="next hash"
-              copy-testid="ledger-copy-next-hash"
-          /></span>
-          <p
-            v-if="isHead"
-            class="mt-0.5 text-xs text-muted-foreground"
-            data-testid="ledger-head-note"
-          >
-            None: this event is the head of the chain.
-          </p>
-          <button
-            v-else
-            type="button"
-            class="mt-0.5 text-xs text-primary hover:underline"
-            data-testid="ledger-detail-next"
-            @click="$emit('openNext')"
-          >
-            Open seq {{ nextSeq }}
-          </button>
-          <LedgerNeighbourState
-            v-if="neighbour?.dir === 'next'"
-            :status="neighbour.status"
-            which="newer"
-            @retry="$emit('openNext')"
-          />
-        </dd>
-      </div>
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
-      >
-        <dt>Content hash</dt>
-        <dd data-testid="ledger-fact-content-hash">
-          <LedgerHash
-            :value="event.contentHash"
-            label="content hash"
-            copy-testid="ledger-copy-content-hash"
-          />
-        </dd>
-      </div>
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
-      >
-        <dt>Received</dt>
-        <dd class="tabular-nums" data-testid="ledger-fact-received">
-          {{ formatTimestampMs(event.receivedAt) }}
-        </dd>
-      </div>
-      <div
-        class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
-      >
-        <dt>Event time</dt>
-        <dd class="tabular-nums" data-testid="ledger-fact-event-time">
-          {{
-            event.eventTime === null ? "—" : formatTimestampMs(event.eventTime)
-          }}
-        </dd>
-      </div>
+        {{
+          event.eventTime === null ? "—" : formatTimestampMs(event.eventTime)
+        }}
+      </LedgerFact>
       <template v-if="event.kind === 'span'">
-        <div
-          class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
+        <LedgerFact
+          v-for="row in idRows"
+          :key="row.testid"
+          :label="row.label"
+          :testid="row.testid"
         >
-          <dt>Trace ID</dt>
-          <dd data-testid="ledger-fact-trace-id">
-            <span v-if="event.traceId === null" class="text-muted-foreground"
-              >— (erased)</span
-            >
-            <span v-else class="flex items-start gap-1"
-              ><code class="flex-1 font-mono text-xs break-all">{{
-                event.traceId
-              }}</code
-              ><LedgerCopyButton
-                :value="event.traceId"
-                label="trace ID"
-                testid="ledger-copy-trace-id"
-            /></span>
-          </dd>
-        </div>
-        <div
-          class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
+          <span v-if="row.value === null" class="text-muted-foreground"
+            >— (erased)</span
+          >
+          <span v-else class="flex items-start gap-1"
+            ><code class="flex-1 font-mono text-xs break-all">{{
+              row.value
+            }}</code
+            ><LedgerCopyButton
+              :value="row.value"
+              :label="row.name"
+              :testid="row.copyTestid"
+          /></span>
+        </LedgerFact>
+        <LedgerFact
+          v-for="row in hashRows"
+          :key="row.testid"
+          :label="row.label"
+          :testid="row.testid"
         >
-          <dt>Span ID</dt>
-          <dd data-testid="ledger-fact-span-id">
-            <span v-if="event.spanId === null" class="text-muted-foreground"
-              >— (erased)</span
-            >
-            <span v-else class="flex items-start gap-1"
-              ><code class="flex-1 font-mono text-xs break-all">{{
-                event.spanId
-              }}</code
-              ><LedgerCopyButton
-                :value="event.spanId"
-                label="span ID"
-                testid="ledger-copy-span-id"
-            /></span>
-          </dd>
-        </div>
-        <div
-          class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
-        >
-          <dt>Resource hash</dt>
-          <dd data-testid="ledger-fact-resource-hash">
-            <LedgerHash
-              :value="event.resourceHash"
-              label="resource hash"
-              copy-testid="ledger-copy-resource-hash"
-            />
-          </dd>
-        </div>
-        <div
-          class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 border-t border-border py-2 [&>dd]:min-w-0 [&>dt]:text-muted-foreground"
-        >
-          <dt>Scope hash</dt>
-          <dd data-testid="ledger-fact-scope-hash">
-            <LedgerHash
-              :value="event.scopeHash"
-              label="scope hash"
-              copy-testid="ledger-copy-scope-hash"
-            />
-          </dd>
-        </div>
+          <LedgerHash
+            :value="row.value"
+            :label="row.name"
+            :copy-testid="row.copyTestid"
+          />
+        </LedgerFact>
       </template>
     </dl>
     <div class="mt-4 flex items-center justify-between text-sm font-semibold">

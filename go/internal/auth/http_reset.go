@@ -22,15 +22,6 @@ type (
 	resetPasswordIn        struct{ Body resetPasswordBody }
 )
 
-// readBody reads the JSON body of a request into body; false when it answered a refusal.
-func readBody(w http.ResponseWriter, r *http.Request, body any) bool {
-	if f := decodeBody(r, body); f != nil {
-		writeFailure(w, f)
-		return false
-	}
-	return true
-}
-
 // requestPasswordReset mails a reset link; the answer is the same for an email with no account.
 func (rt *routes) requestPasswordReset(w http.ResponseWriter, r *http.Request) {
 	if !rt.svc.ResetAvailable() {

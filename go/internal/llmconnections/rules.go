@@ -52,16 +52,11 @@ const (
 	fieldBaseURL = "baseUrl"
 )
 
-// invalid is a VALIDATION error on one field of the request. The value is never part of it.
-func invalid(field, message string) *apierr.Error {
-	return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{field}, Message: message}})
-}
-
 // cleanKey trims a key and refuses one that cannot go in a header.
 func cleanKey(key string) (string, error) {
 	key = strings.TrimSpace(key)
 	if strings.ContainsFunc(key, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return "", invalid(fieldAPIKey, keyHasSpaces)
+		return "", apierr.NewInvalid(keyHasSpaces, fieldAPIKey)
 	}
 	return key, nil
 }
@@ -85,11 +80,11 @@ func checkShape(provider llm.Provider, baseURL string, hasKey bool) error {
 	compatible := provider.Compatible()
 	switch {
 	case compatible && baseURL == "":
-		return invalid(fieldBaseURL, baseURLRequired)
+		return apierr.NewInvalid(baseURLRequired, fieldBaseURL)
 	case !compatible && baseURL != "":
-		return invalid(fieldBaseURL, baseURLNotAccepted)
+		return apierr.NewInvalid(baseURLNotAccepted, fieldBaseURL)
 	case !compatible && !hasKey:
-		return invalid(fieldAPIKey, keyRequired)
+		return apierr.NewInvalid(keyRequired, fieldAPIKey)
 	}
 	return nil
 }

@@ -44,7 +44,7 @@ func docIndex(text string, attributes int) (int, bool) {
 
 // tokenCount is a count (tokens): a safe integer of 0 or more.
 func tokenCount(n float64, ok bool) (int64, bool) {
-	if !ok || !isSafeInteger(n) || n < 0 {
+	if !ok || !jsnum.IsSafeInteger(n) || n < 0 {
 		return 0, false
 	}
 	return int64(n), true
@@ -90,7 +90,7 @@ func boundName(name string) string {
 // reports a whole number above the column range.
 func positiveInt32Of(a *Attributes, key string) (value int32, ok, tooLarge bool) {
 	n, found := a.number(key)
-	if !found || !isSafeInteger(n) || n < 1 {
+	if !found || !jsnum.IsSafeInteger(n) || n < 1 {
 		return 0, false, false
 	}
 	if n > math.MaxInt32 {

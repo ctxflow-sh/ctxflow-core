@@ -34,7 +34,8 @@ func lineageSignalsOf(present map[Signal]bool) lineageSignals {
 	return lineageSignals{hasIndexWrites: present[SignalIndexWrites], hasSourceReads: present[SignalSourceReads]}
 }
 
-// evaluateWith is evaluateItems with the signals of the environment when the caller already has them (nil: read them).
+// evaluateWith is the verdicts of the items, with the events read once for all of them. sig is the signals of the
+// environment when the caller already has them (nil: read them).
 func evaluateWith(ctx context.Context, tx db.TenantTx, env db.Environment, items []LineageItem, sig *lineageSignals) ([]EvaluatedItem, error) {
 	if len(items) == 0 {
 		return []EvaluatedItem{}, nil

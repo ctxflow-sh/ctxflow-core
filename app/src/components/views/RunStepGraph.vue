@@ -5,18 +5,14 @@
  * order edges, the path of a picked item lit and the rest dimmed. It only draws what it is given; the
  * reads and the URL state are the page's.
  */
-import {
-  refDebounced,
-  useElementSize,
-  useMediaQuery,
-  useMounted,
-} from "@vueuse/core";
+import { refDebounced, useElementSize } from "@vueuse/core";
 import { computed, onMounted, ref, watch } from "vue";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import RunEdgeItems from "@/components/views/RunEdgeItems.vue";
 import { EDGE_LABEL, EDGE_STROKE, NODE_LOOK } from "@/lib/graph-style";
 import RunStepCard from "@/components/views/RunStepCard.vue";
 import { useMovedLayout } from "@/composables/useMovedLayout";
+import { usePhoneGraph } from "@/composables/usePhoneGraph";
 import type { PickedItem } from "@/composables/useRunPageState";
 import {
   highlightOf,
@@ -24,6 +20,7 @@ import {
   type RunEdge,
   type RunStepNode,
 } from "@/lib/run-graph";
+import type { FlowCanvasHandle } from "@/lib/graph-canvas";
 import { moveNodes, remeasure } from "@/lib/graph-layout";
 import { layoutRun, RUN_COLUMN } from "@/lib/run-layout";
 import type {
@@ -55,11 +52,7 @@ const emit = defineEmits<{
   pick: [item: RunItem];
 }>();
 
-const mounted = useMounted();
-const phone = useMediaQuery("(max-width: 639px)");
-const orientation = computed(() =>
-  mounted.value && phone.value ? "vertical" : "horizontal",
-);
+const { orientation } = usePhoneGraph();
 const model = computed(() => projectRun(props.graph));
 /** The block the canvas fills: its height tells how many rows the graph can have. It settles before the graph is laid out again, so dragging the panel does no layout work. */
 const block = ref<HTMLElement | null>(null);
@@ -147,10 +140,7 @@ const expandedEdge = computed(() =>
     : (props.graph.edges.find((e) => e.id === props.expanded) ?? null),
 );
 
-const canvas = ref<{
-  fit: () => void;
-  focusEdge: (id: string) => Promise<void>;
-} | null>(null);
+const canvas = ref<FlowCanvasHandle | null>(null);
 watch(
   () => props.graph,
   () => canvas.value?.fit(),

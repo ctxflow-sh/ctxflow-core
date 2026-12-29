@@ -98,6 +98,17 @@ type Operation struct {
 	Text TextOutput
 }
 
+// ProjectOperations builds the operations of one module that are public, released and of project scope, listed under
+// tag. The MCP server does not expose them unless the caller says so.
+func ProjectOperations(tag string) func(id, method, path, summary, description string, errs ...apierr.Code) Operation {
+	return func(id, method, path, summary, description string, errs ...apierr.Code) Operation {
+		return Operation{
+			ID: id, Method: method, Path: path, Tags: []string{tag}, Summary: summary, Description: description,
+			Audience: AudiencePublic, Status: StatusDone, Scope: ScopeProject, MCP: &MCP{Expose: false}, Errors: errs,
+		}
+	}
+}
+
 // AsDestructive is o marked as destructive.
 func (o Operation) AsDestructive() Operation {
 	o.Destructive = true

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /** The spans of a run: the traces its steps ran in, the errors raised outside a step and the child runs, each a link. */
 import { RouterLink } from "vue-router";
-import { displayName } from "#shared/display-name";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { computed } from "vue";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
+import { plural } from "@/lib/format";
+import { pipelineRunName, pipelineRunState } from "@/lib/pipeline-list";
 import { spanTo, traceTo } from "@/lib/trace-links";
 import type { AnalyticsPipelineRunDetail as PipelineRunDetail } from "@/generated/api/types.gen";
 
@@ -26,19 +27,6 @@ const traces = computed(() => {
   }
   return [...by.values()];
 });
-const childName = (c: PipelineRunDetail["children"][number]): string =>
-  displayName({
-    kind: "pipeline",
-    sdkName: c.name,
-    stepNames: c.stepNames,
-    stepNameCount: c.stepNameCount,
-    startedAt: c.startedAt,
-  }).label;
-const childState = (c: PipelineRunDetail["children"][number]): string => {
-  if (c.status === "failed")
-    return c.failedSteps > 0 ? `${c.failedSteps} failed` : "failed";
-  return c.open ? "open" : "ok";
-};
 </script>
 
 <template>
@@ -63,9 +51,9 @@ const childState = (c: PipelineRunDetail["children"][number]): string => {
             data-testid="run-trace"
             >{{ t.traceRef.slice(0, 12) }}</RouterLink
           >
-          <span class="text-muted-foreground"
-            >{{ t.steps }} {{ t.steps === 1 ? "step" : "steps" }}</span
-          >
+          <span class="text-muted-foreground">{{
+            plural(t.steps, "step")
+          }}</span>
         </li>
       </ul>
       <p v-if="run.stepsTruncated" class="mt-1 text-xs text-warning">
@@ -106,9 +94,11 @@ const childState = (c: PipelineRunDetail["children"][number]): string => {
             :to="runTo(c.ref)"
             class="text-primary underline-offset-2 hover:underline"
             data-testid="run-child"
-            >{{ childName(c) }}</RouterLink
+            >{{ pipelineRunName(c).label }}</RouterLink
           >
-          <span class="ml-2 text-muted-foreground">{{ childState(c) }}</span>
+          <span class="ml-2 text-muted-foreground">{{
+            pipelineRunState(c).word
+          }}</span>
         </li>
       </ul>
     </section>

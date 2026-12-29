@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
@@ -169,10 +170,9 @@ func registerImpact(a *api.API, p Purger) {
 			if err != nil {
 				return nil, err
 			}
-			blocked := make([]BlockingBody, len(i.Blocking))
-			for n, b := range i.Blocking {
-				blocked[n] = BlockingBody{ID: b.ID, Organization: b.Name, Members: b.Members, Others: rolesBody(b.Others)}
-			}
+			blocked := slicesx.Map(i.Blocking, func(b purge.BlockingOrganization) BlockingBody {
+				return BlockingBody{ID: b.ID, Organization: b.Name, Members: b.Members, Others: rolesBody(b.Others)}
+			})
 			names := i.AlsoDeletes
 			if names == nil {
 				names = []string{}
@@ -212,11 +212,9 @@ func registerDelete(a *api.API, p Purger) {
 			if err != nil {
 				return nil, err
 			}
-			out := make([]PendingOrganizationBody, len(rows))
-			for i, r := range rows {
-				out[i] = PendingOrganizationBody{ID: r.ID, Name: r.Name, RequestedAt: wire.ISO(r.RequestedAt), PurgeAfter: wire.ISO(r.PurgeAfter), Purging: r.Purging}
-			}
-			return &listOutput{Body: out}, nil
+			return &listOutput{Body: slicesx.Map(rows, func(r purge.PendingOrganization) PendingOrganizationBody {
+				return PendingOrganizationBody{ID: r.ID, Name: r.Name, RequestedAt: wire.ISO(r.RequestedAt), PurgeAfter: wire.ISO(r.PurgeAfter), Purging: r.Purging}
+			})}, nil
 		})
 	api.Register(a, internal("listDeletedProjects", http.MethodGet, "/organization/deleted-projects", "Deleted projects of the active organization that can be restored",
 		"Owner and admin."),

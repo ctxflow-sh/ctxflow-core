@@ -12,7 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf16"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // callTimeout is the longest a call to the hub may take: far below the lease on those calls (2 minutes),
@@ -243,7 +244,7 @@ func (c *client) orgCert(ctx context.Context, instanceID, orgID string) orgCertC
 		return orgCertCall{reason: BadGrant}
 	}
 	cert := strings.TrimSpace(*body.Cert)
-	if cert == "" || len(utf16.Encode([]rune(cert))) > MaxCertBodyChars {
+	if cert == "" || wire.UTF16Len(cert) > MaxCertBodyChars {
 		return orgCertCall{reason: BadGrant}
 	}
 	return orgCertCall{cert: cert}

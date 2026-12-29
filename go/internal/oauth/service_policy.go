@@ -19,6 +19,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/egress"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // Signed query: the authorization parameters, an expiry, the time it was signed and a mark that the post-login step
@@ -108,8 +109,10 @@ func VerifyQuery(secret, raw string, now time.Time) (SignedQuery, bool) {
 
 // Redirect addresses of the clients.
 
+var loopbackIPv4 = regexp.MustCompile(`^127(\.\d{1,3}){3}$`)
+
 func isLoopbackHost(h string) bool {
-	return h == "localhost" || h == "[::1]" || regexp.MustCompile(`^127(\.\d{1,3}){3}$`).MatchString(h)
+	return h == "localhost" || h == "[::1]" || loopbackIPv4.MatchString(h)
 }
 
 func hostOf(u *url.URL) string {
@@ -210,22 +213,6 @@ var dcrForbidden = []string{
 var dcrTextLimits = map[string]int{
 	"client_name": maxTextLength, "software_id": maxTextLength, "software_version": maxTextLength,
 	"client_uri": maxURILength, "logo_uri": maxURILength, "tos_uri": maxURILength, "policy_uri": maxURILength,
-}
-
-func stringList(v any) ([]string, bool) {
-	items, ok := v.([]any)
-	if !ok {
-		return nil, false
-	}
-	out := make([]string, len(items))
-	for i, item := range items {
-		s, ok := item.(string)
-		if !ok {
-			return nil, false
-		}
-		out[i] = s
-	}
-	return out, true
 }
 
 func allowedDCRRedirect(raw string, httpsHosts []string) bool {
@@ -337,7 +324,7 @@ func checkDCRMethods(body map[string]any) ([]string, *RefusalError) {
 	if !ok {
 		return []string{"authorization_code"}, nil
 	}
-	list, isList := stringList(g)
+	list, isList := jsonx.StringList(g)
 	if !isList || len(list) == 0 || slices.ContainsFunc(list, func(s string) bool { return s != "authorization_code" && s != "refresh_token" }) {
 		return nil, refuse("invalid_client_metadata", "grant_types may only be authorization_code and refresh_token")
 	}
@@ -346,7 +333,7 @@ func checkDCRMethods(body map[string]any) ([]string, *RefusalError) {
 
 // checkDCRRedirects refuses a redirect list that is empty, long or not allowed.
 func checkDCRRedirects(body map[string]any, httpsHosts []string) ([]string, *RefusalError) {
-	redirects, ok := stringList(body["redirect_uris"])
+	redirects, ok := jsonx.StringList(body["redirect_uris"])
 	if !ok || len(redirects) == 0 || len(redirects) > maxRedirectURIs {
 		return nil, refuse("invalid_redirect_uri", fmt.Sprintf("redirect_uris must list from 1 to %d URIs", maxRedirectURIs))
 	}
@@ -381,7 +368,7 @@ func checkDCRContacts(body map[string]any) ([]string, *RefusalError) {
 	if !ok {
 		return nil, nil
 	}
-	list, isList := stringList(c)
+	list, isList := jsonx.StringList(c)
 	if !isList || len(list) > maxContacts || slices.ContainsFunc(list, func(s string) bool { return len(s) > maxContactLen }) {
 		return nil, refuse("invalid_client_metadata", fmt.Sprintf("contacts lists at most %d values of %d characters", maxContacts, maxContactLen))
 	}
@@ -605,7 +592,7 @@ func ParseCIMDDocument(clientID, trustedOrigin string, body map[string]any) (CIM
 		return CIMDDocument{}, err
 	}
 	const redirectsMessage = "redirect_uris must be a non-empty array of absolute HTTP(S) or private-use URIs"
-	redirects, ok := stringList(body["redirect_uris"])
+	redirects, ok := jsonx.StringList(body["redirect_uris"])
 	if !ok || len(redirects) == 0 || slices.ContainsFunc(redirects, func(r string) bool { return !IsAbsoluteRedirectURI(r) }) {
 		return CIMDDocument{}, errors.New(redirectsMessage)
 	}
@@ -619,10 +606,10 @@ func ParseCIMDDocument(clientID, trustedOrigin string, body map[string]any) (CIM
 		}
 	}
 	grants := []string{"authorization_code"}
-	if g, found := stringList(body["grant_types"]); found && len(g) > 0 {
+	if g, found := jsonx.StringList(body["grant_types"]); found && len(g) > 0 {
 		grants = g
 	}
-	contacts, _ := stringList(body["contacts"])
+	contacts, _ := jsonx.StringList(body["contacts"])
 	return CIMDDocument{
 		Name: &name, URI: links["client_uri"], Icon: links["logo_uri"], TOS: links["tos_uri"], Policy: links["policy_uri"],
 		Contacts: contacts, RedirectURIs: redirects, GrantTypes: grants, ResponseTypes: []string{"code"}, Scopes: cimdScopes(body), AuthMethod: method, Jwks: jwks, JwksURI: jwksURI,

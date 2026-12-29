@@ -9,6 +9,7 @@ import type {
   CanvasEdge,
   CanvasNode,
   FlowCanvasEmits,
+  FlowCanvasHandle,
   FlowCanvasProps,
   FlowCanvasSlots,
 } from "@/lib/graph-canvas";
@@ -21,11 +22,7 @@ const props = defineProps<FlowCanvasProps<N, E>>();
 defineEmits<FlowCanvasEmits<N, E>>();
 defineSlots<FlowCanvasSlots<N, E>>();
 
-const inner = ref<{
-  focusNode: (id: string) => Promise<void>;
-  focusEdge: (id: string) => Promise<void>;
-  fit: () => void;
-} | null>(null);
+const inner = ref<FlowCanvasHandle | null>(null);
 defineExpose({
   /** Moves the focus to the node `id` (nothing while the canvas is loading). */
   focusNode: async (id: string): Promise<void> => inner.value?.focusNode(id),

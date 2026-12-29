@@ -116,18 +116,3 @@ func Collect[T any](ctx context.Context, h Handle, stmt postgres.SelectStatement
 	}
 	return out, nil
 }
-
-// CollectOne is Collect for a statement that must return exactly one row; ErrNoRows when there is none.
-func CollectOne[T any](ctx context.Context, h Handle, stmt postgres.SelectStatement) (T, error) {
-	query, args := stmt.Sql()
-	rows, err := Q(h).Query(ctx, query, args...)
-	if err != nil {
-		var zero T
-		return zero, fmt.Errorf("db: query: %w", err)
-	}
-	out, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[T])
-	if err != nil {
-		return out, fmt.Errorf("db: collect row: %w", err)
-	}
-	return out, nil
-}

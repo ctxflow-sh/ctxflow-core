@@ -11,9 +11,11 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -65,7 +67,7 @@ type QueueView struct {
 func (s *QueueService) run(ctx context.Context, c tenant.Context, ref QueueRef, snapshot bool,
 	fn func(context.Context, db.TenantTx, db.Environment) error,
 ) error {
-	if !storable(ref.QueueID) {
+	if !textx.IsStorable(ref.QueueID) {
 		return apierr.NewNotFound(queueNotFoundMessage)
 	}
 	return s.scores.inEnvironment(ctx, c, ref.ProjectID, ref.EnvironmentID, snapshot, fn)
@@ -300,10 +302,10 @@ func checkSelection(sel Selection) error {
 		}
 	}
 	if given != 1 {
-		return invalidAt(oneSelectionMessage)
+		return apierr.NewInvalid(oneSelectionMessage)
 	}
 	if sel.Cursor != "" && sel.TraceIDs != nil {
-		return invalidAt(cursorNeedsFilter, "cursor")
+		return apierr.NewInvalid(cursorNeedsFilter, "cursor")
 	}
 	return checkTraceIDs(sel.TraceIDs)
 }
@@ -322,7 +324,7 @@ func (s *QueueService) selected(ctx context.Context, c tenant.Context, ref Queue
 	default:
 		ids = sel.TraceIDs
 	}
-	return slicesx.Distinct(ids, func(id string) string { return id }), next, err
+	return slicesx.Distinct(ids, slicesx.Self), next, err
 }
 
 // listed is the traces of the pages of the list the query filters, newest first, from its cursor. A page is never cut,
@@ -422,12 +424,11 @@ func (s *QueueService) Items(ctx context.Context, c tenant.Context, ref QueueRef
 		if err != nil {
 			return err
 		}
-		if len(rows) > q.Limit {
-			rows = rows[:q.Limit]
-			last := rows[len(rows)-1]
-			out.NextCursor = new(encodePageCursor(pageCursor{At: last.CreatedAt, ID: last.ID, Filters: q.filters(ref.QueueID)}))
-		}
-		out.Items, err = itemViews(ctx, tx, env, rows)
+		page := pagecursor.Cut(rows, q.Limit, func(last AnnotationQueueItem) string {
+			return pagecursor.Encode(pageCursor{At: last.CreatedAt, ID: last.ID, Filters: q.filters(ref.QueueID)})
+		})
+		out.NextCursor = page.Next
+		out.Items, err = itemViews(ctx, tx, env, page.Items)
 		return err
 	})
 	return out, err

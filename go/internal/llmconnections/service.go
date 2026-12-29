@@ -148,9 +148,9 @@ func (s *Service) checkEndpoint(ctx context.Context, baseURL string) error {
 	err := llm.CheckEndpoint(ctx, llm.Config{Provider: llm.OpenAICompatible, BaseURL: baseURL, AllowPrivate: s.cfg.AllowPrivate})
 	switch {
 	case errors.Is(err, llm.ErrRefusedAddress):
-		return invalid(fieldBaseURL, baseURLRefused)
+		return apierr.NewInvalid(baseURLRefused, fieldBaseURL)
 	case err != nil:
-		return invalid(fieldBaseURL, baseURLInvalid)
+		return apierr.NewInvalid(baseURLInvalid, fieldBaseURL)
 	}
 	return nil
 }
@@ -252,7 +252,7 @@ func apply(current LlmConnection, p Patch, sealed string) (UpdateConnectionParam
 		next.SecretSealed, next.SecretLast4 = sealed, lastCharacters(*p.APIKey)
 	}
 	if next.BaseUrl != current.BaseUrl && p.APIKey == nil && current.SecretSealed != "" {
-		return next, invalid(fieldAPIKey, keyAgainRequired)
+		return next, apierr.NewInvalid(keyAgainRequired, fieldAPIKey)
 	}
 	return next, checkShape(llm.Provider(current.Provider), next.BaseUrl, next.SecretSealed != "")
 }

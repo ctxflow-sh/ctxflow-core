@@ -4,8 +4,8 @@
  * filter and keyset paging, or the same runs grouped by pipeline, worker, status or day with each group
  * opening to its runs. The state is in the URL.
  */
+import EnvironmentViewPage from "@/components/views/EnvironmentViewPage.vue";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
-import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import {
@@ -14,9 +14,6 @@ import {
   useRouter,
   type LocationQueryRaw,
 } from "vue-router";
-import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
-import RangePicker from "@/components/app/RangePicker.vue";
-import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import NotInstrumented from "@/components/views/NotInstrumented.vue";
@@ -29,7 +26,6 @@ import PipelineRunList from "@/components/views/PipelineRunList.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
-import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
   GROUP_BY_LABELS,
   groupByOf,
@@ -237,132 +233,114 @@ const hasResults = computed(() =>
 </script>
 
 <template>
-  <EnvironmentBoundary :env="env">
-    <EdgePage workspace>
-      <RangePicker
-        :preset="env.rangePreset.value"
-        :range="env.range.value"
-        v-bind="loading.picker.value"
-        @select="env.setRange"
-        @apply="env.setCustomRange"
-      />
-      <ViewHeader
-        title="Pipelines"
-        info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A step with no pipeline id is in no run."
-      />
-      <EnvironmentGate
-        :state="env.state.value"
-        :loading="loading"
-        :caps="env.caps.value"
-        :keys-href="env.keysHref"
-        :keys="env.keys.value"
-        @check="env.recheck"
-      >
-        <ViewError
-          v-if="error"
-          class="m-3"
-          what="the pipeline runs"
-          @retry="refresh()"
-        />
-        <ListSkeleton v-else-if="loading.skeleton.value && !page" class="p-3" />
-        <NotInstrumented
-          v-else-if="page && !page.instrumented"
-          class="m-3"
-          testid="pipelines-not-instrumented"
-        />
-        <BusyRegion
-          v-else-if="page"
-          class="flex min-h-0 flex-1 flex-col"
-          v-bind="loading.region.value"
-        >
-          <Toolbar :active-count="activeFilters">
-            <template #leading>
-              <LinkTabs
-                :tabs="statusTabs"
-                :current="status ?? 'all'"
-                label="Status"
-                testid="pipeline-status-filter"
-                item-testid="pipeline-status-"
-              />
-            </template>
-            <template #filters="{ inSheet }">
-              <PipelineFilters
-                :model-value="filters"
-                :facets="facets ?? null"
-                :in-sheet="inSheet"
-                @update:model-value="setFilters"
-              />
-            </template>
-            <template #trailing>
-              <span class="text-xs whitespace-nowrap text-muted-foreground"
-                >Group by</span
-              >
-              <ChipGroup
-                :options="groupTabs"
-                :current="groupBy ?? 'none'"
-                label="Group by"
-                testid="pipeline-group-by"
-                item-testid="pipeline-group-by-"
-              />
-            </template>
-          </Toolbar>
-          <Panel scroll>
-            <template v-if="groupPage !== null && groupBy !== null">
-              <PipelineRunGroups
-                v-if="hasResults"
-                :groups="groupPage.groups"
-                :group-by="groupBy"
-                :open="openGroups"
-                :environment-id="env.environmentId"
-                :query="sliceQuery"
-                :row-to="rowTo"
-                @toggle="toggleGroup"
-              />
-              <p
-                v-if="groupPage.groupsTruncated"
-                class="px-3 py-2 text-xs text-muted-foreground"
-                data-testid="pipeline-groups-truncated"
-              >
-                Only the newest groups are shown.
-              </p>
-            </template>
-            <PipelineRunList
-              v-else-if="rows.length > 0"
-              :rows="rows"
-              :row-to="rowTo"
-            />
-            <PanelEmpty
-              v-if="!hasResults && filtered"
-              class="flex flex-wrap items-center gap-x-3"
-              data-testid="pipelines-no-results"
-            >
-              No pipeline runs match these filters.
-              <RouterLink
-                :to="clearTo"
-                class="text-primary underline-offset-2 hover:underline"
-                data-testid="pipelines-clear-filters"
-                >Clear filters</RouterLink
-              >
-            </PanelEmpty>
-            <PanelEmpty v-else-if="!hasResults" data-testid="pipelines-empty">
-              No pipeline runs in the window.
-            </PanelEmpty>
-          </Panel>
-          <PaginationBar
-            v-if="
-              groupPage === null && (rows.length > 0 || pager.hasNewer.value)
-            "
-            docked
-            :noun="rows.length === 1 ? 'run' : 'runs'"
-            :shown="rows.length"
-            :has-newer="pager.hasNewer.value"
-            :has-older="nextCursor !== null"
-            :busy="loading.busy.value"
-            @newer="pager.newer()"
-            @older="nextCursor !== null && pager.older(nextCursor)"
+  <EnvironmentViewPage
+    :env="env"
+    :loading="loading"
+    title="Pipelines"
+    info="Runs of your data pipelines: the steps each ran, what failed, and the turns that received what they produced. A step with no pipeline id is in no run."
+    workspace
+  >
+    <ViewError
+      v-if="error"
+      class="m-3"
+      what="the pipeline runs"
+      @retry="refresh()"
+    />
+    <ListSkeleton v-else-if="loading.skeleton.value && !page" class="p-3" />
+    <NotInstrumented
+      v-else-if="page && !page.instrumented"
+      class="m-3"
+      testid="pipelines-not-instrumented"
+    />
+    <BusyRegion
+      v-else-if="page"
+      class="flex min-h-0 flex-1 flex-col"
+      v-bind="loading.region.value"
+    >
+      <Toolbar :active-count="activeFilters">
+        <template #leading>
+          <LinkTabs
+            :tabs="statusTabs"
+            :current="status ?? 'all'"
+            label="Status"
+            testid="pipeline-status-filter"
+            item-testid="pipeline-status-"
           />
-        </BusyRegion>
-      </EnvironmentGate>
-    </EdgePage>
-  </EnvironmentBoundary>
+        </template>
+        <template #filters="{ inSheet }">
+          <PipelineFilters
+            :model-value="filters"
+            :facets="facets ?? null"
+            :in-sheet="inSheet"
+            @update:model-value="setFilters"
+          />
+        </template>
+        <template #trailing>
+          <span class="text-xs whitespace-nowrap text-muted-foreground"
+            >Group by</span
+          >
+          <ChipGroup
+            :options="groupTabs"
+            :current="groupBy ?? 'none'"
+            label="Group by"
+            testid="pipeline-group-by"
+            item-testid="pipeline-group-by-"
+          />
+        </template>
+      </Toolbar>
+      <Panel scroll>
+        <template v-if="groupPage !== null && groupBy !== null">
+          <PipelineRunGroups
+            v-if="hasResults"
+            :groups="groupPage.groups"
+            :group-by="groupBy"
+            :open="openGroups"
+            :environment-id="env.environmentId"
+            :query="sliceQuery"
+            :row-to="rowTo"
+            @toggle="toggleGroup"
+          />
+          <p
+            v-if="groupPage.groupsTruncated"
+            class="px-3 py-2 text-xs text-muted-foreground"
+            data-testid="pipeline-groups-truncated"
+          >
+            Only the newest groups are shown.
+          </p>
+        </template>
+        <PipelineRunList
+          v-else-if="rows.length > 0"
+          :rows="rows"
+          :row-to="rowTo"
+        />
+        <PanelEmpty
+          v-if="!hasResults && filtered"
+          class="flex flex-wrap items-center gap-x-3"
+          data-testid="pipelines-no-results"
+        >
+          No pipeline runs match these filters.
+          <RouterLink
+            :to="clearTo"
+            class="text-primary underline-offset-2 hover:underline"
+            data-testid="pipelines-clear-filters"
+            >Clear filters</RouterLink
+          >
+        </PanelEmpty>
+        <PanelEmpty v-else-if="!hasResults" data-testid="pipelines-empty">
+          No pipeline runs in the window.
+        </PanelEmpty>
+      </Panel>
+      <PaginationBar
+        v-if="groupPage === null && (rows.length > 0 || pager.hasNewer.value)"
+        docked
+        :noun="rows.length === 1 ? 'run' : 'runs'"
+        :shown="rows.length"
+        :has-newer="pager.hasNewer.value"
+        :has-older="nextCursor !== null"
+        :busy="loading.busy.value"
+        @newer="pager.newer()"
+        @older="nextCursor !== null && pager.older(nextCursor)"
+      />
+    </BusyRegion>
+  </EnvironmentViewPage>
 </template>

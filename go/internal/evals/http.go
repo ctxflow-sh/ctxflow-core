@@ -7,7 +7,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -73,18 +72,11 @@ type (
 		ConfigID  string `path:"configId" minLength:"1" doc:"The score field: an id from listScoreConfigs."`
 		Body      FieldPatchBody
 	}
-	listOutput  struct{ Body []FieldBody }
-	fieldOutput struct{ Body FieldBody }
 )
 
 const fieldsPath = "/projects/{projectId}/score-configs"
 
-func operation(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
-	return api.Operation{
-		ID: id, Method: method, Path: path, Tags: []string{"Score fields"}, Summary: summary, Description: description,
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false}, Errors: errs,
-	}
-}
+var operation = api.ProjectOperations("Score fields")
 
 // Register declares the operations of the evals module on a.
 func Register(a *api.API, s *Service) {
@@ -98,39 +90,30 @@ func registerList(a *api.API, s *Service) {
 	list := operation("listScoreConfigs", http.MethodGet, fieldsPath, "Score fields of a project",
 		"In their order. Archived fields only with `includeArchived`.", apierr.NotFound)
 	list.MCP = &api.MCP{Expose: true, Description: "Takes a project id from listProjects."}
-	api.Register(a, list, guard.Can("score", "read"), func(ctx context.Context, t guard.Tenant, in *listInput) (*listOutput, error) {
-		rows, err := s.ListFields(ctx, tenant.From(t), in.ProjectID, in.IncludeArchived)
-		if err != nil {
-			return nil, err
-		}
-		return &listOutput{Body: slicesx.Map(rows, toFieldBody)}, nil
-	})
+	fields := func(ctx context.Context, c tenant.Context, in *listInput) ([]ScoreConfig, error) {
+		return s.ListFields(ctx, c, in.ProjectID, in.IncludeArchived)
+	}
+	api.Register(a, list, guard.Can("score", "read"), api.RespondList(fields, toFieldBody))
 }
 
 func registerChanges(a *api.API, s *Service) {
+	add := func(ctx context.Context, c tenant.Context, in *createInput) (ScoreConfig, error) {
+		return s.CreateField(ctx, c, in.ProjectID, NewField{
+			Name: in.Body.Name, ValueType: in.Body.ValueType, AppliesTo: in.Body.AppliesTo, Description: in.Body.Description,
+			Annotatable: in.Body.Annotatable == nil || *in.Body.Annotatable,
+		})
+	}
 	api.Register(a, operation("createScoreConfig", http.MethodPost, fieldsPath, "Add a score field to a project",
 		"409 `CONFLICT` when the name is in use, by an archived field too; 409 `LIMIT_EXCEEDED` at `score_fields.max`. Owner and admin.",
 		apierr.NotFound, apierr.Conflict, apierr.LimitExceeded),
-		guard.Can("score", "configure"), func(ctx context.Context, t guard.Tenant, in *createInput) (*fieldOutput, error) {
-			f, err := s.CreateField(ctx, tenant.From(t), in.ProjectID, NewField{
-				Name: in.Body.Name, ValueType: in.Body.ValueType, AppliesTo: in.Body.AppliesTo, Description: in.Body.Description,
-				Annotatable: in.Body.Annotatable == nil || *in.Body.Annotatable,
-			})
-			if err != nil {
-				return nil, err
-			}
-			return &fieldOutput{Body: toFieldBody(f)}, nil
-		})
+		guard.Can("score", "configure"), api.Respond(add, toFieldBody))
+	change := func(ctx context.Context, c tenant.Context, in *updateInput) (ScoreConfig, error) {
+		return s.UpdateField(ctx, c, in.ProjectID, in.ConfigID,
+			FieldPatch{Description: in.Body.Description, Position: in.Body.Position, Annotatable: in.Body.Annotatable})
+	}
 	api.Register(a, operation("updateScoreConfig", http.MethodPatch, fieldsPath+"/{configId}", "Change a score field",
 		"Description, position and annotatable. The name, the value type and what the field applies to do not change. Owner and admin.", apierr.NotFound),
-		guard.Can("score", "configure"), func(ctx context.Context, t guard.Tenant, in *updateInput) (*fieldOutput, error) {
-			f, err := s.UpdateField(ctx, tenant.From(t), in.ProjectID, in.ConfigID,
-				FieldPatch{Description: in.Body.Description, Position: in.Body.Position, Annotatable: in.Body.Annotatable})
-			if err != nil {
-				return nil, err
-			}
-			return &fieldOutput{Body: toFieldBody(f)}, nil
-		})
+		guard.Can("score", "configure"), api.Respond(change, toFieldBody))
 }
 
 // registerArchive declares the two operations that move a field out of the list and back.
@@ -144,12 +127,9 @@ func registerArchive(a *api.API, s *Service) {
 		{operation("restoreScoreConfig", http.MethodPost, fieldsPath+"/{configId}/restore", "Restore an archived score field",
 			"409 `LIMIT_EXCEEDED` at `score_fields.max`. Owner and admin.", apierr.NotFound, apierr.LimitExceeded), s.RestoreField},
 	} {
-		api.Register(a, move.op, guard.Can("score", "configure"), func(ctx context.Context, t guard.Tenant, in *fieldPath) (*fieldOutput, error) {
-			f, err := move.run(ctx, tenant.From(t), in.ProjectID, in.ConfigID)
-			if err != nil {
-				return nil, err
-			}
-			return &fieldOutput{Body: toFieldBody(f)}, nil
-		})
+		moved := func(ctx context.Context, c tenant.Context, in *fieldPath) (ScoreConfig, error) {
+			return move.run(ctx, c, in.ProjectID, in.ConfigID)
+		}
+		api.Register(a, move.op, guard.Can("score", "configure"), api.Respond(moved, toFieldBody))
 	}
 }

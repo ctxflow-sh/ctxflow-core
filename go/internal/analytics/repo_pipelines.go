@@ -7,6 +7,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -180,14 +181,7 @@ type runOfSpan func(spanID string) *string
 // spans; a trace with several is labelled; one with none has no run.
 func loadRunOfSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]runOfSpan, error) {
 	out := map[string]runOfSpan{}
-	seen := map[string]bool{}
-	var unique []string
-	for _, id := range traceIDs {
-		if !seen[id] {
-			seen[id] = true
-			unique = append(unique, id)
-		}
-	}
+	unique := slicesx.Distinct(traceIDs, slicesx.Self)
 	if len(unique) == 0 {
 		return out, nil
 	}
@@ -386,10 +380,7 @@ func runPageParams(f runPageFilter, env db.Environment) PipelineRunPageParams {
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ReceivedFloor: env.ReceivedFrom(),
 		WindowFrom: f.From, WindowTo: f.To, ArtifactKind: f.ArtifactKind, ArtifactRef: f.ArtifactRef, Name: f.Name, QLike: f.QLike,
 		Worker: f.Worker, Step: f.Step, GroupName: f.GroupName, GroupWorker: f.GroupWorker, DayFrom: f.DayFrom, DayTo: f.DayTo,
-		WantFailed: f.WantFailed, UnmarkedFailedRuns: f.UnmarkedFailed,
-	}
-	if p.UnmarkedFailedRuns == nil {
-		p.UnmarkedFailedRuns = []string{}
+		WantFailed: f.WantFailed, UnmarkedFailedRuns: slicesx.NonNil(f.UnmarkedFailed),
 	}
 	if f.After != nil {
 		p.HasAfter, p.AfterAt, p.AfterRef = true, f.After.At, f.After.Ref
@@ -418,15 +409,7 @@ func loadUnmarkedFailedRuns(ctx context.Context, tx db.TenantTx, env db.Environm
 	if err != nil {
 		return nil, fmt.Errorf("runs with error events: %w", err)
 	}
-	seen := map[string]bool{}
-	var out []string
-	for _, r := range append(marked, events...) {
-		if !seen[r] {
-			seen[r] = true
-			out = append(out, r)
-		}
-	}
-	return out, nil
+	return slicesx.Distinct(append(marked, events...), slicesx.Self), nil
 }
 
 // loadFacets are the distinct values the filter pickers offer, one past the cap.

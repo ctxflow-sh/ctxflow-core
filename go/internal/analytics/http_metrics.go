@@ -5,6 +5,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -57,7 +58,7 @@ func registerMetrics(a *api.API, svc *Service) {
 			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
-			out, err := svc.EnvironmentMetrics(ctx, ctxOf(t), in.EnvironmentID, MetricsQuery{Range: in.window(), Agent: nonEmpty(in.Agent)})
+			out, err := svc.EnvironmentMetrics(ctx, ctxOf(t), in.EnvironmentID, MetricsQuery{Range: in.window(), Agent: ptrx.NilIfZero(in.Agent)})
 			return &metricsOutput{Body: environmentMetricsBody(out)}, err
 		})
 	registerRead(a, environmentsTag, "getTurnMetrics", "metrics/turns", "Turns of an environment",

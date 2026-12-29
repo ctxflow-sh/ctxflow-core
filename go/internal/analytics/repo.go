@@ -425,15 +425,7 @@ func loadSourceVersions(ctx context.Context, tx db.TenantTx, env db.Environment,
 			aliases[r.SourceKey] = append(aliases[r.SourceKey], hashAlias{h, fact})
 		}
 	}
-	// A hash of a version points at that version (the earliest one when it is under two), unless it is itself the
-	// key of another one.
-	for id, forSource := range result {
-		for _, a := range aliases[id] {
-			if _, ok := forSource[a.hash]; !ok {
-				forSource[a.hash] = a.fact
-			}
-		}
-	}
+	addHashAliases(result, aliases)
 	return result, nil
 }
 
@@ -446,9 +438,4 @@ func versionFactOf(r SourceVersionsRow) VersionFacts {
 		fact.FirstSeenAt = new(wire.ISO(r.FirstAt))
 	}
 	return fact
-}
-
-type hashAlias struct {
-	hash string
-	fact VersionFacts
 }

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -39,6 +40,12 @@ var capSignals = []capSpec{
 	{SignalSourceReads, signalCatalog[SignalSourceReads].name, signalCatalog[SignalSourceReads].unlockedBy, true},
 	{SignalTargetSystem, "Target system", "Not collected by this version: there is no target-system connector", false},
 }
+
+// computedSignals are the signals this version collects, in the order of capSignals.
+var computedSignals = slicesx.Map(
+	slicesx.Filter(capSignals, func(c capSpec) bool { return c.collected }),
+	func(c capSpec) Signal { return c.id },
+)
 
 // unlockSpec is a metric, an omission kind or a view and the signals it needs.
 type unlockSpec struct {
@@ -110,7 +117,7 @@ func buildSignals(seen map[Signal]seenOf) []SignalCapability {
 			StoppedDaysAgo: days, EmitsOnChange: spec.id == SignalIndexWrites || spec.id == SignalSourceReads, Unlocks: unlocksOf(spec.id),
 		}
 		if present {
-			c.FirstSeen, c.LastSeen = isoOf(row.first), isoOf(row.last)
+			c.FirstSeen, c.LastSeen = wire.ISOPtr(row.first), wire.ISOPtr(row.last)
 		} else {
 			c.UnlockedBy = new(spec.unlockedBy)
 		}
@@ -144,7 +151,7 @@ func buildDerived(calls, reads, writes derivedSeen) []DerivedCapability {
 	seen := []derivedSeen{calls, reads, writes}
 	out := make([]DerivedCapability, 0, len(derivedCatalog))
 	for i, d := range derivedCatalog {
-		c := DerivedCapability{ID: d.id, Name: d.name, Side: d.side, Present: seen[i].Present, LastSeen: isoOf(seen[i].Last)}
+		c := DerivedCapability{ID: d.id, Name: d.name, Side: d.side, Present: seen[i].Present, LastSeen: wire.ISOPtr(seen[i].Last)}
 		if !seen[i].Present {
 			c.UnlockedBy = new(d.unlockedBy)
 		}

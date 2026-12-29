@@ -26,7 +26,6 @@ import { ApiError, errorMessage, errorStatus } from "@/lib/errors";
 import { evalsSettingsPath } from "@/lib/evals";
 import {
   defaultModelOf,
-  formatCount,
   isLive,
   providerAddress,
   reasonText,
@@ -44,6 +43,7 @@ import {
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { EvalsRunBody } from "@/generated/api/types.gen";
 import { estimateEvaluatorRun } from "@/generated/api/sdk.gen";
+import { DAY_MS, formatCount } from "@/lib/format";
 
 const props = defineProps<{
   projectId: string;
@@ -134,7 +134,7 @@ const connection = computed(
 );
 
 const period = computed(() => ({
-  from: new Date(anchor.value - Number(days.value) * 86_400_000).toISOString(),
+  from: new Date(anchor.value - Number(days.value) * DAY_MS).toISOString(),
   to: new Date(anchor.value).toISOString(),
 }));
 

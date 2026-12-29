@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"cmp"
-	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -335,12 +334,8 @@ func storableDrafts(drafts []spantext.Text, hashes *int) error {
 
 // startMillis is the start of a span from its startTimeUnixNano in milliseconds; 0 when it did not say.
 func startMillis(span Span) int64 {
-	n, _ := new(big.Int).SetString(span.StartTimeUnixNano, 10)
-	ms := new(big.Int).Quo(n, big.NewInt(1_000_000))
-	if ms.Sign() > 0 && ms.IsInt64() {
-		return ms.Int64()
-	}
-	return 0
+	ms, _ := ledger.NanosToMillis(span.StartTimeUnixNano)
+	return ms
 }
 
 type batchBuilder struct {

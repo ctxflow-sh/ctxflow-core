@@ -7,10 +7,13 @@
 import { RouterLink } from "vue-router";
 import { CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
-import { displayName } from "#shared/display-name";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { formatDateTime, formatSpan, plural } from "@/lib/format";
-import { NOT_THROUGH_HINT } from "@/lib/pipeline-list";
+import {
+  NOT_THROUGH_HINT,
+  pipelineRunName,
+  pipelineRunState,
+} from "@/lib/pipeline-list";
 import {
   Table,
   TableBody,
@@ -34,43 +37,23 @@ defineProps<{
   rowTo: (row: PipelineRunSummary) => RouteLocationRaw;
 }>();
 
-const nameOf = (r: PipelineRunSummary) =>
-  displayName({
-    kind: "pipeline",
-    sdkName: r.name,
-    stepNames: r.stepNames,
-    stepNameCount: r.stepNameCount,
-    startedAt: r.startedAt,
-  });
 const duration = (r: PipelineRunSummary): string =>
   r.open || r.endedAt === null
     ? "open"
     : (formatSpan(r.startedAt, r.endedAt) ?? "n/a");
-/** Failed wins over open: a failed step is what the reader needs first. */
+const STATE_LOOK = {
+  failed: { icon: CircleX, tone: "text-destructive" },
+  open: { icon: Hourglass, tone: "text-muted-foreground" },
+  ok: { icon: CircleCheck, tone: "text-success" },
+};
 function statusOf(r: PipelineRunSummary) {
-  if (r.status === "failed") {
-    return {
-      icon: CircleX,
-      tone: "text-destructive",
-      word: r.failedSteps > 0 ? `${r.failedSteps} failed` : "failed",
-      key: "failed",
-    };
-  }
-  if (r.open) {
-    return {
-      icon: Hourglass,
-      tone: "text-muted-foreground",
-      word: "open",
-      key: "open",
-    };
-  }
-  return { icon: CircleCheck, tone: "text-success", word: "ok", key: "ok" };
+  const state = pipelineRunState(r);
+  return { ...state, ...STATE_LOOK[state.key] };
 }
 function secondary(r: PipelineRunSummary): string {
-  const traces = r.traceCount === 1 ? "trace" : "traces";
   const parts = [
     r.parentName === null ? null : `child of ${r.parentName}`,
-    r.traceCount > 0 ? `${r.traceCount} ${traces}` : null,
+    r.traceCount > 0 ? plural(r.traceCount, "trace") : null,
   ];
   return parts.filter((p) => p !== null).join(" · ");
 }
@@ -110,13 +93,17 @@ function secondary(r: PipelineRunSummary): string {
             :to="rowTo(r)"
             class="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline max-md:line-clamp-2 max-md:whitespace-normal"
             :class="
-              nameOf(r).origin === 'derived' ? 'text-muted-foreground' : ''
+              pipelineRunName(r).origin === 'derived'
+                ? 'text-muted-foreground'
+                : ''
             "
             data-testid="pipeline-link"
           >
-            <span data-testid="pipeline-name" :data-origin="nameOf(r).origin">{{
-              nameOf(r).label
-            }}</span>
+            <span
+              data-testid="pipeline-name"
+              :data-origin="pipelineRunName(r).origin"
+              >{{ pipelineRunName(r).label }}</span
+            >
           </RouterLink>
           <span
             v-if="secondary(r) !== ''"

@@ -13,7 +13,7 @@ import (
 func Run(ctx context.Context, pool *db.Pool, c tenant.Context, projectID string, snapshot bool, fn func(context.Context, db.TenantTx) error) error {
 	scope := db.Options{Snapshot: snapshot, ProjectID: projectID, LimitProjectID: c.ProjectID}
 	return db.WithTenant(ctx, pool, c.TenantID, scope, func(ctx context.Context, tx db.TenantTx) error {
-		err := require(ctx, tx, c.TenantID, projectID)
+		err := Require(ctx, tx, c.TenantID, projectID)
 		if err == nil {
 			err = fn(ctx, tx)
 		}

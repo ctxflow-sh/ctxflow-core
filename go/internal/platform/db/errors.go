@@ -10,7 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
-// ErrNoRows is returned by a single-row query (sqlc :one, CollectOne) that found nothing. It is pgx's error,
+// ErrNoRows is returned by a single-row query (sqlc :one) that found nothing. It is pgx's error,
 // re-exported so that repos do not import pgx.
 var ErrNoRows = pgx.ErrNoRows
 

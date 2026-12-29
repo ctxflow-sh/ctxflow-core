@@ -5,7 +5,7 @@
  * equivalent of the lit path on the graph.
  */
 import { ArrowRight, OctagonMinus, RefreshCw, X } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
@@ -17,6 +17,7 @@ import type {
   AnalyticsPipelineRunGraph as PipelineRunGraph,
   AnalyticsRunItemPath as RunItemPath,
 } from "@/generated/api/types.gen";
+import { useToggleSet } from "@/composables/useToggleSet";
 
 const props = defineProps<{
   picked: PickedItem;
@@ -34,7 +35,7 @@ defineEmits<{ clear: []; retry: [] }>();
 const pathOf = useEnvPathOf();
 /** Executions shown per step before "+N". */
 const LINKS = 3;
-const open = ref(new Set<string>());
+const { open, toggle } = useToggleSet();
 
 const name = computed(
   () =>
@@ -52,12 +53,6 @@ const steps = computed(() => {
     executions: p.executions.filter((e) => e.node === node),
   }));
 });
-function toggle(node: string): void {
-  const next = new Set(open.value);
-  if (next.has(node)) next.delete(node);
-  else next.add(node);
-  open.value = next;
-}
 </script>
 
 <template>

@@ -1,7 +1,6 @@
 /** A share as a tile says it, green when nothing is wrong. */
 import type { AnalyticsRatio as Ratio } from "@/generated/api/types.gen";
-import { formatRatio } from "./format";
-import { formatCount } from "./overview";
+import { formatCount, formatRatio } from "./format";
 import type { StateTone } from "./state-tone";
 
 /** The value, sub-line, bar and tone of `value` over `unit`s; `bad` is the tone above 0. */

@@ -11,8 +11,10 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -63,12 +65,12 @@ func (s *Service) CreateDefaultFields(ctx context.Context, tx db.TenantTx, tenan
 
 // inProject runs fn in a transaction on a live project of the caller; NOT_FOUND for any other project.
 func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID string, o db.Options, fn func(context.Context, db.TenantTx) error) error {
-	if !storable(projectID) {
+	if !textx.IsStorable(projectID) {
 		return apierr.NewNotFound(projectNotFoundMessage)
 	}
 	o.ProjectID, o.LimitProjectID = projectID, c.ProjectID
 	return db.WithTenant(ctx, s.pool, c.TenantID, o, func(ctx context.Context, tx db.TenantTx) error {
-		if err := requireProject(ctx, tx, c.TenantID, projectID); err != nil {
+		if err := projectscope.Require(ctx, tx, c.TenantID, projectID); err != nil {
 			return err
 		}
 		return fn(ctx, tx)
@@ -77,7 +79,7 @@ func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID str
 
 // onField is inProject for a use case on one field: an id the database cannot hold is a field that does not exist.
 func (s *Service) onField(ctx context.Context, c tenant.Context, projectID, configID string, fn func(context.Context, db.TenantTx) error) error {
-	if !storable(configID) {
+	if !textx.IsStorable(configID) {
 		return apierr.NewNotFound(fieldNotFoundMessage)
 	}
 	return s.inProject(ctx, c, projectID, db.Options{}, fn)
@@ -109,13 +111,13 @@ func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID s
 	if err := checkStorable("description", f.Description); err != nil {
 		return ScoreConfig{}, err
 	}
-	ent, err := s.ent.Entitlements(ctx, c.TenantID)
+	effective, err := s.FieldLimits(ctx, c.TenantID)
 	if err != nil {
 		return ScoreConfig{}, err
 	}
 	createdBy := c.AuditRef()
 	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		position, err := checkRoom(ctx, tx, limits.Effective(ent.Limits), c.TenantID, projectID)
+		position, err := checkRoom(ctx, tx, effective, c.TenantID, projectID)
 		if err != nil {
 			return err
 		}
@@ -182,7 +184,7 @@ func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID,
 
 // RestoreField brings an archived field back; it counts against the limit again. An active field stays as it is.
 func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
-	ent, err := s.ent.Entitlements(ctx, c.TenantID)
+	effective, err := s.FieldLimits(ctx, c.TenantID)
 	if err != nil {
 		return ScoreConfig{}, err
 	}
@@ -195,7 +197,7 @@ func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID,
 		if err != nil || out.ArchivedAt == nil {
 			return err
 		}
-		if _, err := checkRoom(ctx, tx, limits.Effective(ent.Limits), c.TenantID, projectID); err != nil {
+		if _, err := checkRoom(ctx, tx, effective, c.TenantID, projectID); err != nil {
 			return err
 		}
 		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID})

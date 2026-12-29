@@ -90,7 +90,7 @@ func staleContextResult(ctx context.Context, tx db.TenantTx, env db.Environment,
 		return staleContextMetric(base, *given), nil
 	}
 	scope := StaleContextScope{From: &q.From, To: &q.To, Agent: q.Agent}
-	agg, err := staleContextAggregate(ctx, tx, env, scope, StaleContextOptions{})
+	agg, err := aggregateStaleContext(ctx, tx, env, scope, StaleContextOptions{}, nil)
 	if err != nil {
 		return MetricResult{}, err
 	}

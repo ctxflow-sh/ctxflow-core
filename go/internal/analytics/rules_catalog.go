@@ -20,12 +20,6 @@ const (
 	SignalTargetSystem Signal = "target-system"
 )
 
-// computedSignals are the signals this version computes, in the order the API lists them.
-var computedSignals = []Signal{
-	SignalAgentTurns, SignalIdentity, SignalTools, SignalRetrievalIDs, SignalItemMetadata, SignalItemHash,
-	SignalIndexWrites, SignalSourceReads,
-}
-
 // signalSpec is what a signal is and the integration that unlocks it.
 type signalSpec struct {
 	name       string

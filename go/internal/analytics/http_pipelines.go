@@ -5,6 +5,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
 const pipelinesTag = "Pipelines"
@@ -135,7 +136,7 @@ func registerPipelines(a *api.API, svc *Service) {
 		"The lineage of one item inside the run, both ways: the items it derives from and the items derived from it, with the nodes, edges and step executions on the path "+
 			"and where the path stops with no step that takes the item.", false,
 		func(ctx context.Context, t guard.Tenant, in *runItemPathInput) (*runItemPathOutput, error) {
-			out, err := svc.PipelineRunItemPath(ctx, ctxOf(t), in.EnvironmentID, in.RunRef, in.Kind, in.Ref, optText(in.Version))
+			out, err := svc.PipelineRunItemPath(ctx, ctxOf(t), in.EnvironmentID, in.RunRef, in.Kind, in.Ref, ptrx.NilIfZero(in.Version))
 			return &runItemPathOutput{Body: out}, err
 		})
 }

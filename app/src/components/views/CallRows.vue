@@ -5,7 +5,7 @@
  */
 
 import { RouterLink } from "vue-router";
-import { ref, watch, nextTick, useId } from "vue";
+import { watch, nextTick, useId } from "vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { ChevronRight, Wrench } from "@lucide/vue";
 import CopyId from "@/components/app/CopyId.vue";
@@ -16,13 +16,10 @@ import { formatMs } from "@/lib/format";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import { NOT_RECEIVED, type CallTexts, type TextsOf } from "@/lib/turn-text";
-import {
-  declaredText,
-  hasActivity,
-  toolLabel,
-  type CallRow,
-} from "@/lib/turn-view";
+import { declaredText, hasActivity, toolLabel } from "@/lib/operation-text";
+import type { CallRow } from "@/lib/turn-rows";
 import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
+import { useToggleSet } from "@/composables/useToggleSet";
 
 const props = defineProps<{
   rows: CallRow[];
@@ -42,7 +39,7 @@ function textOf(
 }
 
 const pathOf = useEnvPathOf();
-const open = ref(new Set<string>());
+const { open, toggle } = useToggleSet();
 const uid = useId();
 const detailId = (id: string): string => `call-detail-${uid}-${id}`;
 
@@ -64,12 +61,6 @@ watch(
   },
   { immediate: true },
 );
-function toggle(id: string): void {
-  const next = new Set(open.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  open.value = next;
-}
 </script>
 
 <template>

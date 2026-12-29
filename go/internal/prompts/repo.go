@@ -9,6 +9,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 )
 
 // The messages of the errors of the prompts.
@@ -110,7 +111,7 @@ func requirePrompt(ctx context.Context, tx db.TenantTx, tenantID, projectID, id 
 
 // requireEnvironment is NOT_FOUND when the project has no such live environment.
 func requireEnvironment(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) error {
-	if !storable(id) {
+	if !textx.IsStorable(id) {
 		return apierr.NewNotFound(environmentNotFoundMessage)
 	}
 	exists, err := queries(tx).EnvironmentExists(ctx, EnvironmentExistsParams{TenantID: tenantID, ProjectID: projectID, ID: id})

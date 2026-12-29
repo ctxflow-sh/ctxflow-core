@@ -1,11 +1,8 @@
 package analytics
 
 import (
-	"fmt"
 	"math"
-	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -154,28 +151,6 @@ func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*
 			}
 		}
 		out.Kinds[i] = k
-	}
-	return out
-}
-
-// staleContextUnavailableOf is why stale context cannot be shown (no item has a known state) and what unlocks it; nil when it can.
-func staleContextUnavailableOf(c StaleContextCoverage) *unavailability {
-	if c.Known > 0 {
-		return nil
-	}
-	if c.Total == 0 {
-		return &unavailability{reason: "Nothing to count: no retrieved item in this slice"}
-	}
-	details := make([]string, 0, len(c.Unknown)+1)
-	for _, u := range c.Unknown {
-		details = append(details, fmt.Sprintf("%d %s", u.Count, u.ReasonCode))
-	}
-	if c.Ambiguous > 0 {
-		details = append(details, fmt.Sprintf("%d ambiguous", c.Ambiguous))
-	}
-	out := &unavailability{reason: fmt.Sprintf("No retrieved item has a known source state (0 of %d): %s", c.Total, strings.Join(details, ", "))}
-	if len(c.Unknown) > 0 {
-		out.unlockedBy = c.Unknown[0].UnlockedBy
 	}
 	return out
 }
@@ -340,22 +315,8 @@ func staleOmissionOf(v TurnView, s staleItem) Omission {
 	if call := v.Trace.ByID[s.CallSpanID]; call != nil {
 		seqs = append(seqs, call.Seq)
 	}
-	o.Evidence = OmissionEvidence{ToolCallIDs: []string{s.CallSpanID}, ContextItemRefs: []string{s.ItemRef}, EvidenceIDs: sortedUnique(seqs)}
+	o.Evidence = OmissionEvidence{ToolCallIDs: []string{s.CallSpanID}, ContextItemRefs: []string{s.ItemRef}, EvidenceIDs: uniqSorted(seqs)}
 	return o
-}
-
-// sortedUnique is the numbers once each, ascending.
-func sortedUnique(xs []int64) []int64 {
-	set := make(map[int64]bool, len(xs))
-	out := make([]int64, 0, len(xs))
-	for _, x := range xs {
-		if !set[x] {
-			set[x] = true
-			out = append(out, x)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // Tool stats -------------------------------------------------------------------------------------------------------

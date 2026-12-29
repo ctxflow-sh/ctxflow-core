@@ -1,7 +1,7 @@
 /** The texts of a turn matched to the rows the turn view shows. */
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
 import { formatBytes, plural, utf8Bytes } from "@/lib/format";
-import type { CallRow } from "@/lib/turn-view";
+import type { CallRow } from "@/lib/turn-rows";
 import type {
   AnalyticsTextValue as TextValue,
   AnalyticsToolCallText as ToolCallText,

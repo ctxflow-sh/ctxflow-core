@@ -13,7 +13,8 @@ import type {
   AnalyticsPipelineMetricsBody as PipelineMetrics,
 } from "@/generated/api/types.gen";
 import type { KpiLinks } from "@/lib/health-data";
-import { formatCount, outsideNote, type BlockRead } from "@/lib/overview";
+import { outsideNote, type BlockRead } from "@/lib/overview";
+import { formatCount } from "@/lib/format";
 
 const props = defineProps<{
   health: BlockRead<Health>;

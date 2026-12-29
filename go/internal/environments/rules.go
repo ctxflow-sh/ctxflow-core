@@ -1,6 +1,11 @@
 package environments
 
-import "time"
+import (
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+)
 
 // The states of the ingest of an environment, in priority order: a pending key rejection, no live key and no data, then
 // the state of the agent.
@@ -41,27 +46,6 @@ var stoppable = []struct{ id, name string }{
 	{signalRetrievalID, "Retrieval with IDs"},
 	{signalItemMeta, "Item metadata"},
 	{signalItemHash, "Item content hash"},
-}
-
-// Kinds of environment.
-const (
-	kindDevelopment = "development"
-	kindStaging     = "staging"
-	kindProduction  = "production"
-	kindOther       = "other"
-)
-
-// kindOf is the kind of an environment from its slug (dev, staging and prod are the defaults of every project).
-func kindOf(slug string) string {
-	switch slug {
-	case "dev":
-		return kindDevelopment
-	case "staging":
-		return kindStaging
-	case "prod":
-		return kindProduction
-	}
-	return kindOther
 }
 
 // keySummary is a key as far as the status of an environment needs it.
@@ -197,17 +181,13 @@ func statusOf(slug string, keys []keySummary, seen map[string]time.Time, canRead
 		state = stateNoKey
 	}
 	return status{
-		kind: kindOf(slug), state: state, agent: agent, ingestion: ingestion, rejection: worst,
+		kind: apikeys.EnvironmentKind(slug), state: state, agent: agent, ingestion: ingestion, rejection: worst,
 		stopped: stoppedSignals(seen), activeKeys: active,
 	}
 }
 
-// canReadKeys reports whether the role may read API keys: only then does the status say which key was rejected. Every
-// role of an organization may.
+// canReadKeys reports whether the role may read API keys: only then does the status say which key was rejected.
 func canReadKeys(role string) bool {
-	switch role {
-	case "owner", "admin", "member", "viewer":
-		return true
-	}
-	return false
+	r, ok := auth.ParseRole(role)
+	return ok && r.Allows(auth.Permissions{"apiKey": {"read"}})
 }

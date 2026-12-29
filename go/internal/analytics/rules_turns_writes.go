@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -106,7 +107,7 @@ func recordWritesOf(r *DetailSpan, refs []artifactRef, toolSpanRef string) []rec
 			id = strings.TrimPrefix(a.ref, prefix)
 		}
 		out[i] = recordWrite{
-			sourceID: a.ref, dataSource: r.ObsDataSource, recordID: id, version: a.version, writer: valueOr(r.ServiceName, ""),
+			sourceID: a.ref, dataSource: r.ObsDataSource, recordID: id, version: a.version, writer: textOr(r.ServiceName, ""),
 			observedAt: observed.Truncate(time.Millisecond), spanRef: r.SpanID, spanSeq: r.Seq, toolSpanRef: toolSpanRef,
 		}
 	}
@@ -191,7 +192,7 @@ func stepsInside(spanRef string, tree stepTree) []depthStep {
 func writeView(w recordWrite, tool *callStart, place turnPlace, tree stepTree) RecordWriteView {
 	link := trace.SpanLinkOf(place.envID, place.traceID, w.spanRef, w.spanSeq)
 	view := RecordWriteView{
-		SourceID: w.sourceID, Source: valueOr(w.dataSource, ""), ID: w.recordID, Version: w.version, Writer: w.writer,
+		SourceID: w.sourceID, Source: textOr(w.dataSource, ""), ID: w.recordID, Version: w.version, Writer: w.writer,
 		ObservedAt: wire.ISO(w.observedAt), Span: &link, Steps: []WriteStepView{},
 	}
 	if own := tree.byRef[w.spanRef]; own != nil {
@@ -214,12 +215,5 @@ type activityNodes struct {
 }
 
 func (a *activityNodes) done() CallActivity {
-	return CallActivity{Operations: doneAll(a.ops), Writes: nonNilWrites(a.writes), Transport: doneAll(a.transport)}
-}
-
-func nonNilWrites(w []RecordWriteView) []RecordWriteView {
-	if w == nil {
-		return []RecordWriteView{}
-	}
-	return w
+	return CallActivity{Operations: doneAll(a.ops), Writes: slicesx.NonNil(a.writes), Transport: doneAll(a.transport)}
 }

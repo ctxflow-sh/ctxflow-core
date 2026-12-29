@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -111,8 +112,6 @@ const (
 	declaredVersionKey = "ctxflow.source_version"
 	declaredHashKey    = "ctxflow.source_hash"
 	noVersion          = "unversioned"
-	maxKeyLength       = 256
-	hashedKeyPrefix    = "sha256:"
 )
 
 // declaredValue is the value of a declared source attribute; nil when absent or empty.
@@ -203,7 +202,7 @@ func indexEventsOf(writes []chunkWrite) map[string][]indexEvt {
 		}
 		at := epochMicros(w.At)
 		e := indexEvt{
-			seq: w.Seq, extraSeqs: []int64{}, indexName: deref(w.ServiceName), chunkID: w.ChunkID, op: op,
+			seq: w.Seq, extraSeqs: []int64{}, indexName: ptrx.Or(w.ServiceName), chunkID: w.ChunkID, op: op,
 			observedAt: at, windowStart: at, version: w.SourceVersion, sourceHash: w.SourceHash,
 		}
 		if w.KeySeq != nil {
@@ -220,13 +219,6 @@ func indexEventsOf(writes []chunkWrite) map[string][]indexEvt {
 
 // epochMicros is a time of the read in microseconds.
 func epochMicros(at float64) int64 { return int64(at + 0.5) }
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
 
 // sourceGroups are the events of one source, by source name, in the order the names first appear.
 type sourceGroups struct {
@@ -263,7 +255,7 @@ func documentEventsOf(reads []documentRead) map[string]*sourceGroups {
 		}
 		at := epochMicros(r.At)
 		e := sourceEvt{
-			seq: r.Seq, sourceName: deref(r.ServiceName), sourceID: wire.BoundKey(r.SourceID), kind: "document", op: "update",
+			seq: r.Seq, sourceName: ptrx.Or(r.ServiceName), sourceID: wire.BoundKey(r.SourceID), kind: "document", op: "update",
 			origin: "pipeline", level: levelVersionsOnly, observedAt: at, windowStart: at,
 		}
 		if deleted {
@@ -285,7 +277,7 @@ func recordEventsOf(writes []lineageRecordWrite) map[string]*sourceGroups {
 	for _, w := range writes {
 		at := epochMicros(w.At)
 		pushSource(out, sourceEvt{
-			seq: w.Seq, sourceName: deref(w.ServiceName), sourceID: w.Ref, kind: "record", op: "update", origin: "pipeline",
+			seq: w.Seq, sourceName: ptrx.Or(w.ServiceName), sourceID: w.Ref, kind: "record", op: "update", origin: "pipeline",
 			level: levelVersionsOnly, observedAt: at, windowStart: at, version: w.Version,
 		}, "")
 	}

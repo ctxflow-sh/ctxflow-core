@@ -6,6 +6,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // ConversationScoresQuery names the conversation (or the turn that has none) and the page of its answers.
@@ -69,7 +70,7 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 	}
 	out.PrincipalRef = firstEndUser(thread.turns)
 	if len(thread.turns) > 0 {
-		out.Agent, out.StartedAt = agentRefOfTurn(thread.turns[0]), isoPtr(thread.turns[0].Turn.StartedAt)
+		out.Agent, out.StartedAt = agentRefOfTurn(thread.turns[0]), wire.ISOPtr(thread.turns[0].Turn.StartedAt)
 	}
 	places, more := answerPage(thread.turns, scored, q.ScoredOnly, start, q.Limit)
 	out.Items, err = s.answersAt(ctx, tx, env, thread.turns, places)

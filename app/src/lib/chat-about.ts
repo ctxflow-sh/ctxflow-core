@@ -1,6 +1,6 @@
 /** Who a conversation is with and how long it is, as the row above its tabs says it. */
 import { conversationsTo, type ChatAbout } from "@/lib/chat-links";
-import { agentLabel } from "@/lib/format";
+import { agentLabel, plural } from "@/lib/format";
 import type { PathOf } from "@/lib/trace-links";
 import type { SignalId } from "#shared/capabilities";
 import type { AnalyticsChatBody } from "@/generated/api/types.gen";
@@ -46,7 +46,7 @@ export function chatAbout(
   }
   parts.push({
     id: "turns",
-    text: `${head.turnCount} ${head.turnCount === 1 ? "turn" : "turns"}`,
+    text: plural(head.turnCount, "turn"),
   });
   return parts;
 }

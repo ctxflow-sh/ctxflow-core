@@ -3,6 +3,7 @@ package projection
 import (
 	"math"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -59,7 +60,7 @@ func intList(a *Attributes, key string) ([]intItem, bool) {
 		if s, isText := v.(string); isText && intTextRe.MatchString(s) {
 			n, isNumber = jsNumber(s), true
 		}
-		if isNumber && isSafeInteger(n) {
+		if isNumber && jsnum.IsSafeInteger(n) {
 			out[i] = intItem{value: int(n), ok: true}
 		}
 	}

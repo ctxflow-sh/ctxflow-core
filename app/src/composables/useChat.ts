@@ -3,6 +3,7 @@ import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { getChatInfiniteQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
 import { getChat } from "@/generated/api/sdk.gen";
 import type { AnalyticsChatBody } from "@/generated/api/types.gen";
+import { cursorPages } from "@/lib/cursor-pages";
 
 /** What a chat is of: exactly one of the three. */
 export type ChatSource =
@@ -27,30 +28,21 @@ export function useChat(
           path: { environmentId },
           query: { ...from, limit: PAGE, ownScores: true },
         }),
-        queryFn: async ({
-          pageParam,
-          signal,
-        }: {
-          pageParam: string | undefined;
-          signal: AbortSignal;
-        }) =>
-          (
-            await getChat({
-              path: { environmentId },
-              query: {
-                ...from,
-                limit: PAGE,
-                // A chat shows the annotations of the person who reads it; the others are asked for apart.
-                ownScores: true,
-                ...(pageParam === undefined ? {} : { cursor: pageParam }),
-              },
-              signal,
-              throwOnError: true,
-            })
-          ).data,
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (last: AnalyticsChatBody) =>
-          last.nextCursor ?? undefined,
+        ...cursorPages(async (at, signal) => {
+          const { data } = await getChat({
+            path: { environmentId },
+            query: {
+              ...from,
+              limit: PAGE,
+              // A chat shows the annotations of the person who reads it; the others are asked for apart.
+              ownScores: true,
+              ...at,
+            },
+            signal,
+            throwOnError: true,
+          });
+          return data;
+        }),
         getPreviousPageParam: (first: AnalyticsChatBody) =>
           first.prevCursor ?? undefined,
         enabled: from !== null,

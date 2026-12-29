@@ -8,14 +8,11 @@ import (
 )
 
 // The `stale_context` omissions of some turns: the retrieved items whose source was deleted or changed when they were
-// retrieved. The verdicts come from the lineage engine through the seam of lineage_iface.go.
-
-// evaluateFunc judges retrieved items (evaluateItems; a test double in a throwaway test).
-type evaluateFunc func(ctx context.Context, tx db.TenantTx, env db.Environment, items []LineageItem) ([]EvaluatedItem, error)
+// retrieved. The verdicts come from the lineage engine (evaluateWith).
 
 // staleOmissionsOf is the `stale_context` omissions of the turns, by turn ref. The turns that need none are absent.
 func staleOmissionsOf(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView) (map[string][]Omission, error) {
-	stale, err := staleItemsOf(ctx, tx, env, views, evaluateItems)
+	stale, err := staleItemsOf(ctx, tx, env, views)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +34,7 @@ type itemOwner struct {
 // staleItemsOf is the stale items of the turns by turn ref: one per chunk of a turn (the one that declares the most),
 // judged at the start of its call. A synthesized turn with no client call has none. The items of all the turns are
 // judged together, so the events are read once.
-func staleItemsOf(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView, evaluate evaluateFunc) (map[string][]staleItem, error) {
+func staleItemsOf(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView) (map[string][]staleItem, error) {
 	out := map[string][]staleItem{}
 	type turn struct {
 		v     TurnView
@@ -68,7 +65,7 @@ func staleItemsOf(ctx context.Context, tx db.TenantTx, env db.Environment, views
 	if len(subjects) == 0 {
 		return out, nil
 	}
-	evaluated, err := evaluate(ctx, tx, env, subjects)
+	evaluated, err := evaluateWith(ctx, tx, env, subjects, nil)
 	if err != nil {
 		return nil, err
 	}

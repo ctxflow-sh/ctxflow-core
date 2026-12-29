@@ -20,7 +20,7 @@ import {
   itemKeyOf,
   sourceMoved,
   type ChunkRow,
-} from "@/lib/turn-view";
+} from "@/lib/turn-rows";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { useToggleSet } from "@/composables/useToggleSet";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";

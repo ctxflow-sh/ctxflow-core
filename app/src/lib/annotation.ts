@@ -19,13 +19,19 @@ export type ScoreTarget = { traceId: string } | { conversationRef: string };
 export const targetKey = (target: ScoreTarget): string =>
   "traceId" in target ? target.traceId : target.conversationRef;
 
-/** The scores given to the whole target, not to a span or a document of it, by field. */
+/** A score given to the whole target, not to a span or a document of it. */
+const ofWholeTarget = (s: ScoreBody): boolean =>
+  s.spanId === null && s.itemRef === null;
+
+/** The scores given to the whole target, by field. */
 export const byField = (scores: readonly ScoreBody[]): Map<string, ScoreBody> =>
-  new Map(
-    scores
-      .filter((s) => s.spanId === null && s.itemRef === null)
-      .map((s) => [s.fieldId, s]),
-  );
+  new Map(scores.filter(ofWholeTarget).map((s) => [s.fieldId, s]));
+
+/** False for a saved score that a write of `fields` replaces: one of the whole target, of one of them. */
+export const keptAfterWrite = (
+  s: ScoreBody,
+  fields: ReadonlySet<string>,
+): boolean => !ofWholeTarget(s) || !fields.has(s.fieldId);
 
 /** The saved value of a field; undefined when it has none. */
 export function valueIn(

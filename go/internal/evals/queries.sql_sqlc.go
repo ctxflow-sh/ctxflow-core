@@ -150,23 +150,6 @@ func (q *Queries) LockScoreConfigs(ctx context.Context, key string) error {
 	return err
 }
 
-const projectExists = `-- name: ProjectExists :one
-SELECT EXISTS (SELECT 1 FROM project WHERE tenant_id = $1 AND id = $2) AS found
-`
-
-type ProjectExistsParams struct {
-	TenantID string
-	ID       string
-}
-
-// True when the project is live (the row policy hides a deleted one). tenant_id stays in the predicate next to the policy.
-func (q *Queries) ProjectExists(ctx context.Context, arg ProjectExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, projectExists, arg.TenantID, arg.ID)
-	var found bool
-	err := row.Scan(&found)
-	return found, err
-}
-
 const scoreConfigTotals = `-- name: ScoreConfigTotals :one
 SELECT count(*) FILTER (WHERE archived_at IS NULL) AS active, (coalesce(max(position), -1) + 1)::int AS next_position
 FROM score_config

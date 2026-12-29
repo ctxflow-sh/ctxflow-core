@@ -9,6 +9,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
@@ -156,13 +157,8 @@ func (s *Service) List(ctx context.Context, v Viewer, q Query) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{}
-	if len(events) > q.Limit {
-		events = events[:q.Limit]
-		page.NextCursor = ptrx.NilIfZero(encodeCursor(events[q.Limit-1]))
-	}
-	page.Items = append(items, events...)
-	return page, nil
+	page := pagecursor.Cut(events, q.Limit, encodeCursor)
+	return Page{Items: append(items, page.Items...), NextCursor: page.Next}, nil
 }
 
 // eventScope is what one query of events reaches: an organization, or with no tenant the personal events of the viewer

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // MemberUser is a member with the public fields of its user.
@@ -88,11 +89,7 @@ func listMembersOf(ctx context.Context, tx db.Handle, organizationID string, lim
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
 	}
-	out := make([]MemberUser, len(rows))
-	for i, r := range rows {
-		out[i] = MemberUser(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r ListMembersRow) MemberUser { return MemberUser(r) }), nil
 }
 
 func countMembersOf(ctx context.Context, tx db.Handle, organizationID string) (int64, error) {
@@ -120,11 +117,7 @@ func lockTransfer(ctx context.Context, tx db.Handle, organizationID, userID, mem
 	if err != nil {
 		return nil, fmt.Errorf("lock members: %w", err)
 	}
-	out := make([]memberRow, len(rows))
-	for i, r := range rows {
-		out[i] = memberRow(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r LockTransferMembersRow) memberRow { return memberRow(r) }), nil
 }
 
 func invitationByID(ctx context.Context, tx db.Handle, id string) (Invitation, bool, error) {

@@ -188,12 +188,7 @@ const (
 	maxTextBody = 2 << 20
 )
 
-func operation(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
-	return api.Operation{
-		ID: id, Method: method, Path: path, Tags: []string{"Prompts"}, Summary: summary, Description: description,
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false}, Errors: errs,
-	}
-}
+var operation = api.ProjectOperations("Prompts")
 
 // What the MCP server says about where the ids of a tool come from.
 const (

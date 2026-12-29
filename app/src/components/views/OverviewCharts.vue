@@ -19,7 +19,6 @@ import {
   coveredText,
   daySpan,
   formatCompact,
-  formatCount,
   formatTokens,
   tokenSeries,
   tokenSum,
@@ -29,7 +28,7 @@ import {
   type TokenGroupBy,
   type TurnGroupBy,
 } from "@/lib/overview";
-import { plural } from "@/lib/format";
+import { formatCount, plural } from "@/lib/format";
 
 const props = defineProps<{
   turns: BlockRead<TurnMetrics>;

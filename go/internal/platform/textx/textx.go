@@ -18,3 +18,6 @@ func Storable(s string, maxBytes int) string {
 	}
 	return s[:cut]
 }
+
+// IsStorable reports whether a text column takes s as it is: valid UTF-8 with no NUL.
+func IsStorable(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }

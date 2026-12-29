@@ -251,11 +251,6 @@ export function promptName(
   return e.version === undefined ? "ctxflow prompt" : "Project prompt";
 }
 
-/** Whole numbers with thousands separators. */
-export function formatCount(n: number): string {
-  return n.toLocaleString("en-US");
-}
-
 /**
  * The default model of a judge: what a run is offered (`use`), or why the one that was set cannot be used (`note`).
  */

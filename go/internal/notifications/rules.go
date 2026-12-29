@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -18,7 +17,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
@@ -199,25 +198,11 @@ type position struct {
 	ID string    `json:"i"`
 }
 
-func encodeCursor(n Notification) string {
-	raw, err := json.Marshal(position{At: n.LastAt, ID: n.ID})
-	if err != nil {
-		return "" // unreachable: a time of the database and a string
-	}
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
+func encodeCursor(n Notification) string { return pagecursor.Encode(position{At: n.LastAt, ID: n.ID}) }
 
 // decodeCursor reads a cursor; "" is the start of the list.
 func decodeCursor(cursor string) (position, error) {
-	var p position
-	if cursor == "" {
-		return p, nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || json.Unmarshal(raw, &p) != nil || !isEventID(p.ID) || p.At.IsZero() {
-		return position{}, apierr.NewValidation([]apierr.ValidationIssue{{Message: "invalid cursor", Path: []any{"cursor"}}})
-	}
-	return p, nil
+	return pagecursor.Decode(cursor, position{}, func(p position) bool { return isEventID(p.ID) && !p.At.IsZero() })
 }
 
 // compareEvents orders events by the last time they happened, newest first, then by id.

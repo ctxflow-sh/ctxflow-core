@@ -354,12 +354,7 @@ func notMeasuredOf(unavailableFigures map[string]bool, present map[Signal]bool) 
 
 // isCollected is whether this version collects the signal.
 func isCollected(s Signal) bool {
-	for _, c := range capSignals {
-		if c.id == s {
-			return c.collected
-		}
-	}
-	return false
+	return slices.Contains(computedSignals, s)
 }
 
 // sortAttention orders the rows by tone rank, keeping the order inside a kind.

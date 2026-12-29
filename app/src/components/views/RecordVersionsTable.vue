@@ -25,7 +25,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import { writtenVersion } from "@/lib/turn-view";
+import { writtenVersion } from "@/lib/operation-text";
 import type { AnalyticsRecordVersionsPage as RecordVersionsPage } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();

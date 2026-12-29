@@ -105,6 +105,8 @@ const openedWhat = computed(() =>
 /** The control that asked for the panel: the focus goes back to it when the sheet closes. */
 let asker: HTMLElement | null = null;
 const panelElement = ref<HTMLElement | null>(null);
+/** The panel of the selected answer, in the side column or in the sheet. */
+const answerPanel = ref<InstanceType<typeof ChatPanel> | null>(null);
 /** Counts what the person picked: a move that had to wait gives way to it. */
 let choices = 0;
 function show(traceId: string): void {
@@ -430,11 +432,7 @@ function save(): void {
   if (turn === undefined || !annotate.value || !isAnswerable(turn)) return;
   if (props.blocked !== undefined || refuses()) return;
   if (!drafts.touched().includes(turn.traceId)) return void next();
-  document
-    .querySelector<HTMLElement>(
-      '[data-testid="chat-answer-scores"] [data-testid="annotation-save"]',
-    )
-    ?.click();
+  answerPanel.value?.pressSave();
 }
 
 /** Answers whose save failed: said wherever the person is by then. */
@@ -600,7 +598,13 @@ defineExpose({ like, save, refuses });
       class="min-w-0 border-l border-border bg-card p-4 lg:overflow-y-auto"
       :aria-label="panelName"
     >
-      <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
+      <ChatPanel
+        v-if="panel"
+        ref="answerPanel"
+        v-bind="panel"
+        @back="back"
+        @saved="next"
+      />
     </aside>
     <Sheet v-else v-model:open="sheet">
       <SheetContent
@@ -616,7 +620,13 @@ defineExpose({ like, save, refuses });
           answer.</SheetDescription
         >
         <div ref="panelElement">
-          <ChatPanel v-if="panel" v-bind="panel" @back="back" @saved="next" />
+          <ChatPanel
+            v-if="panel"
+            ref="answerPanel"
+            v-bind="panel"
+            @back="back"
+            @saved="next"
+          />
         </div>
       </SheetContent>
     </Sheet>

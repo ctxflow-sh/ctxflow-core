@@ -13,14 +13,8 @@ import type {
   AnalyticsContextFigureBody as ContextFigure,
   AnalyticsStaleContextFigureBody as StaleFigure,
 } from "@/generated/api/types.gen";
-import { formatRatio } from "@/lib/format";
-import {
-  axisMax,
-  byDay,
-  chartAxis,
-  daySpan,
-  formatCount,
-} from "@/lib/overview";
+import { formatCount, formatRatio } from "@/lib/format";
+import { axisMax, byDay, chartAxis, daySpan } from "@/lib/overview";
 
 const props = withDefaults(
   defineProps<{

@@ -235,13 +235,3 @@ func (e Entitlements) HasFeature(name string) bool { return slices.Contains(e.Fe
 func (e Entitlements) CheckLimit(name limits.Name, current int64) error {
 	return limits.Effective(e.Limits).Check(name, current)
 }
-
-// CapToLimit is a default for a setting with a ceiling: see limits.Effective.CapToLimit.
-func (e Entitlements) CapToLimit(name limits.Name, value *float64) *float64 {
-	return limits.Effective(e.Limits).CapToLimit(name, value)
-}
-
-// CheckCeiling fails with LIMIT_EXCEEDED when value is above the limit (equal passes).
-func (e Entitlements) CheckCeiling(name limits.Name, value float64) error {
-	return limits.Effective(e.Limits).CheckCeiling(name, value)
-}

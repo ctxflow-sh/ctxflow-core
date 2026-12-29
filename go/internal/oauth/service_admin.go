@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
@@ -89,11 +90,7 @@ func (s *Service) ListAdminClients(ctx context.Context) ([]AdminClient, error) {
 	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		rows, err := listAdminClientsTx(ctx, tx)
 		for _, r := range rows {
-			name := ""
-			if r.Name != nil {
-				name = *r.Name
-			}
-			out = append(out, AdminClient{ClientID: r.ClientID, Origin: OriginOf(r.ClientDiscoveryID, r.Metadata), Disabled: r.Disabled, Name: name})
+			out = append(out, AdminClient{ClientID: r.ClientID, Origin: OriginOf(r.ClientDiscoveryID, r.Metadata), Disabled: r.Disabled, Name: ptrx.Or(r.Name)})
 		}
 		return err
 	})

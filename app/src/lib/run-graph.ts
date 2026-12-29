@@ -4,7 +4,7 @@
  * texts and the path helpers of the run page. `run-layout.ts` places the projection on the canvas.
  * Pure; the page owns the data and the state.
  */
-import { countOf } from "@/lib/format";
+import { countOf, plural } from "@/lib/format";
 import type { CanvasEdge, CanvasNode } from "@/lib/graph-canvas";
 import type {
   AnalyticsArtifactCount as ArtifactCount,
@@ -128,12 +128,13 @@ function visibleEdges(
 
 function stepNodeOf(step: RunGraphNode, container: boolean): RunStepNode {
   const word = step.status === "failed" ? `${step.failed} failed` : "ok";
+  const said = `${plural(step.executions, "execution")}, ${word}`;
   return {
     id: step.id,
     kind: "step",
     state: step.status,
-    title: `${step.name}: ${step.executions} ${step.executions === 1 ? "execution" : "executions"}, ${word}`,
-    aria: `${step.name}, ${step.executions} ${step.executions === 1 ? "execution" : "executions"}, ${word}`,
+    title: `${step.name}: ${said}`,
+    aria: `${step.name}, ${said}`,
     ref: null,
     step,
     container,

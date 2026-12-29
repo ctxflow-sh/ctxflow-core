@@ -12,13 +12,11 @@ import (
 	"math"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
-
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -254,9 +252,7 @@ func canonical(buf *bytes.Buffer, v any) {
 		for k := range t {
 			keys = append(keys, k)
 		}
-		sort.Slice(keys, func(i, j int) bool {
-			return slices.Compare(utf16.Encode([]rune(keys[i])), utf16.Encode([]rune(keys[j]))) < 0
-		})
+		slices.SortFunc(keys, wire.CompareUTF16)
 		buf.WriteByte('{')
 		for i, k := range keys {
 			if i > 0 {
@@ -402,7 +398,7 @@ func parsePayload(tree map[string]any) (Payload, bool) {
 		return Payload{}, false
 	}
 	var good bool
-	if p.Features, good = stringList(tree["features"]); !good {
+	if p.Features, good = jsonx.StringList(tree["features"]); !good {
 		return Payload{}, false
 	}
 	if p.Limits, good = limitValues(tree["limits"]); !good {
@@ -420,23 +416,6 @@ func parsePayload(tree map[string]any) (Payload, bool) {
 		return Payload{}, false
 	}
 	return p, true
-}
-
-// stringList reads an array of strings.
-func stringList(v any) ([]string, bool) {
-	list, ok := v.([]any)
-	if !ok {
-		return nil, false
-	}
-	out := make([]string, 0, len(list))
-	for _, item := range list {
-		s, ok := item.(string)
-		if !ok {
-			return nil, false
-		}
-		out = append(out, s)
-	}
-	return out, true
 }
 
 // limitValues reads the limits object: each value a positive integer, or null for no limit.

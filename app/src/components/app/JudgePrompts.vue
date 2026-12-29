@@ -7,8 +7,9 @@ import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import JudgeDialog from "@/components/app/JudgeDialog.vue";
 import JudgePromptEditor from "@/components/app/JudgePromptEditor.vue";
 import QueryState from "@/components/app/QueryState.vue";
+import RowsSkeleton from "@/components/app/RowsSkeleton.vue";
+import SectionNotice from "@/components/app/SectionNotice.vue";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useEvaluatorRights } from "@/composables/useEvaluatorRights";
 import { useUnsavedChanges } from "@/composables/useUnsavedChanges";
@@ -59,15 +60,7 @@ const dialogOpen = ref(false);
         OWNER_OR_ADMIN_ONLY
       }}</span>
     </p>
-    <p
-      role="status"
-      :class="
-        notice && 'border-b border-border px-3.5 py-2 text-sm text-success'
-      "
-      data-testid="judge-prompts-notice"
-    >
-      {{ notice }}
-    </p>
+    <SectionNotice :text="notice" testid="judge-prompts-notice" />
 
     <QueryState
       :pending="judges.isPending.value"
@@ -75,10 +68,7 @@ const dialogOpen = ref(false);
       @retry="judges.refetch()"
     >
       <template #loading>
-        <div class="flex flex-col gap-2 px-3.5 py-3" aria-busy="true">
-          <span class="sr-only">Loading…</span>
-          <Skeleton v-for="n in 2" :key="n" class="h-12 w-full" />
-        </div>
+        <RowsSkeleton :rows="2" height="h-12" />
       </template>
       <ul class="divide-y divide-border border-b border-border">
         <li

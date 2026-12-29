@@ -10,6 +10,29 @@ export {
   formatDay,
 } from "#shared/format-time";
 
+/** One day in milliseconds. */
+export const DAY_MS = 86_400_000;
+
+/** `18 Nov`: the day and month of an instant, in UTC. */
+export const UTC_DAY_MONTH = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+/** `18 Nov 2026`: the date of an instant, in UTC. */
+export const UTC_DATE = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** `11,025`: a whole number with thousands separators. */
+export function formatCount(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
  * span or the observer sent it, and the facts of its place in the series the ingestion read.
@@ -110,7 +133,7 @@ export function formatTimeLeft(iso: string, now: number | null): string | null {
   if (ms <= 0) return "Purge due";
   const hours = Math.ceil(ms / 3_600_000);
   if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} left`;
-  const days = Math.ceil(ms / 86_400_000);
+  const days = Math.ceil(ms / DAY_MS);
   return `${days} ${days === 1 ? "day" : "days"} left`;
 }
 

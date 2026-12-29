@@ -22,16 +22,7 @@ import (
 // span_identity_idx. A trace with no span is absent from the map.
 func loadDetailTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]*DetailTrace, error) {
 	out := map[string]*DetailTrace{}
-	seen := map[string]bool{}
-	unique := make([]string, 0, len(traceIDs))
-	for _, id := range traceIDs {
-		if !seen[id] {
-			seen[id] = true
-			unique = append(unique, id)
-		}
-	}
-	for start := 0; start < len(unique); start += maxTracesPerLoad {
-		batch := unique[start:min(start+maxTracesPerLoad, len(unique))]
+	for batch := range slices.Chunk(slicesx.Distinct(traceIDs, slicesx.Self), maxTracesPerLoad) {
 		rows, err := New(db.Q(tx)).DetailSpans(ctx, DetailSpansParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: batch, Floor: env.ReceivedFrom(),
 		})
@@ -90,11 +81,9 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 		if !ok {
 			continue
 		}
-		declared := declaredOf(r.Declared)
-		out[spanID] = append(out[spanID], ItemRow{
-			CallSpanID: spanID, Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
-			TextHash: r.TextHash, Declared: declared, Verifiable: r.Verifiable, Identified: r.Identified,
-		})
+		item := itemRowOf(r)
+		item.CallSpanID = spanID
+		out[spanID] = append(out[spanID], item)
 	}
 	return out, nil
 }
@@ -146,12 +135,17 @@ func loadItemsAt(ctx context.Context, tx db.TenantTx, env db.Environment, at []i
 		return nil, fmt.Errorf("items at: %w", err)
 	}
 	for _, r := range rows {
-		out[itemPosition{r.SpanID, int(r.Rank)}] = ItemRow{
-			Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
-			TextHash: r.TextHash, Declared: declaredOf(r.Declared), Verifiable: r.Verifiable, Identified: r.Identified,
-		}
+		out[itemPosition{r.SpanID, int(r.Rank)}] = itemRowOf(CallItemsRow(r))
 	}
 	return out, nil
+}
+
+// itemRowOf is an item row as read, with no call span id.
+func itemRowOf(r CallItemsRow) ItemRow {
+	return ItemRow{
+		Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
+		TextHash: r.TextHash, Declared: declaredOf(r.Declared), Verifiable: r.Verifiable, Identified: r.Identified,
+	}
 }
 
 // declaredOf is the declared source attributes of an item; nil when it declared none.
