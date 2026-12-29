@@ -43,11 +43,11 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 	if err != nil {
 		return ConversationScores{}, err
 	}
-	traceIDs, turnRefs := make([]string, len(thread.turns)), make([]string, len(thread.turns))
+	traceIDs := make([]string, len(thread.turns))
 	for i, t := range thread.turns {
-		traceIDs[i], turnRefs[i] = t.TraceID, t.Ref
+		traceIDs[i] = t.TraceID
 	}
-	values, err := s.scores.AnswerValues(ctx, tx, env, traceIDs, turnRefs)
+	values, err := s.scores.AnswerValues(ctx, tx, env, traceIDs, refsOfTurns(thread.turns))
 	if err != nil {
 		return ConversationScores{}, err
 	}
@@ -80,6 +80,16 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 	return out, err
 }
 
+// refsOfTurns is the refs of the turns. The scores are read with those of the whole conversation, also for one page: turns
+// of one trace share its scores and can be on different pages.
+func refsOfTurns(turns []TurnView) []string {
+	refs := make([]string, len(turns))
+	for i, t := range turns {
+		refs[i] = t.Ref
+	}
+	return refs
+}
+
 // answersAt is the answers at these places of the conversation, with their questions and scores.
 func (s *Service) answersAt(ctx context.Context, tx db.TenantTx, env db.Environment, turns []TurnView, places []int) ([]ConversationAnswer, error) {
 	out := make([]ConversationAnswer, len(places))
@@ -87,15 +97,15 @@ func (s *Service) answersAt(ctx context.Context, tx db.TenantTx, env db.Environm
 		return out, nil
 	}
 	views := make([]TurnView, len(places))
-	traceIDs, turnRefs := make([]string, len(places)), make([]string, len(places))
+	traceIDs := make([]string, len(places))
 	for i, at := range places {
-		views[i], traceIDs[i], turnRefs[i] = turns[at], turns[at].TraceID, turns[at].Ref
+		views[i], traceIDs[i] = turns[at], turns[at].TraceID
 	}
 	questions, err := readQuestions(ctx, tx, env, views)
 	if err != nil {
 		return nil, err
 	}
-	scores, err := s.scores.AnswerScores(ctx, tx, env, traceIDs, turnRefs)
+	scores, err := s.scores.AnswerScores(ctx, tx, env, traceIDs, refsOfTurns(turns))
 	if err != nil {
 		return nil, err
 	}

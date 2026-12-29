@@ -16,7 +16,7 @@ FROM unnest($1::text[]) AS w(trace_id)
 CROSS JOIN LATERAL (
     SELECT s.config_id, s.source, s.value_num,
            (CASE WHEN s.source = 'judge' THEN s.author_key ELSE '' END)::text AS judge,
-           (s.item_ref <> '' OR (s.span_id <> '' AND s.trace_id || '-' || s.span_id <> ALL ($2::text[])))::boolean AS of_step
+           (s.item_ref <> '' OR (s.span_id <> '' AND s.trace_id || '-' || s.span_id <> ALL (coalesce($2::text[], '{}'))))::boolean AS of_step
     FROM score s
     WHERE s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5
       AND s.trace_id = w.trace_id AND s.superseded_at IS NULL
