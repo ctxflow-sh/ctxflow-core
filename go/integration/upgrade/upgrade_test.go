@@ -251,10 +251,12 @@ func (u *upgrade) loggedMagicLink(t *testing.T, container, email string) string 
 	return ""
 }
 
-// signUp signs a user in by email link (open sign-up) and returns the session Cookie header.
+// signUp signs a user in by email link, and creates the account when it does not exist (open sign-up). It returns the
+// session Cookie header.
 func (u *upgrade) signUp(t *testing.T, c coreContainer, email, path string) string {
 	t.Helper()
-	if asked := u.call(t, c, harness.Anonymous, http.MethodPost, path, map[string]string{"email": email}); asked.Status != http.StatusOK {
+	body := map[string]string{"email": email, "intent": "signup"}
+	if asked := u.call(t, c, harness.Anonymous, http.MethodPost, path, body); asked.Status != http.StatusOK {
 		t.Fatalf("POST %s -> %d: %s", path, asked.Status, asked.Body)
 	}
 	// The link names the public URL of the app; the container is on another port.
