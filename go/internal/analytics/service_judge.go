@@ -243,7 +243,7 @@ type placedChunk struct {
 }
 
 // toolUseOf is one tool call from the texts of its spans: its input when one was recorded, and its result, or else its
-// error.
+// error, when one of them was received.
 func toolUseOf(name string, texts []ToolCallText) evals.ToolUse {
 	inputs, results := make([]TextValue, len(texts)), make([]TextValue, len(texts))
 	for i, text := range texts {
@@ -252,7 +252,10 @@ func toolUseOf(name string, texts []ToolCallText) evals.ToolUse {
 			results[i] = text.Error
 		}
 	}
-	out := evals.ToolUse{Name: quoted(name), Output: partOf(bestText(results))}
+	out := evals.ToolUse{Name: quoted(name)}
+	if result := bestText(results); result.State != stateNotReceived {
+		out.Output = new(partOf(result))
+	}
 	if input := bestText(inputs); input.State != stateNotReceived {
 		out.Input = new(partOf(input))
 	}
