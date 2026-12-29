@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -34,6 +35,7 @@ func TestApplicationScores(t *testing.T) {
 	t.Run("an ingest key cannot read, change or delete scores through the API", f.ingestKeyRefused)
 	t.Run("a batch stores the good entries and names the bad ones", f.batch)
 	t.Run("a score sent before its trace shows on the trace when it arrives", f.beforeTheTrace)
+	t.Run("a score on the span of a turn counts for its answer, one on an inner span does not", f.answerFigures)
 	t.Run("a wrong, missing or revoked key is refused as on /v1/traces", f.badKeys)
 	t.Run("a score lands only in the environment of its key", f.environments)
 }
@@ -264,6 +266,73 @@ func (f *appScoreSuite) beforeTheTrace(t *testing.T) {
 	harness.Equal(t, "spans of the trace", harness.One[int](t,
 		`select count(*)::int from span where environment_id = $1 and trace_id = $2`, tn.EnvironmentID, harness.TraceOf(5)), 1)
 	harness.Equal(t, "scores of the arrived trace", f.listed(t, tn, "?traceId="+harness.TraceOf(5)), early)
+}
+
+// answerScores is what GET .../chat/scores says of the scores of the answers of a conversation.
+type answerScores struct {
+	TurnCount      int `json:"turnCount"`
+	ScoredCount    int `json:"scoredCount"`
+	StepScoreCount int `json:"stepScoreCount"`
+	Items          []struct {
+		TurnRef string  `json:"turnRef"`
+		Scores  []score `json:"scores"`
+	} `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// A turn is scored on its trace or on its own span. Two turns of one trace show the same scores, on whichever page of
+// the conversation they are.
+func (f *appScoreSuite) answerFigures(t *testing.T) {
+	tn := f.tenant(t, "app-answers")
+	const step, first, second, inner = 1, 2, 3, 4
+	at := harness.ISOText(time.Now().Add(-time.Hour))
+	span := func(id, parent, start int, attrs ...harness.KeyValue) harness.OTLPSpan {
+		o := harness.WireSpanOptions{
+			TraceID: harness.TraceOf(1), SpanID: harness.SpanOf(id), Name: "span", Status: map[string]any{"code": 1},
+			Start: harness.Nano(at, start), End: harness.Nano(at, start+50), Attributes: attrs,
+		}
+		if parent != 0 {
+			o.ParentSpanID = harness.SpanOf(parent)
+		}
+		return harness.WireSpan(o)
+	}
+	agent := []harness.KeyValue{
+		harness.Attribute("openinference.span.kind", "AGENT"), harness.Attribute("session.id", "two-turns"),
+	}
+	harness.IngestSpans(t, f.s, tn.Tenant, span(step, 0, 0), span(first, step, 100, agent...), span(second, step, 200, agent...),
+		span(inner, second, 210, harness.Attribute("openinference.span.kind", "TOOL")))
+	f.accept(t, tn.Secret, entry(1, "correctness", map[string]any{"spanId": harness.SpanOf(second), "number": 0.75}),
+		entry(1, "correctness", map[string]any{"spanId": harness.SpanOf(inner), "number": 0.25}))
+
+	firstTurn := harness.TraceOf(1) + "-" + harness.SpanOf(first)
+	route := tn.API() + "/chat/scores?turnRef=" + firstTurn
+	ref := harness.OK[struct{ ConversationRef string }](t, harness.Get(t, f.s, tn.owner, route)).ConversationRef
+	for _, query := range []string{"&limit=50", "&limit=1", "&limit=1&scoredOnly=true"} {
+		t.Run(query, func(t *testing.T) {
+			f.assertAnswers(t, tn, tn.API()+"/chat/scores?conversationRef="+ref+query,
+				[]string{firstTurn, harness.TraceOf(1) + "-" + harness.SpanOf(second)})
+		})
+	}
+}
+
+// assertAnswers reads every page and requires these turns, each with the score of the span of a turn only.
+func (f *appScoreSuite) assertAnswers(t *testing.T, tn appTenant, route string, turns []string) {
+	t.Helper()
+	var read []string
+	for cursor := ""; ; {
+		page := harness.OK[answerScores](t, harness.Get(t, f.s, tn.owner, route+cursor))
+		harness.Equal(t, "turns, scored and step scores", [3]int{page.TurnCount, page.ScoredCount, page.StepScoreCount}, [3]int{2, 2, 1})
+		for _, item := range page.Items {
+			read = append(read, item.TurnRef)
+			got := harness.Only(t, item.Scores, "scores of "+item.TurnRef)
+			harness.Equal(t, "value", harness.Deref(t, got.Number, "number"), 0.75)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = "&cursor=" + *page.NextCursor
+	}
+	harness.Equal(t, "turns read", read, turns)
 }
 
 // AC6
