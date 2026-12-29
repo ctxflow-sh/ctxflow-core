@@ -35,11 +35,11 @@ CTXFLOW_OWNER_PASSWORD=<owner password> CTXFLOW_APP_PASSWORD=<app password> \
 
 **Do not run it with `log_statement = all` on the server:** Postgres then logs the bound values, passwords included. Use the default (`none`, or `ddl`) for this step.
 
-(Another way to give the admin connection, which keeps its password out of the command line: the libpq variables `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`. A database with another name: also set `CTXFLOW_DB`. `ctxflow bootstrap-roles --help` lists the variables.) What the command does and requires: [https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md), "Run in production" and "Database roles".
+(Another way to give the admin connection, which keeps its password out of the command line: the libpq variables `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`. A database with another name: also set `CTXFLOW_DB`. `ctxflow bootstrap-roles --help` lists the variables.) What the command does and requires: [Run in production](https://github.com/ctxflow-sh/ctxflow-core/blob/main/CONTRIBUTING.md#run-in-production) and [Database roles](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/internals.md#database-roles).
 
 ## Configure
 
-Put the settings in `/etc/ctxflow/ctxflow.env`, readable only by its owner (mode 600). systemd reads the file as root before it starts the service as `ctxflow`, so `root:root` is enough (and the service user cannot read it). The file is `KEY=value`, one per line, with no quotes and no `export`; percent-encode special characters in URLs. [`.env.example`](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/.env.example) lists every variable with its meaning (the `CTXFLOW_DB_*`, `CTXFLOW_DOMAIN` and backup settings are only for the compose stack); the full reference is [https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md), "Configuration". The minimum:
+Put the settings in `/etc/ctxflow/ctxflow.env`, readable only by its owner (mode 600). systemd reads the file as root before it starts the service as `ctxflow`, so `root:root` is enough (and the service user cannot read it). The file is `KEY=value`, one per line, with no quotes and no `export`; percent-encode special characters in URLs. [`.env.example`](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/.env.example) lists every variable with its meaning (the `CTXFLOW_DB_*`, `CTXFLOW_DOMAIN` and backup settings are only for the compose stack); the full reference is [Configuration](https://github.com/ctxflow-sh/ctxflow-core/blob/main/docs/configuration.md#configuration). The minimum:
 
 ```sh
 HOST=127.0.0.1
@@ -63,7 +63,7 @@ CTXFLOW_TRUSTED_IP_HEADER=x-real-ip
 
 ## Run the migrations
 
-In the default `auto` mode `ctxflow serve` applies the pending migrations before it starts, so there is nothing else to run. To migrate by hand (`CTXFLOW_UPGRADE_MODE=schema-manual`), run `ctxflow migrate` with `CTXFLOW_DATABASE_MIGRATION_URL` set (`ctxflow migrate status` shows where the database is). The modes: [https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md), "Upgrades".
+In the default `auto` mode `ctxflow serve` applies the pending migrations before it starts, so there is nothing else to run. To migrate by hand (`CTXFLOW_UPGRADE_MODE=schema-manual`), run `ctxflow migrate` with `CTXFLOW_DATABASE_MIGRATION_URL` set (`ctxflow migrate status` shows where the database is). The modes: [Upgrades](https://github.com/ctxflow-sh/ctxflow-core/blob/main/CONTRIBUTING.md#upgrades).
 
 ## Run as a service (Linux, systemd)
 
@@ -105,7 +105,7 @@ journalctl -u ctxflow -f                 # one JSON object per line
 curl -s http://127.0.0.1:3000/api/v1/health
 ```
 
-A failed migration makes the service exit; systemd starts it again and it retries (a migration runs in one transaction and is rolled back when it fails; the index builds that run outside one are repeated by the retry, so that is safe). Without a first user, `ctxflow setup` prepares an instance with no browser: [https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md](https://github.com/ctxflow-sh/ctxflow-core/blob/main/README.md), "Run in production".
+A failed migration makes the service exit; systemd starts it again and it retries (a migration runs in one transaction and is rolled back when it fails; the index builds that run outside one are repeated by the retry, so that is safe). Without a first user, `ctxflow setup` prepares an instance with no browser: [Run in production](https://github.com/ctxflow-sh/ctxflow-core/blob/main/CONTRIBUTING.md#run-in-production).
 
 ## TLS with a reverse proxy
 
