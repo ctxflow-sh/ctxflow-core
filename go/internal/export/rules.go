@@ -16,6 +16,13 @@ const FormatVersion = 1
 // PageSize is the rows of one page: one short read-only transaction each.
 const PageSize = 1000
 
+// PageBytes is the text of one page of stored values: it ends with the value that reaches it, so that values rebuilt
+// from their contents cannot make a page of any size.
+const PageBytes = 8 << 20
+
+// sizesBatch is the values of a page whose sizes are read at a time.
+const sizesBatch = 100
+
 // TombstonePayload is the payload of a ledger row that was erased, or that is shown as erased.
 const TombstonePayload = `{"redacted":true}`
 
@@ -59,7 +66,8 @@ type EventLine struct {
 	RedactedAt    *string         `json:"redacted_at"`
 }
 
-// TextLine is one row of span_text. Value is null once the text expired or was not kept.
+// TextLine is one stored value: a row of span_text or, for a split value, its contents put back together. Value is null
+// once the text expired or was not kept.
 type TextLine struct {
 	Type          string  `json:"type"`
 	EnvironmentID string  `json:"environment_id"`
@@ -78,8 +86,10 @@ type TextLine struct {
 
 // Counts are the lines of each type that were written.
 type Counts struct {
-	Event int `json:"event"`
-	Text  int `json:"text"`
+	Event      int `json:"event"`
+	Text       int `json:"text"`
+	ScoreField int `json:"score_field"`
+	Score      int `json:"score"`
 }
 
 // EndLine is the last line: a file without it is incomplete.
@@ -141,6 +151,11 @@ func csvField(value any) string {
 		return strconv.FormatInt(v, 10)
 	case int32:
 		return strconv.FormatInt(int64(v), 10)
+	case *float64:
+		if v == nil {
+			return ""
+		}
+		return strconv.FormatFloat(*v, 'g', -1, 64)
 	case bool:
 		text = strconv.FormatBool(v)
 	default:
@@ -180,7 +195,7 @@ func CSVRecord(cells []any) string {
 type Query struct {
 	// CSV is true for `format=csv`; the default is NDJSON.
 	CSV bool
-	// Type is "events" or "text" (required for CSV, empty otherwise).
+	// Type is "events", "text", "score_fields" or "scores" (required for CSV, empty otherwise).
 	Type string
 }
 
@@ -208,10 +223,10 @@ func ParseQuery(values map[string][]string) (Query, []QueryIssue) {
 		return "", false
 	}
 	format, formatOK := one("format", "ndjson", "csv")
-	typ, typeOK := one("type", "events", "text")
+	typ, typeOK := one("type", "events", "text", "score_fields", "scores")
 	q.CSV, q.Type = format == "csv", typ
 	if formatOK && typeOK && q.CSV && q.Type == "" {
-		issues = append(issues, QueryIssue{"type", "format=csv requires type=events|text"})
+		issues = append(issues, QueryIssue{"type", "format=csv requires type=events|text|score_fields|scores"})
 	}
 	return q, issues
 }

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ReadIDs are the ids a read case is built from. The cases of another organization reuse the shape with its own ids.
@@ -20,6 +21,14 @@ type ReadIDs struct {
 	LedgerHash string
 	// VerificationID is a verification of the chain of Env that has ended.
 	VerificationID string
+	// QueueID is an annotation queue of Env that holds one item.
+	QueueID string
+	// ConnectionID is a model connection of the project.
+	ConnectionID string
+	// EvaluatorID is an evaluator of the project, and EvalRunID a run of it over Env that has ended.
+	EvaluatorID, EvalRunID string
+	// PromptID is a prompt of the project, published in Env.
+	PromptID string
 }
 
 // ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
@@ -35,6 +44,8 @@ type ReadCase struct {
 	MCP bool
 	// AdminOnly is true when only an owner or an admin may call it (the others get 403).
 	AdminOnly bool
+	// NoViewer is true when a viewer may not call it (403).
+	NoViewer bool
 	// Scoped is true when the case names an environment or a project of the organization (a foreign id answers 404).
 	Scoped bool
 }
@@ -73,6 +84,12 @@ func adminOnly(c ReadCase) ReadCase {
 	return c
 }
 
+// noViewer marks a case as one that a viewer may not call.
+func noViewer(c ReadCase) ReadCase {
+	c.NoViewer = true
+	return c
+}
+
 // readArgs makes the arguments of a case: the pairs name, value, with environmentId first.
 func readArgs(env string, pairs ...string) map[string]string {
 	args := map[string]string{}
@@ -91,8 +108,15 @@ func ranged(args map[string]string) map[string]string {
 	return args
 }
 
+// scoreFrom and scoreTo are a window around the run: a score is dated by the server when it is written, and the answers
+// of two calls are only equal with both ends given.
+var (
+	scoreFrom = time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339)
+	scoreTo   = time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339)
+)
+
 // ReadCases is every read procedure of the API under the active organization, with the ids of ids. The reads that
-// other blocks own are not here: invitation preview, deleted lists and delete impacts, credentials, license, OAuth,
+// other blocks own are not here: invitation preview, deleted lists and delete impacts, credential lists, license, OAuth,
 // demo agent, instance reads. searchEndUser is a POST read.
 func ReadCases(ids ReadIDs) []ReadCase {
 	const env = "/environments/{environmentId}"
@@ -106,6 +130,14 @@ func ReadCases(ids ReadIDs) []ReadCase {
 	return []ReadCase{
 		get("getEnvironmentHealth", env+"/health", true, ranged(readArgs(ids.Env))),
 		get("getEnvironmentMetrics", env+"/metrics", true, ranged(readArgs(ids.Env))),
+		get("getTurnMetrics", env+"/metrics/turns", false, ranged(readArgs(ids.Env))),
+		get("getIngestMetrics", env+"/metrics/ingest", false, ranged(readArgs(ids.Env))),
+		get("getPipelineMetrics", env+"/metrics/pipelines", false, ranged(readArgs(ids.Env))),
+		get("getToolCallMetrics", env+"/metrics/tool-calls", false, ranged(readArgs(ids.ActionEnv))),
+		get("getAppCallMetrics", env+"/metrics/app-calls", false, ranged(readArgs(ids.ActionEnv))),
+		get("getModelCallMetrics", env+"/metrics/model-calls", false, ranged(readArgs(ids.Env))),
+		get("getContextMetrics", env+"/metrics/context", false, ranged(readArgs(ids.Env))),
+		get("getStaleContextMetrics", env+"/metrics/stale-context", false, ranged(readArgs(ids.Env))),
 		get("getEnvironmentStatus", env+"/status", false, readArgs(ids.Env)),
 		get("getEnvironmentCapabilities", env+"/capabilities", false, readArgs(ids.Env)),
 		get("listEnvironmentAgents", env+"/agents", true, ranged(readArgs(ids.Env))),
@@ -126,6 +158,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getRecordDetail", env+"/data/record", true, readArgs(ids.RecordEnv, "source", "crm", "id", "c1")),
 		get("getRecordsRead", env+"/data/records", true, ranged(readArgs(ids.RecordEnv))),
 		get("listRecordVersions", env+"/data/record-versions", false, ranged(readArgs(ids.RecordEnv))),
+		get("getSelectionSteps", env+"/data/selections", true, ranged(readArgs(ids.Env))),
 		get("getSourceFreshness", env+"/data/sources", true, ranged(readArgs(ids.Env))),
 		get("listActionCalls", env+"/actions/calls", true, ranged(readArgs(ids.ActionEnv))),
 		get("listToolStats", env+"/actions/tools", true, ranged(readArgs(ids.ActionEnv))),
@@ -135,6 +168,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getConversationIssueCounts", env+"/conversations/issue-counts", false, ranged(readArgs(ids.Env))),
 		get("listConversationTurns", env+"/conversations/{conversationRef}/turns", true,
 			readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
+		get("getChat", env+"/chat", true, readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
+		get("getConversationScores", env+"/chat/scores", false, readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
 		get("listPipelineRuns", env+"/pipelines", true, ranged(readArgs(ids.Env))),
 		get("getPipelineFacets", env+"/pipelines/facets", false, readArgs(ids.Env)),
 		get("getPipelineRun", env+"/pipelines/{runRef}", true, readArgs(ids.Env, "runRef", ids.RunRef)),
@@ -155,12 +190,46 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listCatalogDocuments", "/projects/{projectId}/catalog/documents", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listCatalogChunks", "/projects/{projectId}/catalog/chunks", true,
 			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
+		get("listScoreConfigs", "/projects/{projectId}/score-configs", true, map[string]string{"projectId": ids.ProjectID}),
+		get("listLlmConnections", "/projects/{projectId}/llm-connections", false, map[string]string{"projectId": ids.ProjectID}),
+		noViewer(get("listLlmConnectionModels", "/projects/{projectId}/llm-connections/{connectionId}/models", false,
+			map[string]string{"projectId": ids.ProjectID, "connectionId": ids.ConnectionID})),
+		get("listModelPrices", "/projects/{projectId}/model-prices", false, map[string]string{"projectId": ids.ProjectID}),
+		get("listModelPriceDefaults", "/projects/{projectId}/model-price-list", false, map[string]string{"projectId": ids.ProjectID}),
+		get("listPrompts", "/projects/{projectId}/prompts", true, map[string]string{"projectId": ids.ProjectID}),
+		get("getPrompt", "/projects/{projectId}/prompts/{promptId}", true,
+			map[string]string{"projectId": ids.ProjectID, "promptId": ids.PromptID}),
+		get("listPromptVersions", "/projects/{projectId}/prompts/{promptId}/versions", true,
+			map[string]string{"projectId": ids.ProjectID, "promptId": ids.PromptID}),
+		get("listPromptRollouts", "/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts", true,
+			map[string]string{"projectId": ids.ProjectID, "environmentId": ids.Env, "promptId": ids.PromptID}),
+		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
+		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
+			map[string]string{"projectId": ids.ProjectID, "evaluatorId": ids.EvaluatorID}),
+		noViewer(get("listEvaluatorRuns", "/projects/{projectId}/environments/{environmentId}/evaluator-runs", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID))),
+		noViewer(get("getEvaluatorRun", "/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "runId", ids.EvalRunID))),
+		noViewer(get("listEvaluatorRunItems", "/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}/items", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "runId", ids.EvalRunID))),
+		get("listScores", "/projects/{projectId}/environments/{environmentId}/scores", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "from", scoreFrom, "to", scoreTo)),
+		get("getScoreSummary", "/projects/{projectId}/environments/{environmentId}/scores/summary", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "from", scoreFrom, "to", scoreTo)),
+		get("listAnnotationQueues", "/projects/{projectId}/environments/{environmentId}/annotation-queues", true,
+			readArgs(ids.Env, "projectId", ids.ProjectID)),
+		get("listAnnotationQueueItems", "/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items", false,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "queueId", ids.QueueID)),
+		get("listAnnotationQueueConversations",
+			"/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations", false,
+			readArgs(ids.Env, "projectId", ids.ProjectID, "queueId", ids.QueueID)),
 		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
 		{
 			OperationID: "searchEndUser", Method: http.MethodPost, Template: "/projects/{projectId}/end-users/search",
 			Args: map[string]string{"projectId": ids.ProjectID, "userId": "alice"}, MCP: true, Scoped: true, AdminOnly: true,
 		},
 		{OperationID: "getUsage", Method: http.MethodGet, Template: "/usage", Args: map[string]string{}, MCP: true},
+		{OperationID: "getCurrentCredential", Method: http.MethodGet, Template: "/whoami", Args: map[string]string{}},
 	}
 }
 
@@ -198,14 +267,46 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	alice := Find(t, conversations.Items, "conversation c-alice", func(c refItem) bool { return c.Key == "c-alice" })
 	trace := Find(t, traces.Items, "the trace of turn T2", func(tr refItem) bool { return tr.TraceID == ScenarioTraceID(chunkT2.n) })
 	nightly := Find(t, runs.Items, "pipeline run nightly", func(r refItem) bool { return r.Name == "nightly" })
+	// a score field, so that the read of the fields answers rows: the seeded project is inserted by SQL and has none
+	API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/score-configs",
+		map[string]any{"name": "rating", "valueType": "like"}).RequireStatus(t, http.StatusOK)
+	// a queue with turn T2, so that the queue reads answer rows
+	field := First(t, Rows[string](t, `select id from score_config where project_id = $1`, chunkEnv.ProjectID), "score field")
+	queueID := CreateQueue(t, s, owner, chunkEnv, "review", field)
+	AddToQueue(t, s, owner, chunkEnv, queueID, ScenarioTraceID(chunkT2.n))
+	// a score on turn T2, so that the score reads answer rows
+	API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/environments/"+chunkEnv.EnvironmentID+"/scores",
+		map[string]any{"traceId": ScenarioTraceID(chunkT2.n), "scores": []any{map[string]any{"field": "rating", "like": true}}}).
+		RequireStatus(t, http.StatusOK)
 	// a verification that ended, for the reads of verifications: it ends before any test takes a snapshot
 	started := DecodeVerification(t, StartVerification(t, s, owner, chunkEnv.EnvironmentID), http.StatusAccepted)
 	verification, _ := WaitVerification(t, s, owner, chunkEnv.EnvironmentID, started.ID)
+	// a run that ended, and its evaluator, so that the evaluator and run reads answer rows
+	judge := NewJudge(t, s, owner, chunkEnv, NewFakeModel(t, nil))
+	run := judge.Launch(t, map[string]any{"from": rangeFrom, "to": rangeTo}, 1)
+	judge.Wait(t, run.ID, 2*time.Minute)
+	// a published prompt, so that the prompt reads answer rows
+	promptID := publishPrompt(t, s, owner, chunkEnv)
 	return ReadIDs{
+		PromptID:     promptID,
+		ConnectionID: judge.ConnectionID, EvaluatorID: judge.EvaluatorID, EvalRunID: run.ID,
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
 		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: ScenarioTraceID(chunkT2.n) + "-" + ScenarioSpanID(chunkT2.n, 1),
 		TraceRef: trace.TraceRef, RunRef: nightly.Ref,
 		LedgerHash:     One[string](t, `select hash from evidence_event where environment_id = $1 and seq = 1`, chunkEnv.EnvironmentID),
 		VerificationID: verification.ID,
+		QueueID:        queueID,
 	}
+}
+
+// publishPrompt creates a prompt in the project of tenant, publishes its first version in the environment and returns
+// its id.
+func publishPrompt(t testing.TB, s *Server, cred Credential, tenant Tenant) string {
+	t.Helper()
+	project := ProjectsPath + "/" + tenant.ProjectID
+	id := OK[struct{ ID string }](t, API(t, s, cred, http.MethodPost, project+"/prompts",
+		map[string]any{"name": "greeting", "text": "Hello {{name}}"})).ID
+	API(t, s, cred, http.MethodPost, project+"/environments/"+tenant.EnvironmentID+"/prompts/"+id+"/rollouts",
+		map[string]any{"variants": []any{map[string]any{"version": 1, "weight": 100}}}).RequireStatus(t, http.StatusOK)
+	return id
 }

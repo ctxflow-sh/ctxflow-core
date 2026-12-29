@@ -13,7 +13,7 @@ import (
 // projectionVersion is the version of the code that writes `span` from the ledger: the compatibility table, the
 // canonical step and the unpacker. Bump it when any of them changes what a span row holds. Chains already written
 // carry this tag, so keep the value unless the rows change.
-const projectionVersion = "3"
+const projectionVersion = "7"
 
 // ProjectionTag is `span_rebuild_cursor.projection_tag` of the running code. A chain written with another tag needs a
 // full re-projection, which the rebuild does. It also changes with the content of the semconv the core was synced
@@ -97,20 +97,54 @@ func hashesOf(events []decodedEvent) (resources, scopes []string) {
 	return resources, scopes
 }
 
+// metadataRead is the resources and scopes of a batch already decoded, by content hash.
+type metadataRead struct {
+	resources map[string]*Attributes
+	scopes    map[string]scopePayload
+}
+
+// resource is the attributes of the resource with a hash, decoded from raw the first time it is asked for. The spans
+// that name it share them: do not write to them.
+func (m metadataRead) resource(hash string, raw []byte) (*Attributes, error) {
+	if attributes, ok := m.resources[hash]; ok {
+		return attributes, nil
+	}
+	var payload resourcePayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, err
+	}
+	m.resources[hash] = newAttributes(payload.Attributes)
+	return m.resources[hash], nil
+}
+
+// scope is the scope with a hash, decoded from raw the first time it is asked for.
+func (m metadataRead) scope(hash string, raw []byte) (scopePayload, error) {
+	if scope, ok := m.scopes[hash]; ok {
+		return scope, nil
+	}
+	var payload scopePayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return scopePayload{}, err
+	}
+	m.scopes[hash] = payload
+	return payload, nil
+}
+
 // buildProjected projects the events with the resources and scopes they name (by content hash, as the repo read them).
 func buildProjected(c chain, events []decodedEvent, resources, scopes map[string][]byte) ([]projected, error) {
 	out := make([]projected, 0, len(events))
+	read := metadataRead{resources: map[string]*Attributes{}, scopes: map[string]scopePayload{}}
 	for _, e := range events {
 		rawResource, rawScope := resources[e.payload.ResourceHash], scopes[e.payload.ScopeHash]
 		if rawResource == nil || rawScope == nil {
 			return nil, fmt.Errorf("projection: missing metadata of seq %d", e.record.Seq)
 		}
-		var resource resourcePayload
-		var scope scopePayload
-		if err := json.Unmarshal(rawResource, &resource); err != nil {
+		resource, err := read.resource(e.payload.ResourceHash, rawResource)
+		if err != nil {
 			return nil, fmt.Errorf("projection: resource of seq %d: %w", e.record.Seq, err)
 		}
-		if err := json.Unmarshal(rawScope, &scope); err != nil {
+		scope, err := read.scope(e.payload.ScopeHash, rawScope)
+		if err != nil {
 			return nil, fmt.Errorf("projection: scope of seq %d: %w", e.record.Seq, err)
 		}
 		out = append(out, project(c, e.record.Seq, e.record.ReceivedAt.Truncate(time.Millisecond), e.payload, resource, scope))

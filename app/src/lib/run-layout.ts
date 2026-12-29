@@ -12,9 +12,9 @@ import {
   type PlacedNode,
 } from "@/lib/graph-canvas";
 import {
-  labelWidth,
   makeBase,
   measureEpoch,
+  rankGapOf,
   routedLayout,
   textWidth,
 } from "@/lib/graph-layout";
@@ -151,12 +151,10 @@ export function layoutRun(
   const known = cache.get(key);
   if (known !== undefined) return known;
 
-  const labels = model.edges.flatMap((e) =>
-    e.label === null || e.label === "" ? [] : [labelWidth(e.label)],
-  );
-  const rankGap = Math.min(
+  const rankGap = rankGapOf(
+    model.edges.map((e) => e.label),
+    RANK_MIN,
     RANK_MAX,
-    Math.max(RANK_MIN, Math.max(0, ...labels) + 18),
   );
   const unfolded = placeBase(model, orientation, Infinity, rankGap, "balanced");
   if (unfolded === null) return null;

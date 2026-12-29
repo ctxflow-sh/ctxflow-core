@@ -580,16 +580,18 @@ LIMIT @row_limit::int;
 -- ActionHeads over the newest scan_rows activity rows of the window (at or before the cursor time): a page of a common
 -- agent is there, in a few milliseconds.
 WITH RECURSIVE src AS MATERIALIZED (
-  SELECT * FROM span
+  SELECT trace_id, span_id, parent_span_id, span_ref, seq, received_at, started_at, ended_at, tool_kind, tool_name, tool_side, pair_id
+  FROM span
   WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @from_at AND span.received_at < @to_at
     AND (span.turn_kind = 'agent' OR span.llm_operation IS NOT NULL OR span.tool_name IS NOT NULL OR span.tool_kind IS NOT NULL)
     AND (CAST(sqlc.narg('at_or_before') AS text) IS NULL OR span.received_at <= CAST(sqlc.narg('at_or_before') AS timestamptz))
   ORDER BY span.received_at DESC, span.span_ref DESC
   LIMIT @scan_rows::int),
     agent_all AS (
-      SELECT DISTINCT ON (n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id) n.*
-      FROM (SELECT * FROM span WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @from_at AND span.received_at < @to_at AND turn_kind = 'agent' AND CAST(sqlc.narg('agent') AS text) IS NOT NULL AND span.trace_id IN (SELECT trace_id FROM src)) n
-      ORDER BY n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id, n.seq DESC),
+      SELECT DISTINCT ON (n.trace_id, n.span_id) n.id, n.trace_id, n.span_id, n.parent_span_id, n.turn_kind, n.agent_name, n.agent_key, n.started_at, n.ended_at
+      FROM (SELECT id, trace_id, span_id, parent_span_id, turn_kind, agent_name, agent_key, started_at, ended_at, seq
+            FROM span WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @from_at AND span.received_at < @to_at AND turn_kind = 'agent' AND CAST(sqlc.narg('agent') AS text) IS NOT NULL AND span.trace_id IN (SELECT trace_id FROM src)) n
+      ORDER BY n.trace_id, n.span_id, n.seq DESC),
     sub_t(id, trace_id, next, state, depth) AS (
   SELECT x.id, x.trace_id, x.parent_span_id, 0, 0 FROM (SELECT id, trace_id, parent_span_id FROM agent_all) x WHERE x.parent_span_id IS NOT NULL
   UNION ALL
@@ -609,7 +611,7 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
       SELECT coalesce(t.agent_name, t.agent_key) AS agent, t.trace_id, t.started_at, t.ended_at
       FROM agent_all t WHERE t.turn_kind = 'agent' AND NOT EXISTS (SELECT 1 FROM sub_t_roots r WHERE r.id = t.id))
 SELECT s.trace_id, s.span_id, s.span_ref, s.seq, s.received_at::text AS received_at
-FROM (SELECT * FROM src) s
+FROM src s
 WHERE s.tool_kind IS NOT NULL AND (s.tool_kind = 'tool' OR (s.tool_kind = 'retrieval' AND s.tool_name IS NOT NULL AND s.tool_name <> 'retrieval'))
         AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)
         AND (CAST(sqlc.narg('after_time') AS text) IS NULL OR (s.received_at, s.span_ref) < (CAST(sqlc.narg('after_time') AS timestamptz), CAST(sqlc.narg('after_ref') AS text)))
@@ -653,10 +655,13 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
 ORDER BY s.received_at DESC
 FETCH FIRST (@batch::int) ROWS WITH TIES;
 
--- name: ActionConversationTitle :one
--- The title a conversation declared, from the newest version (highest seq) that declares one, as the conversations
--- screen takes it; null when it declared none.
-SELECT conversation_title FROM span
-WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @floor_at AND conversation_key = @conversation_key::text AND conversation_title IS NOT NULL
-ORDER BY seq DESC, id DESC
-LIMIT 1;
+-- name: ActionConversationTitles :many
+-- The title each of these conversations declared, from its newest version (highest seq) that declares one, as the
+-- conversations screen takes it; a conversation that declared none has no row.
+SELECT k.key::text AS conversation_key, t.title::text AS title
+FROM unnest(@conversation_keys::text[]) AS k(key)
+CROSS JOIN LATERAL (
+  SELECT s.conversation_title AS title FROM span s
+  WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @floor_at AND s.conversation_key = k.key AND s.conversation_title IS NOT NULL
+  ORDER BY s.seq DESC, s.id DESC
+  LIMIT 1) t;

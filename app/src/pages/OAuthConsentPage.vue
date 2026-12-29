@@ -46,6 +46,8 @@ function queryText(name: string): string | undefined {
 }
 const clientId = queryText("client_id");
 const redirectUri = queryText("redirect_uri");
+/** The app asks for the REST API (scope `api`), not for the MCP server. */
+const asksApi = queryText("scope")?.split(" ").includes("api") === true;
 
 const clientQuery = useQuery({
   ...getOAuthConsentClientOptions({
@@ -232,6 +234,13 @@ const PROBLEM_TEXT = {
         </p>
       </Alert>
 
+      <Alert v-if="asksApi" status="warning" data-testid="oauth-api-warning">
+        <p class="col-start-2 text-[13px] text-warning">
+          Approve it only if you just ran
+          <code class="font-mono">ctxflow login</code> on this computer.
+        </p>
+      </Alert>
+
       <h1 class="border-t border-border pt-4 text-lg font-semibold">
         {{ client.name }} wants to access ctxflow as you.
       </h1>
@@ -271,7 +280,12 @@ const PROBLEM_TEXT = {
           class="flex list-disc flex-col gap-1 pl-4.5 text-sm text-muted-foreground"
           data-testid="oauth-scope-list"
         >
-          <li>
+          <li v-if="asksApi">
+            As far as your role allows: read, create, change and delete data in
+            {{ organization?.name }} with the API, including API keys, data
+            exports and the erasure of end users
+          </li>
+          <li v-else>
             Read traces, metrics and data views of the projects you can see in
             {{ organization?.name }}
           </li>

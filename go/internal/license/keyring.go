@@ -3,12 +3,10 @@ package license
 import "fmt"
 
 // productionSlots are the production keys: the active one and an offline standby. Removing a key needs a new image.
-// Both slots ship without a public key. A slot with an empty key is left out of the keyring, so no cert verifies
-// against the production keyring until the slots hold the release public keys (a made-up key could be a weak one,
-// so no dummy key is used).
+// A slot with an empty key is left out of the keyring.
 var productionSlots = []struct{ alg, kid, publicKey string }{
-	{AlgEd25519, "active", ""},
-	{AlgEd25519, "standby", ""},
+	{AlgEd25519, "1d97daadb1c8a655", "zlTAgRrYEFDCph323lbafsqnpw6kbgrcfQcnAYV9aGU"}, // active
+	{AlgEd25519, "01be7ad85648757a", "tQ_4eOsES1uqYViQfReA9u8SXwM4oMjyXRek0Aj_Nu8"}, // standby
 }
 
 // buildKeyring builds a keyring from entries and fails when an entry's kid is not the hash of its key: a wrong

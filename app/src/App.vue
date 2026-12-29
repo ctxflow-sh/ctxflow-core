@@ -10,11 +10,11 @@ import DefaultLayout from "@/layouts/DefaultLayout.vue";
 
 const route = useRoute();
 // A page of another route or of other route params (another project, environment, run) is a new
-// page; the query string is page state and keeps the same one.
-const pageKey = computed(
-  () =>
-    `${String(route.name ?? route.matched.at(-1)?.path)}:${JSON.stringify(route.params)}`,
-);
+// page; the query string and the `tab` param are page state and keep the same one (and its focus).
+const pageKey = computed(() => {
+  const params = { ...route.params, tab: undefined };
+  return `${String(route.name ?? route.matched.at(-1)?.path)}:${JSON.stringify(params)}`;
+});
 const layout = computed(() =>
   route.meta.layout === "auth" ? AuthLayout : DefaultLayout,
 );

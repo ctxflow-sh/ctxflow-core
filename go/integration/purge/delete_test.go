@@ -187,6 +187,7 @@ func (f *suite) deleteOrganization(t *testing.T) {
 		viewer: seedMember(t, a, harness.RoleViewer), ownerB: seedMember(t, b, harness.RoleOwner), ownerBTenant: b.TenantID,
 	}
 	harness.Equal(t, "ingest of A", harness.PostOneSpan(t, f.s, a.Secret), http.StatusOK)
+	harness.Equal(t, "usage_counter rows of A before the purge", harness.One[int](t, `select count(*)::int from usage_counter where tenant_id = $1`, a.TenantID), 1)
 	harness.Equal(t, "ingest of B", harness.PostOneSpan(t, f.s, b.Secret), http.StatusOK)
 	bBefore := stableRows(t, b.TenantID)
 	bAfter := maps.Clone(bBefore)
@@ -222,6 +223,7 @@ func (f *suite) deleteOrganization(t *testing.T) {
 	if after := tenantRows(t, a.TenantID); !allZero(after) {
 		t.Errorf("rows of A after the purge: %v", after)
 	}
+	harness.Equal(t, "usage_counter rows of A after the purge", harness.One[int](t, `select count(*)::int from usage_counter where tenant_id = $1`, a.TenantID), 0)
 	harness.Equal(t, "rows of B", stableRows(t, b.TenantID), bAfter)
 }
 

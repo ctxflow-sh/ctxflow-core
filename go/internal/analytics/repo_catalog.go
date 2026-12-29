@@ -16,6 +16,8 @@ type catalogScope struct {
 	From, To    *time.Time
 	AsOf        *int64
 	After       *countCursor
+	// Source is the one document the documents page is read for; nil for all.
+	Source *string
 }
 
 func (c catalogScope) environmentID() *string {
@@ -52,7 +54,7 @@ func loadCatalogDocuments(ctx context.Context, tx db.TenantTx, c catalogScope, l
 	has, count, key := c.cursor()
 	return db.Queried(ctx, "catalog documents", New(db.Q(tx)).CatalogDocuments, CatalogDocumentsParams{
 		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
-		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
+		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, Source: c.Source, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
 	})
 }
 
@@ -63,4 +65,24 @@ func loadCatalogChunks(ctx context.Context, tx db.TenantTx, c catalogScope, sour
 		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
 		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, Source: source, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
 	})
+}
+
+// loadCatalogFiltered is in how many turns selection steps left out each of the chunks of a page of the document source, by
+// item ref; a chunk none left out is absent.
+func loadCatalogFiltered(ctx context.Context, tx db.TenantTx, c catalogScope, source string, itemRefs []string) (map[string]filteredChunk, error) {
+	if len(itemRefs) == 0 {
+		return nil, nil
+	}
+	rows, err := db.Queried(ctx, "catalog filtered chunks", New(db.Q(tx)).CatalogFiltered, CatalogFilteredParams{
+		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
+		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, Source: source, ItemRefs: itemRefs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]filteredChunk, len(rows))
+	for _, r := range rows {
+		out[r.ItemRef] = filteredChunk{Turns: int(r.FilteredOut), MostlyBy: r.FilteredMostlyBy}
+	}
+	return out, nil
 }

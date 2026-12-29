@@ -71,7 +71,12 @@ export type AnalyticsActionsSummaryBody = {
 export type AnalyticsAgentRef = {
     id: string;
     name: string | null;
-    serviceName: string;
+};
+
+export type AnalyticsAgentTurnsBody = {
+    agent: AnalyticsAgentRef | null;
+    days: Array<AnalyticsGroupTurnDayBody>;
+    turns: number;
 };
 
 export type AnalyticsAmbiguousCandidates = {
@@ -93,6 +98,13 @@ export type AnalyticsAppCallGroup = {
     transport: 'model' | 'mcp' | null;
     unknown: number | null;
     writes: number | null;
+};
+
+export type AnalyticsAppCallMetricsBody = {
+    days: Array<AnalyticsLoadDayBody>;
+    protocols: Array<AnalyticsProtocolLoadBody>;
+    total: AnalyticsLoadTotalBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsAppCallRow = {
@@ -212,7 +224,31 @@ export type AnalyticsCallActivityBody = {
     writes: Array<AnalyticsRecordWriteBody>;
 };
 
+export type AnalyticsCallDayBody = {
+    calls: number;
+    day: string;
+    latency: AnalyticsLatency | null;
+    tokens: AnalyticsTokens | null;
+};
+
+export type AnalyticsCallGroupBody = {
+    calls: number;
+    days: Array<AnalyticsGroupCallDayBody>;
+    key: string | null;
+    name: string | null;
+    tokens: AnalyticsTokens | null;
+};
+
+export type AnalyticsCallTotalBody = {
+    calls: AnalyticsFigureBodyInt;
+    latency: AnalyticsFigureBodyLatency;
+    startedOutside: number;
+    tokens: AnalyticsFigureBodyTokens;
+};
+
 export type AnalyticsCatalogChunk = {
+    filteredMostlyBy: string | null;
+    filteredOut: number;
     itemRef: string;
     kind: string;
     lastRetrievedAt: string;
@@ -266,9 +302,90 @@ export type AnalyticsChainGap = {
     stepId: string;
 };
 
+export type AnalyticsChatBody = {
+    agent: AnalyticsAgentRef | null;
+    conversationRef: string | null;
+    cost: AnalyticsCost | null;
+    nextCursor: string | null;
+    prevCursor: string | null;
+    principalRef: string | null;
+    retentionDays: number;
+    storeText: boolean;
+    title: string | null;
+    turnCount: number;
+    turns: Array<AnalyticsChatTurn>;
+};
+
+export type AnalyticsChatChunk = {
+    callItems: number;
+    dataSource: string | null;
+    itemRef: string;
+    kind: string;
+    position: number;
+    rank: number;
+    receivedAt: string;
+    score: number | null;
+    sourceId: string | null;
+    sourceName: string;
+    spanRef: string;
+    text: AnalyticsChatText;
+    toolCallId: string;
+};
+
+export type AnalyticsChatText = {
+    bytes: number | null;
+    cleaned: boolean;
+    cut: boolean;
+    keptBytes?: number;
+    key: string | null;
+    reason?: 'answered' | 'no_person' | 'no_role' | 'cut_after' | 'cut_before' | 'tool_calls_only';
+    receivedAt: string | null;
+    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text' | 'not_found';
+    text: string | null;
+};
+
+export type AnalyticsChatToolCall = {
+    error: AnalyticsChatText;
+    inTools: boolean;
+    input: AnalyticsChatText;
+    name: string;
+    output: AnalyticsChatText;
+    receivedAt: string;
+    spanRef: string;
+    status: string | null;
+    toolCallId: string;
+};
+
+export type AnalyticsChatTurn = {
+    answer: AnalyticsChatText;
+    chunks: Array<AnalyticsChatChunk>;
+    chunksTruncated: boolean;
+    cost: AnalyticsCost | null;
+    endedAt: string | null;
+    model: string | null;
+    question: AnalyticsChatText;
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
+    seq: number;
+    startedAt: string | null;
+    status: string | null;
+    thinking: AnalyticsChatText;
+    toolCalls: Array<AnalyticsChatToolCall>;
+    toolCallsTruncated: boolean;
+    traceId: string;
+    traceRef: string;
+    turnRef: string;
+};
+
 export type AnalyticsChunkWrites = {
     deleted: number;
     written: number;
+};
+
+export type AnalyticsContextFigureBody = {
+    days: Array<AnalyticsRatioDayBody>;
+    startedOutside: number;
+    total: AnalyticsFigureBodyRatio;
 };
 
 export type AnalyticsContextItemBody = {
@@ -276,6 +393,7 @@ export type AnalyticsContextItemBody = {
     declaredSource: {
         [key: string]: string;
     } | null;
+    delivery: AnalyticsDeliveryBody;
     hasContentHash: boolean;
     kind: string;
     lineage: AnalyticsItemLineageBody;
@@ -286,7 +404,26 @@ export type AnalyticsContextItemBody = {
     version: AnalyticsVersionFacts | null;
 };
 
+export type AnalyticsContextMetricsBody = {
+    failedRetrievals: AnalyticsContextFigureBody;
+    failedTools: AnalyticsContextFigureBody;
+    missingRetrieval: AnalyticsContextFigureBody;
+    window: AnalyticsAppliedWindow;
+};
+
+export type AnalyticsConversationAnswer = {
+    question: string;
+    questionState?: 'not_found';
+    reason?: 'answered' | 'no_person' | 'no_role' | 'cut_after' | 'cut_before';
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
+    seq: number;
+    traceId: string;
+    turnRef: string;
+};
+
 export type AnalyticsConversationContextBody = {
+    cost: AnalyticsCost | null;
     endedAt: string | null;
     firstSeen: string;
     nextTurnRef: string | null;
@@ -305,8 +442,42 @@ export type AnalyticsConversationPageBody = {
     omissionKindsUnavailable: Array<AnalyticsUnavailableOmissionKind>;
 };
 
+export type AnalyticsConversationScoreField = {
+    differing: number;
+    field: string;
+    fieldId: string;
+    sources: Array<AnalyticsConversationScoreSource>;
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type AnalyticsConversationScoreSource = {
+    answers: number;
+    average: number | null;
+    dislikes: number;
+    judges: number;
+    likes: number;
+    scores: number;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+};
+
+export type AnalyticsConversationScoresBody = {
+    agent: AnalyticsAgentRef | null;
+    conversationRef: string | null;
+    fields: Array<AnalyticsConversationScoreField>;
+    items: Array<AnalyticsConversationAnswer>;
+    nextCursor: string | null;
+    principalRef: string | null;
+    scoredCount: number;
+    startedAt: string | null;
+    stepScoreCount: number;
+    stepScoreTurnRef: string | null;
+    title: string | null;
+    turnCount: number;
+};
+
 export type AnalyticsConversationSummaryBody = {
     agent: AnalyticsAgentRef | null;
+    cost: AnalyticsCost | null;
     firstSeen: string;
     id: string;
     key: string;
@@ -325,6 +496,51 @@ export type AnalyticsConversationTopics = {
     documents: Array<string>;
     toolCount: number;
     tools: Array<string>;
+};
+
+export type AnalyticsCost = {
+    amount: string | null;
+    currency: 'USD';
+    pricedCalls: number;
+    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'price_list_unavailable' | 'inconsistent_tokens' | 'several_models'>;
+    status: 'available' | 'partial' | 'unavailable';
+    totalCalls: number;
+};
+
+export type AnalyticsCostDetail = {
+    amount: string | null;
+    currency: 'USD';
+    lines: Array<AnalyticsCostLine>;
+    pricedCalls: number;
+    reasons: Array<'no_tokens' | 'no_model' | 'no_price' | 'price_list_unavailable' | 'inconsistent_tokens' | 'several_models'>;
+    status: 'available' | 'partial' | 'unavailable';
+    totalCalls: number;
+};
+
+export type AnalyticsCostLine = {
+    amount: string | null;
+    calls: number;
+    model: string | null;
+    price: AnalyticsCostPrice | null;
+    provider: string | null;
+    reason: 'no_tokens' | 'no_model' | 'no_price' | 'price_list_unavailable' | 'inconsistent_tokens' | 'several_models' | null;
+    tokensCacheRead: number;
+    tokensCacheWrite: number;
+    tokensIn: number;
+    tokensOut: number;
+};
+
+export type AnalyticsCostPrice = {
+    aboveInputTokens: number | null;
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    checkedAt: string | null;
+    id: string | null;
+    inputUsd: string;
+    outputUsd: string;
+    provider: string | null;
+    source: 'project_price' | 'list_price';
+    validFrom: string | null;
 };
 
 export type AnalyticsCoverageSectionBody = {
@@ -390,6 +606,12 @@ export type AnalyticsDeliveredSummary = {
     chunks: number;
     perTurn: number;
     turns: number;
+};
+
+export type AnalyticsDeliveryBody = {
+    basis?: 'declared' | 'inferred';
+    by?: string;
+    state: 'delivered' | 'discarded';
 };
 
 export type AnalyticsDerivedCapability = {
@@ -610,25 +832,25 @@ export type AnalyticsFigureBodyFreshnessTrendUnavailable = {
     value: null;
 };
 
-export type AnalyticsFigureBodyIndexLagSummary = AnalyticsFigureBodyIndexLagSummaryAvailable | AnalyticsFigureBodyIndexLagSummaryPartial | AnalyticsFigureBodyIndexLagSummaryUnavailable;
+export type AnalyticsFigureBodyIndexLagBody = AnalyticsFigureBodyIndexLagBodyAvailable | AnalyticsFigureBodyIndexLagBodyPartial | AnalyticsFigureBodyIndexLagBodyUnavailable;
 
-export type AnalyticsFigureBodyIndexLagSummaryAvailable = {
+export type AnalyticsFigureBodyIndexLagBodyAvailable = {
     docsPath: null;
     reason: null;
     status: 'available';
     unlockedBy: null;
-    value: AnalyticsIndexLagSummary;
+    value: AnalyticsIndexLagBody;
 };
 
-export type AnalyticsFigureBodyIndexLagSummaryPartial = {
+export type AnalyticsFigureBodyIndexLagBodyPartial = {
     docsPath: string | null;
     reason: string;
     status: 'partial';
     unlockedBy: string | null;
-    value: AnalyticsIndexLagSummary;
+    value: AnalyticsIndexLagBody;
 };
 
-export type AnalyticsFigureBodyIndexLagSummaryUnavailable = {
+export type AnalyticsFigureBodyIndexLagBodyUnavailable = {
     docsPath: string | null;
     reason: string;
     status: 'unavailable';
@@ -740,6 +962,32 @@ export type AnalyticsFigureBodyLastRunsUnavailable = {
     value: null;
 };
 
+export type AnalyticsFigureBodyLatency = AnalyticsFigureBodyLatencyAvailable | AnalyticsFigureBodyLatencyPartial | AnalyticsFigureBodyLatencyUnavailable;
+
+export type AnalyticsFigureBodyLatencyAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsLatency;
+};
+
+export type AnalyticsFigureBodyLatencyPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsLatency;
+};
+
+export type AnalyticsFigureBodyLatencyUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
 export type AnalyticsFigureBodyListIdStabilityRowBody = AnalyticsFigureBodyListIdStabilityRowBodyAvailable | AnalyticsFigureBodyListIdStabilityRowBodyPartial | AnalyticsFigureBodyListIdStabilityRowBodyUnavailable;
 
 export type AnalyticsFigureBodyListIdStabilityRowBodyAvailable = {
@@ -785,6 +1033,32 @@ export type AnalyticsFigureBodyListKeyLastRejectionPartial = {
 };
 
 export type AnalyticsFigureBodyListKeyLastRejectionUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyListStepLoadBody = AnalyticsFigureBodyListStepLoadBodyAvailable | AnalyticsFigureBodyListStepLoadBodyPartial | AnalyticsFigureBodyListStepLoadBodyUnavailable;
+
+export type AnalyticsFigureBodyListStepLoadBodyAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: Array<AnalyticsStepLoadBody>;
+};
+
+export type AnalyticsFigureBodyListStepLoadBodyPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: Array<AnalyticsStepLoadBody>;
+};
+
+export type AnalyticsFigureBodyListStepLoadBodyUnavailable = {
     docsPath: string | null;
     reason: string;
     status: 'unavailable';
@@ -896,6 +1170,58 @@ export type AnalyticsFigureBodyRunDurationUnavailable = {
     value: null;
 };
 
+export type AnalyticsFigureBodySelectionStepList = AnalyticsFigureBodySelectionStepListAvailable | AnalyticsFigureBodySelectionStepListPartial | AnalyticsFigureBodySelectionStepListUnavailable;
+
+export type AnalyticsFigureBodySelectionStepListAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsSelectionStepList;
+};
+
+export type AnalyticsFigureBodySelectionStepListPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsSelectionStepList;
+};
+
+export type AnalyticsFigureBodySelectionStepListUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyTokens = AnalyticsFigureBodyTokensAvailable | AnalyticsFigureBodyTokensPartial | AnalyticsFigureBodyTokensUnavailable;
+
+export type AnalyticsFigureBodyTokensAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsTokens;
+};
+
+export type AnalyticsFigureBodyTokensPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsTokens;
+};
+
+export type AnalyticsFigureBodyTokensUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
 export type AnalyticsFreshnessDay = {
     day: string;
     known: number;
@@ -905,6 +1231,12 @@ export type AnalyticsFreshnessDay = {
 export type AnalyticsFreshnessTrend = {
     byDay: Array<AnalyticsFreshnessDay>;
     turns: AnalyticsRatio;
+};
+
+export type AnalyticsGroupCallDayBody = {
+    calls: number;
+    day: string;
+    tokens: AnalyticsTokens | null;
 };
 
 export type AnalyticsGroupNode = {
@@ -920,6 +1252,11 @@ export type AnalyticsGroupNode = {
     type: 'group';
 };
 
+export type AnalyticsGroupTurnDayBody = {
+    day: string;
+    turns: number;
+};
+
 export type AnalyticsHealthArtifactsBody = {
     chunks: AnalyticsFigureBodyChunkWrites;
     created: AnalyticsFigureBodyArtifactsCreated;
@@ -933,7 +1270,7 @@ export type AnalyticsHealthBody = {
     dataReceived: AnalyticsDataReceived;
     environmentId: string;
     failedRetrievals: AnalyticsFigureBodyRatio;
-    indexLag: AnalyticsFigureBodyIndexLagSummary;
+    indexLag: AnalyticsFigureBodyIndexLagBody;
     lastTurnAt: string | null;
     moreAttention: number;
     notMeasured: Array<AnalyticsNotMeasured>;
@@ -984,7 +1321,7 @@ export type AnalyticsIdStabilityRowBody = {
 export type AnalyticsIgnoredAttributeKey = {
     count: number;
     key: string;
-    reason: 'unknown_key' | 'over_limit';
+    reason: 'unknown_key' | 'over_limit' | 'unusable_evaluation';
 };
 
 export type AnalyticsIgnoredAttributesSummary = {
@@ -997,6 +1334,7 @@ export type AnalyticsIgnoredAttributesSummary = {
 export type AnalyticsIgnoredByReason = {
     over_limit: number;
     unknown_key: number;
+    unusable_evaluation: number;
 };
 
 export type AnalyticsIndexCoverageBody = {
@@ -1012,19 +1350,38 @@ export type AnalyticsIndexHealthBody = {
     daily: AnalyticsFigureBodyDailyChanges;
     environmentId: string;
     idStability: AnalyticsFigureBodyListIdStabilityRowBody;
-    lag: AnalyticsFigureBodyLagStats;
+    lag: AnalyticsFigureBodyIndexLagBody;
     range: AnalyticsAppliedRange;
 };
 
-export type AnalyticsIndexLagSummary = {
-    medianSeconds: number | null;
-    p95Seconds: number | null;
+export type AnalyticsIndexLagBody = {
+    fromChange: AnalyticsFigureBodyLagStats;
+    fromRead: AnalyticsFigureBodyLagStats;
+    initialLoad: number;
+    pending: AnalyticsLagPending;
+};
+
+export type AnalyticsIngestDayBody = {
+    day: string;
+    lag: AnalyticsLatency | null;
+    spans: number;
+};
+
+export type AnalyticsIngestMetricsBody = {
+    days: Array<AnalyticsIngestDayBody>;
+    total: AnalyticsIngestTotalBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsIngestReceived = {
     byDay: Array<AnalyticsReceivedDay>;
     spans: number;
     traces: number;
+};
+
+export type AnalyticsIngestTotalBody = {
+    lag: AnalyticsFigureBodyLatency;
+    spans: AnalyticsFigureBodyInt;
 };
 
 export type AnalyticsIssueCounts = {
@@ -1078,8 +1435,6 @@ export type AnalyticsLagStats = {
     measured: number;
     medianSeconds: number | null;
     p95Seconds: number | null;
-    pending: AnalyticsLagPending;
-    uncertaintyS: number;
 };
 
 export type AnalyticsLastReceivedBody = {
@@ -1092,6 +1447,16 @@ export type AnalyticsLastRuns = {
     runs: Array<AnalyticsPipelineLastRun>;
 };
 
+export type AnalyticsLatency = {
+    avgMs: number;
+    maxMs: number;
+    measured: number;
+    minMs: number;
+    of: number;
+    p95Ms: number;
+    p99Ms: number;
+};
+
 export type AnalyticsLatestSourceBody = {
     deleted: boolean;
     hash: string | null;
@@ -1099,6 +1464,18 @@ export type AnalyticsLatestSourceBody = {
     observedAt: string;
     version: string | null;
     versionFacts: AnalyticsVersionFacts | null;
+};
+
+export type AnalyticsLoadDayBody = {
+    calls: number;
+    day: string;
+    latency: AnalyticsLatency | null;
+};
+
+export type AnalyticsLoadTotalBody = {
+    calls: AnalyticsFigureBodyInt;
+    latency: AnalyticsFigureBodyLatency;
+    startedOutside: number;
 };
 
 export type AnalyticsMatchGuardBody = {
@@ -1124,6 +1501,25 @@ export type AnalyticsMetricResultBody = {
 export type AnalyticsMetricsRangeBody = {
     from: string;
     to: string;
+};
+
+export type AnalyticsModelCallMetricsBody = {
+    days: Array<AnalyticsCallDayBody>;
+    groups: Array<AnalyticsCallGroupBody> | null;
+    models: Array<AnalyticsModelLoadBody>;
+    moreModels: number;
+    otherGroups: AnalyticsOtherCallsBody | null;
+    total: AnalyticsCallTotalBody;
+    window: AnalyticsAppliedWindow;
+};
+
+export type AnalyticsModelLoadBody = {
+    calls: number;
+    days: Array<AnalyticsCallDayBody>;
+    latency: AnalyticsLatency | null;
+    model: string | null;
+    provider: string | null;
+    tokens: AnalyticsTokens | null;
 };
 
 export type AnalyticsModelTransport = {
@@ -1273,6 +1669,17 @@ export type AnalyticsOperationView = {
     transport: Array<AnalyticsOperationView>;
 };
 
+export type AnalyticsOtherCallsBody = {
+    calls: number;
+    days: Array<AnalyticsGroupCallDayBody>;
+    tokens: AnalyticsTokens | null;
+};
+
+export type AnalyticsOtherTurnsBody = {
+    days: Array<AnalyticsGroupTurnDayBody>;
+    turns: number;
+};
+
 export type AnalyticsPartialKind = {
     kind: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
     reason: string;
@@ -1299,6 +1706,13 @@ export type AnalyticsPipelineLastRun = {
     status: 'ok' | 'failed' | 'open';
     stepNameCount: number;
     stepNames: Array<string>;
+};
+
+export type AnalyticsPipelineMetricsBody = {
+    moreSteps: number;
+    runs: AnalyticsRunLoadBody;
+    steps: AnalyticsFigureBodyListStepLoadBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsPipelineRunCounts = {
@@ -1374,10 +1788,21 @@ export type AnalyticsPipelineRunSummary = {
     traceCount: number;
 };
 
+export type AnalyticsPromptUse = {
+    name: string;
+    version: number | null;
+};
+
 export type AnalyticsProtocolCallsBody = {
     count: number;
     methods: Array<string>;
     operations: Array<AnalyticsOperationView>;
+};
+
+export type AnalyticsProtocolLoadBody = {
+    calls: number;
+    latency: AnalyticsLatency | null;
+    protocol: 'http' | 'db' | 'mcp';
 };
 
 export type AnalyticsProvenanceBounds = {
@@ -1423,6 +1848,12 @@ export type AnalyticsRatio = {
     denominator: number;
     numerator: number;
     ratio: number;
+};
+
+export type AnalyticsRatioDayBody = {
+    day: string;
+    denominator: number;
+    numerator: number;
 };
 
 export type AnalyticsReceivedDay = {
@@ -1528,6 +1959,19 @@ export type AnalyticsRunItemsPage = {
     truncated: boolean;
 };
 
+export type AnalyticsRunLoadBody = {
+    days: Array<AnalyticsRunLoadDayBody>;
+    failed: AnalyticsFigureBodyRatio;
+    startedOutside: number;
+    total: AnalyticsFigureBodyInt;
+};
+
+export type AnalyticsRunLoadDayBody = {
+    day: string;
+    failed: number | null;
+    runs: number;
+};
+
 export type AnalyticsRunPathEnd = {
     kind: string;
     node: string;
@@ -1543,6 +1987,51 @@ export type AnalyticsRunPathExecutionView = {
 export type AnalyticsRunsDay = {
     day: string;
     runs: number;
+};
+
+export type AnalyticsSelectionBody = {
+    basis: 'declared' | 'inferred' | 'unknown';
+    discarded: Array<AnalyticsContextItemBody>;
+    discardedTruncated: boolean;
+    id: string;
+    kept: number;
+    kind: 'rerank' | 'select';
+    name: string;
+    reason: string | null;
+    received: number | null;
+    span: TraceSpanLink;
+    status: string | null;
+    unsureOrigins: Array<string>;
+    unsureOriginsTruncated: boolean;
+};
+
+export type AnalyticsSelectionStepList = {
+    items: Array<AnalyticsSelectionStepRow>;
+    nextCursor: string | null;
+};
+
+export type AnalyticsSelectionStepRow = {
+    calls: number;
+    callsWithoutInput: number;
+    callsWithoutOutput: number;
+    discarded: number;
+    failedCalls: number;
+    rate: number | null;
+    reason: string | null;
+    received: number;
+    step: string;
+};
+
+export type AnalyticsSelectionStepsBody = {
+    environmentId: string;
+    range: AnalyticsAppliedRange;
+    result: AnalyticsFigureBodySelectionStepList;
+};
+
+export type AnalyticsServiceTurnsBody = {
+    days: Array<AnalyticsGroupTurnDayBody>;
+    service: string | null;
+    turns: number;
 };
 
 export type AnalyticsSignalCapabilityBody = {
@@ -1614,9 +2103,21 @@ export type AnalyticsStaleContextCoverageBody = {
     unknown: Array<AnalyticsStaleContextUnknownBody>;
 };
 
+export type AnalyticsStaleContextFigureBody = {
+    days: Array<AnalyticsRatioDayBody>;
+    evaluatedFrom: string | null;
+    startedOutside: number;
+    total: AnalyticsFigureBodyRatio;
+};
+
 export type AnalyticsStaleContextLevelsBody = {
     contentHashes: number;
     versionsOnly: number;
+};
+
+export type AnalyticsStaleContextMetricsBody = {
+    stale: AnalyticsStaleContextFigureBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsStaleContextSourcesBody = {
@@ -1645,6 +2146,14 @@ export type AnalyticsStepContextBody = {
     runRef: string | null;
     stepName: string;
     stepStatus: 'ok' | 'failed';
+};
+
+export type AnalyticsStepLoadBody = {
+    executions: number;
+    latency: AnalyticsLatency | null;
+    pipeline: string | null;
+    runs: number;
+    step: string;
 };
 
 export type AnalyticsStepNode = {
@@ -1716,10 +2225,19 @@ export type AnalyticsStoppedSignalItem = {
 
 export type AnalyticsTextValue = {
     bytes: number | null;
+    keptBytes?: number;
     key: string | null;
+    reason?: 'answered' | 'no_person' | 'no_role' | 'cut_after' | 'cut_before' | 'tool_calls_only';
     receivedAt: string | null;
-    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown';
+    state: 'stored' | 'truncated' | 'expired' | 'over_cap' | 'not_received' | 'not_shown' | 'no_text' | 'not_found';
     text: string | null;
+};
+
+export type AnalyticsTokens = {
+    in: number | null;
+    measured: number;
+    of: number;
+    out: number | null;
 };
 
 export type AnalyticsToolActionsBody = {
@@ -1751,6 +2269,14 @@ export type AnalyticsToolCallBody = {
     toolName: string;
 };
 
+export type AnalyticsToolCallMetricsBody = {
+    days: Array<AnalyticsLoadDayBody>;
+    moreTools: number;
+    tools: Array<AnalyticsToolLoadBody>;
+    total: AnalyticsLoadTotalBody;
+    window: AnalyticsAppliedWindow;
+};
+
 export type AnalyticsToolCallText = {
     error: AnalyticsTextValue;
     input: AnalyticsTextValue;
@@ -1762,6 +2288,12 @@ export type AnalyticsToolCallText = {
 export type AnalyticsToolDurationBody = {
     medianMs: number | null;
     p95Ms: number | null;
+};
+
+export type AnalyticsToolLoadBody = {
+    calls: number;
+    latency: AnalyticsLatency | null;
+    tool: string;
 };
 
 export type AnalyticsToolStatBody = {
@@ -1802,12 +2334,22 @@ export type AnalyticsToolTargetsPageBody = {
     window: AnalyticsAppliedWindow;
 };
 
+export type AnalyticsTurnDayBody = {
+    day: string;
+    latency: AnalyticsLatency | null;
+    turns: number;
+};
+
 export type AnalyticsTurnDetailBody = {
     agent: AnalyticsAgentRef | null;
     closed: boolean;
     conversation: AnalyticsConversationContextBody | null;
     conversationKey: string | null;
     conversationRef: string | null;
+    cost: AnalyticsCostDetail | null;
+    delivered: Array<AnalyticsContextItemBody>;
+    deliveredItems: number;
+    deliveredTruncated: boolean;
     endedAt: string | null;
     id: string;
     model: string | null;
@@ -1816,8 +2358,14 @@ export type AnalyticsTurnDetailBody = {
     omissionsByKind: AnalyticsOmissionCounts;
     outsideTool: AnalyticsCallActivityBody;
     principalRef: string | null;
+    prompts: Array<AnalyticsPromptUse>;
     protocolCalls: AnalyticsProtocolCallsBody;
     ref: string;
+    retrievedComplete: boolean;
+    retrievedItems: number;
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
+    selections: Array<AnalyticsSelectionBody>;
     seq: number | null;
     span: TraceSpanLink;
     startedAt: string | null;
@@ -1828,6 +2376,16 @@ export type AnalyticsTurnDetailBody = {
     toolCalls: Array<AnalyticsToolCallBody>;
     traceId: string;
     unavailableOmissions: Array<AnalyticsUnavailableOmissionKind>;
+};
+
+export type AnalyticsTurnMetricsBody = {
+    agents: Array<AnalyticsAgentTurnsBody>;
+    days: Array<AnalyticsTurnDayBody>;
+    otherAgents: AnalyticsOtherTurnsBody | null;
+    otherServices: AnalyticsOtherTurnsBody | null;
+    services: Array<AnalyticsServiceTurnsBody>;
+    total: AnalyticsTurnTotalBody;
+    window: AnalyticsAppliedWindow;
 };
 
 export type AnalyticsTurnNode = {
@@ -1849,6 +2407,7 @@ export type AnalyticsTurnPage = {
 
 export type AnalyticsTurnSummary = {
     conversationRef: string | null;
+    cost: AnalyticsCost | null;
     endedAt: string | null;
     id: string;
     model: string | null;
@@ -1867,8 +2426,15 @@ export type AnalyticsTurnText = {
     prompt: AnalyticsTextValue;
     retentionDays: number;
     storeText: boolean;
+    thinking: AnalyticsTextValue;
     toolCalls: Array<AnalyticsToolCallText>;
     toolCallsTruncated: boolean;
+};
+
+export type AnalyticsTurnTotalBody = {
+    latency: AnalyticsFigureBodyLatency;
+    startedOutside: number;
+    turns: number;
 };
 
 export type AnalyticsTurnsDay = {
@@ -1932,6 +2498,7 @@ export type AuthMagicLinkBody = {
     callbackURL?: string;
     email: string | null;
     errorCallbackURL?: string;
+    intent?: 'signin' | 'signup';
     name?: string;
     newUserCallbackURL?: string;
 };
@@ -1959,8 +2526,25 @@ export type AuthProvidersBody = {
     magicLink: boolean;
     mail: boolean;
     password: boolean;
+    passwordReset: boolean;
+    passwordSignup: boolean;
     setupAdminConfigured: boolean;
     setupOpen: boolean;
+    signupOpen: boolean;
+};
+
+export type AuthRequestPasswordResetBody = {
+    email: string | null;
+};
+
+export type AuthResetLinkBody = {
+    expiresAt: string;
+    url: string;
+};
+
+export type AuthResetPasswordBody = {
+    newPassword: string | null;
+    token: string | null;
 };
 
 export type AuthSessionBody = {
@@ -1998,8 +2582,15 @@ export type AuthSignInSocialBody = {
     callbackURL?: string;
     disableRedirect?: boolean;
     errorCallbackURL?: string;
+    intent?: 'signin' | 'signup';
     newUserCallbackURL?: string;
     provider: string | null;
+};
+
+export type AuthSignUpBody = {
+    email: string | null;
+    name: string | null;
+    password: string | null;
 };
 
 export type AuthSocialStartBody = {
@@ -2032,6 +2623,17 @@ export type AuthUserJson = {
 
 export type CertInputBody = {
     cert: string;
+    replace?: boolean;
+};
+
+export type CompleteInputBody = {
+    scores: Array<EvalsNewScore>;
+};
+
+export type CompletedOutputBody = {
+    commentDropped: boolean;
+    item: EvalsQueueItemBody;
+    scores: Array<ScoreBody>;
 };
 
 export type ConflictError = {
@@ -2039,6 +2641,13 @@ export type ConflictError = {
     defined: true;
     message: string;
     status: 409;
+};
+
+export type ConversationsOutputBody = {
+    done: number;
+    items: Array<EvalsQueueConversationBody>;
+    nextCursor: string | null;
+    total: number;
 };
 
 export type CreatePersonalTokenInputBody = {
@@ -2051,6 +2660,13 @@ export type CreateServiceKeyInputBody = {
     name: string;
     projectId?: string;
     role: 'viewer' | 'member' | 'admin';
+};
+
+export type CredentialAccountNotFoundError = {
+    code: 'CREDENTIAL_ACCOUNT_NOT_FOUND';
+    defined: true;
+    message: string;
+    status: 409;
 };
 
 export type CredentialsCreatedPersonalToken = {
@@ -2077,6 +2693,37 @@ export type CredentialsCreatedServiceKey = {
     role: 'viewer' | 'member' | 'admin';
     secret: string;
     start: string | null;
+};
+
+export type CredentialsCurrent = {
+    credential: CredentialsCurrentCredential;
+    organization: CredentialsCurrentOrganization;
+    project: CredentialsCurrentProject | null;
+    role: 'owner' | 'admin' | 'member' | 'viewer';
+    user: CredentialsCurrentUser | null;
+};
+
+export type CredentialsCurrentCredential = {
+    expiresAt: string | null;
+    id: string | null;
+    name: string | null;
+    type: 'service_key' | 'personal_token' | 'oauth' | 'session';
+};
+
+export type CredentialsCurrentOrganization = {
+    id: string;
+    name: string;
+};
+
+export type CredentialsCurrentProject = {
+    id: string;
+    name: string;
+};
+
+export type CredentialsCurrentUser = {
+    email: string;
+    id: string;
+    name: string;
 };
 
 export type CredentialsPersonalToken = {
@@ -2115,6 +2762,10 @@ export type DegradedError = {
     defined: true;
     message: string;
     status: 503;
+};
+
+export type DeletedOutputBody = {
+    deleted: number;
 };
 
 export type DemoAgentOutputBody = {
@@ -2234,6 +2885,7 @@ export type EnvkeysNameBody = {
 export type ErasureCountsBody = {
     conversations: number;
     environment: string;
+    scores: number;
     spans: number;
     traces: number;
     turns: number;
@@ -2287,6 +2939,334 @@ export type ErasureUserBody = {
     userId: string;
 };
 
+export type EvalsAddedTurnsBody = {
+    added: number;
+    alreadyThere: number;
+    leftOut: number;
+    more: boolean;
+    nextCursor: string | null;
+    queueFull: boolean;
+};
+
+export type EvalsConversationFilterBody = {
+    agent?: string;
+    dateMode?: 'started' | 'active';
+    document?: string;
+    from?: string;
+    kind?: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
+    to?: string;
+    user?: string;
+};
+
+export type EvalsDefaultModelBody = {
+    connectionId: string;
+    model: string;
+};
+
+export type EvalsEstimateBody = {
+    examined: number;
+    inputTokens: number;
+    matching: number;
+    maxTurns: number;
+    partial: boolean;
+    skipped: Array<EvalsReasonCountBody>;
+    turns: number;
+};
+
+export type EvalsEstimateRequestBody = {
+    evaluatorId: string;
+    filter: EvalsRunFilterBody;
+};
+
+export type EvalsEvaluatorBody = {
+    builtIn: boolean;
+    defaultConnectionId: string | null;
+    defaultModel: string | null;
+    field: string;
+    fieldArchived: boolean;
+    fieldId: string | null;
+    id: string;
+    instructions: string;
+    name: string;
+    promptSource: 'ctxflow' | 'project';
+    valueType: 'number' | 'like' | 'text';
+    version?: EvalsPromptVersionBody;
+};
+
+export type EvalsFieldBody = {
+    annotatable: boolean;
+    appliesTo: 'answer' | 'conversation';
+    archivedAt: string | null;
+    createdAt: string;
+    description: string;
+    id: string;
+    name: string;
+    position: number;
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsFieldPatchBody = {
+    annotatable?: boolean;
+    description?: string;
+    position?: number;
+};
+
+export type EvalsListedScoreBody = {
+    author: string;
+    authorName: string | null;
+    comment: string | null;
+    conversationRef: string | null;
+    createdAt: string;
+    evaluatorRunId?: string;
+    field: string;
+    fieldId: string;
+    id: string;
+    itemRef: string | null;
+    like: boolean | null;
+    number: number | null;
+    question?: string;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    spanId: string | null;
+    supersededAt: string | null;
+    text: string | null;
+    textExpired: boolean;
+    traceId: string | null;
+    traceRef?: string;
+    turnRef?: string;
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsNewEvaluatorBody = {
+    fieldId: string;
+    instructions: string;
+    name: string;
+};
+
+export type EvalsNewFieldBody = {
+    annotatable?: boolean;
+    appliesTo?: 'answer' | 'conversation';
+    description?: string;
+    name: string;
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsNewQueueBody = {
+    fieldIds: Array<string>;
+    name: string;
+};
+
+export type EvalsNewRunBody = {
+    connectionId: string;
+    evaluatorId: string;
+    expectedBaseUrl?: string;
+    expectedEvaluatorVersion?: number | null;
+    filter: EvalsRunFilterBody;
+    model: string;
+};
+
+export type EvalsNewScore = {
+    comment?: string;
+    field?: string;
+    fieldId?: string;
+    like?: boolean;
+    number?: number;
+    text?: string;
+};
+
+export type EvalsNewScoresBody = {
+    author?: string;
+    conversationRef?: string;
+    itemRef?: string;
+    scores: Array<EvalsNewScore>;
+    spanId?: string;
+    traceId?: string;
+};
+
+export type EvalsPreviewBody = {
+    inputTokens: number;
+    prompt: string | null;
+    skipReason: string | null;
+};
+
+export type EvalsPreviewRequestBody = {
+    evaluatorId: string;
+    instructions?: string;
+    turnRef: string;
+};
+
+export type EvalsPromptBody = {
+    instructions: string;
+};
+
+export type EvalsPromptVersionBody = {
+    createdAt: string;
+    createdBy: string | null;
+    id: string;
+    instructions: string;
+    source: 'ctxflow' | 'project';
+    version: number;
+};
+
+export type EvalsQueueBody = {
+    archivedAt: string | null;
+    counts: EvalsQueueCountsBody;
+    createdAt: string;
+    fields: Array<EvalsFieldBody>;
+    id: string;
+    name: string;
+};
+
+export type EvalsQueueConversationBody = {
+    conversationRef: string | null;
+    done: number;
+    heldBy: string | null;
+    id: string;
+    pending: number;
+    question: string | null;
+    skipped: number;
+    turns: Array<EvalsQueueItemBody>;
+};
+
+export type EvalsQueueCountsBody = {
+    done: number;
+    pending: number;
+    skipped: number;
+};
+
+export type EvalsQueueItemBody = {
+    claimedBy: string | null;
+    claimedUntil: string | null;
+    completedAt: string | null;
+    completedBy: string | null;
+    createdAt: string;
+    id: string;
+    otherSources: Array<'api' | 'judge' | 'human' | 'end_user'> | null;
+    status: 'pending' | 'done' | 'skipped';
+    traceId: string;
+    traceRef: string;
+};
+
+export type EvalsReasonCountBody = {
+    count: number;
+    reason: string;
+    status: 'skipped' | 'failed';
+};
+
+export type EvalsRunBody = {
+    connectionId: string | null;
+    connectionName: string | null;
+    createdAt: string;
+    evaluatorId: string;
+    evaluatorName: string;
+    failed: number;
+    filter: EvalsRunFilterView;
+    finishedAt: string | null;
+    id: string;
+    inputTokens: number;
+    model: string;
+    outputTokens: number;
+    pending: number;
+    reasons: Array<EvalsReasonCountBody>;
+    requestedBy: string | null;
+    scored: number;
+    skipped: number;
+    status: 'queued' | 'running' | 'completed' | 'cancelled' | 'failed';
+    stopReason: string | null;
+    total: number;
+    version: EvalsPromptVersionBody;
+};
+
+export type EvalsRunFilterBody = {
+    agent?: string;
+    from?: string;
+    limit?: number;
+    onlyUnscored?: boolean;
+    to?: string;
+};
+
+export type EvalsRunFilterView = {
+    agent: string | null;
+    from: string;
+    limit: number;
+    onlyUnscored: boolean;
+    to: string;
+};
+
+export type EvalsRunItemBody = {
+    attempts: number;
+    inputTokens: number;
+    outputTokens: number;
+    reason: string | null;
+    status: 'pending' | 'running' | 'scored' | 'skipped' | 'failed';
+    traceId: string;
+};
+
+export type EvalsRunItemPageBody = {
+    items: Array<EvalsRunItemBody>;
+    nextCursor: string | null;
+};
+
+export type EvalsRunPageBody = {
+    items: Array<EvalsRunBody>;
+    nextCursor: string | null;
+};
+
+export type EvalsScoreDayBody = {
+    average: number | null;
+    count: number;
+    day: string;
+};
+
+export type EvalsScoreFieldSummaryBody = {
+    appliesTo: 'answer' | 'conversation';
+    archived: boolean;
+    average: number | null;
+    count: number;
+    days: Array<EvalsScoreDayBody>;
+    field: string;
+    fieldId: string;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    valueType: 'number' | 'like' | 'text';
+};
+
+export type EvalsScorePageBody = {
+    items: Array<EvalsListedScoreBody>;
+    nextCursor: string | null;
+    window: EvalsScoreWindowBody;
+};
+
+export type EvalsScoreSummaryBody = {
+    items: Array<EvalsScoreFieldSummaryBody>;
+    window: EvalsScoreWindowBody;
+};
+
+export type EvalsScoreWindowBody = {
+    from: string | null;
+    to: string;
+};
+
+export type EvalsTraceFilterBody = {
+    from?: string;
+    q?: string;
+    service?: string;
+    status?: 'unset' | 'ok' | 'error';
+    to?: string;
+    traceId?: string;
+};
+
+export type EvalsTurnSelectionBody = {
+    conversationRef?: string;
+    conversations?: EvalsConversationFilterBody;
+    cursor?: string;
+    traceIds?: Array<string>;
+    traces?: EvalsTraceFilterBody;
+};
+
+export type EvalsWrittenScoresBody = {
+    commentDropped: boolean;
+    scores: Array<ScoreBody>;
+};
+
 export type ForbiddenError = {
     code: 'FORBIDDEN';
     defined: true;
@@ -2318,13 +3298,14 @@ export type InstanceEntitlementLicenseBody = {
 };
 
 export type InstanceEntitlementsBody = {
+    accountUrl: string | null;
     features: Array<InstanceFeatureBody>;
     license: InstanceEntitlementLicenseBody | null;
-    licenseSource: boolean;
     limits: {
         [key: string]: number;
     };
     plan: string;
+    purchaseUrl: string | null;
 };
 
 export type InstanceExportsBody = {
@@ -2360,10 +3341,17 @@ export type InstanceLegalBody = {
 export type InstanceUsageBody = {
     exports: InstanceExportsBody;
     hardCap: number | null;
+    metered: boolean;
     month: string;
     quota: number | null;
     resetsAt: string;
     spans: number;
+    warnAt: number | null;
+};
+
+export type ItemsOutputBody = {
+    items: Array<EvalsQueueItemBody>;
+    nextCursor: string | null;
 };
 
 export type LedgerEventBody = {
@@ -2490,6 +3478,7 @@ export type LedgerVerifyErrorBody = {
 };
 
 export type LicenseAdminStatusBody = {
+    accountUrl: string | null;
     canManage: true;
     clockSkewSeconds: number | null;
     clockSkewWarning: boolean;
@@ -2499,6 +3488,7 @@ export type LicenseAdminStatusBody = {
     keyFromEnv: boolean;
     lastRenewedAt: number | null;
     plan: string | null;
+    purchaseUrl: string | null;
     state: 'unlicensed' | 'active' | 'grace' | 'expired';
     subEnd: number | null;
     subEndWarning: boolean;
@@ -2560,6 +3550,7 @@ export type LicenseServerUnreachableError = {
 };
 
 export type LicenseStatusBody = {
+    accountUrl: string | null;
     clockSkewSeconds: number | null;
     clockSkewWarning: boolean;
     exp: number | null;
@@ -2568,6 +3559,7 @@ export type LicenseStatusBody = {
     keyFromEnv: boolean;
     lastRenewedAt: number | null;
     plan: string | null;
+    purchaseUrl: string | null;
     state: 'unlicensed' | 'active' | 'grace' | 'expired';
     subEnd: number | null;
     subEndWarning: boolean;
@@ -2585,6 +3577,99 @@ export type LimitExceededError = {
     defined: true;
     message: string;
     status: 409;
+};
+
+export type LlmconnectionsConnectionBody = {
+    baseUrl: string;
+    createdAt: string;
+    id: string;
+    keyLast4: string;
+    keyState: 'set' | 'none' | 'needs_new_key';
+    lastUsedAt: string | null;
+    name: string;
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
+};
+
+export type LlmconnectionsConnectionPatchBody = {
+    baseUrl?: string;
+    name?: string;
+};
+
+export type LlmconnectionsModelBody = {
+    id: string;
+    name: string | null;
+};
+
+export type LlmconnectionsModelsBody = {
+    failure: 'needs_new_key' | 'key_rejected' | 'rate_limited' | 'timeout' | 'refused_address' | 'unavailable' | 'rejected' | null;
+    models: Array<LlmconnectionsModelBody>;
+    truncated: boolean;
+};
+
+export type LlmconnectionsNewConnectionBody = {
+    baseUrl?: string;
+    name: string;
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
+};
+
+export type LlmconnectionsTestBody = {
+    failure: 'needs_new_key' | 'key_rejected' | 'rate_limited' | 'timeout' | 'refused_address' | 'unavailable' | 'rejected' | null;
+    ok: boolean;
+};
+
+export type ModelpricesListModelPriceBody = {
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    inputUsd: string;
+    model: string;
+    outputUsd: string;
+    provider: string;
+    tiers: Array<ModelpricesListPriceTierBody>;
+    validFrom: string | null;
+};
+
+export type ModelpricesListPriceTierBody = {
+    aboveInputTokens: number;
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    inputUsd: string;
+    outputUsd: string;
+};
+
+export type ModelpricesModelPriceBody = {
+    cacheReadUsd: string | null;
+    cacheWriteUsd: string | null;
+    createdAt: string;
+    id: string;
+    inputUsd: string;
+    model: string;
+    outputUsd: string;
+    provider: string | null;
+    updatedAt: string;
+    validFrom: string | null;
+};
+
+export type ModelpricesModelPriceInputBody = {
+    cacheReadUsd?: string | null;
+    cacheWriteUsd?: string | null;
+    inputUsd: string;
+    model: string;
+    outputUsd: string;
+    provider?: string | null;
+    validFrom?: string | null;
+};
+
+export type ModelpricesModelPriceListBody = {
+    checkedAt: string | null;
+    items: Array<ModelpricesListModelPriceBody>;
+    stale: boolean;
+    status: 'available' | 'unavailable';
+    total: number;
+};
+
+export type NextOutputBody = {
+    conversation: EvalsQueueConversationBody | null;
+    item: EvalsQueueItemBody | null;
 };
 
 export type NoActiveOrganizationError = {
@@ -2613,6 +3698,54 @@ export type NotInstanceAdminError = {
     status: 403;
 };
 
+export type NotificationsActionBody = {
+    href: string;
+    label: string;
+};
+
+export type NotificationsNotificationBody = {
+    actions: Array<NotificationsActionBody>;
+    archived: boolean;
+    blocking: boolean;
+    body: string;
+    createdAt: string;
+    environmentId: string | null;
+    expiresAt: string | null;
+    kind: string;
+    lastAt: string;
+    occurrences: number;
+    organizationId: string | null;
+    projectId: string | null;
+    read: boolean;
+    ref: string;
+    scope: 'instance' | 'organization' | 'environment' | 'user';
+    severity: 'info' | 'warning' | 'critical';
+    title: string;
+    type: 'condition' | 'event';
+};
+
+export type NotificationsPageBody = {
+    items: Array<NotificationsNotificationBody>;
+    nextCursor: string | null;
+};
+
+export type NotificationsPatchBody = {
+    archived?: boolean;
+    deleted?: false;
+    read?: boolean;
+};
+
+export type NotificationsReadAllBody = {
+    updated: number;
+};
+
+export type NotificationsSummaryBody = {
+    banner: NotificationsNotificationBody | null;
+    critical: number;
+    more: number;
+    unread: number;
+};
+
 export type OauthConnectedAppDto = {
     approvedAt: string;
     clientName: string;
@@ -2621,7 +3754,7 @@ export type OauthConnectedAppDto = {
     lastUsedAt: string | null;
     organizationId: string | null;
     organizationName: string | null;
-    origin: 'cimd' | 'cli' | 'dcr';
+    origin: 'cimd' | 'cli' | 'dcr' | 'builtin';
     redirectsBound: boolean;
 };
 
@@ -2630,7 +3763,7 @@ export type OauthConsentClientDto = {
     host: string | null;
     name: string;
     organizations: Array<OauthOrganizationDto>;
-    origin: 'cimd' | 'cli' | 'dcr';
+    origin: 'cimd' | 'cli' | 'dcr' | 'builtin';
     redirectUriRegistered: boolean;
     redirectsBound: boolean;
 };
@@ -2901,6 +4034,75 @@ export type ProjectsSettingsPatchBody = {
     textRetentionDays?: number;
 };
 
+export type PromptsLiveBody = {
+    environmentId: string;
+    publishedAt: string;
+    variants: Array<PromptsVariantBody>;
+};
+
+export type PromptsNewPromptBody = {
+    description?: string;
+    name: string;
+    note?: string;
+    text: string;
+};
+
+export type PromptsNewVersionBody = {
+    note?: string;
+    text: string;
+};
+
+export type PromptsPromptBody = {
+    archivedAt: string | null;
+    createdAt: string;
+    description: string;
+    id: string;
+    latestVersion: number;
+    live: Array<PromptsLiveBody>;
+    name: string;
+};
+
+export type PromptsPromptPatchBody = {
+    archived?: boolean;
+    description?: string;
+};
+
+export type PromptsPublishBody = {
+    variants: Array<PromptsVariantBody>;
+};
+
+export type PromptsRolloutBody = {
+    createdAt: string;
+    createdBy: string;
+    id: string;
+    variants: Array<PromptsVariantBody>;
+};
+
+export type PromptsRolloutPageBody = {
+    items: Array<PromptsRolloutBody>;
+    nextCursor: string | null;
+};
+
+export type PromptsVariantBody = {
+    version: number;
+    weight: number;
+};
+
+export type PromptsVersionBody = {
+    createdAt: string;
+    createdBy: string;
+    id: string;
+    note: string;
+    text: string;
+    variables: Array<string>;
+    version: number;
+};
+
+export type PromptsVersionPageBody = {
+    items: Array<PromptsVersionBody>;
+    nextCursor: string | null;
+};
+
 export type PurgeDeleteImpactBody = {
     activeApiKeys: number;
     environments: number | null;
@@ -3041,6 +4243,32 @@ export type RecordsWriteTurn = {
     tool: string | null;
 };
 
+export type RenameQueueInputBody = {
+    name: string;
+};
+
+export type ScoreBody = {
+    author: string;
+    authorName: string | null;
+    comment: string | null;
+    conversationRef: string | null;
+    createdAt: string;
+    evaluatorRunId?: string;
+    field: string;
+    fieldId: string;
+    id: string;
+    itemRef: string | null;
+    like: boolean | null;
+    number: number | null;
+    source: 'api' | 'judge' | 'human' | 'end_user';
+    spanId: string | null;
+    supersededAt: string | null;
+    text: string | null;
+    textExpired: boolean;
+    traceId: string | null;
+    valueType: 'number' | 'like' | 'text';
+};
+
 export type SignupClosedData = {
     code: 'signup_closed';
 };
@@ -3065,10 +4293,17 @@ export type SortWindowTooLongError = {
     status: 400;
 };
 
+export type TakenOutputBody = {
+    conversation: EvalsQueueConversationBody;
+    reserved: boolean;
+};
+
 export type TraceDetail = {
     links: TraceLinks;
     missingParentCount: number;
     observation: 'observed';
+    scores: Array<ScoreBody>;
+    scoresTruncated: boolean;
     spans: Array<TraceSpanSummary>;
     summary: TraceSummary;
     truncated: boolean;
@@ -3205,6 +4440,19 @@ export type ValidationIssue = {
     path: Array<string | number>;
 };
 
+export type LlmconnectionsConnectionPatchBodyWritable = {
+    apiKey?: string;
+    baseUrl?: string;
+    name?: string;
+};
+
+export type LlmconnectionsNewConnectionBodyWritable = {
+    apiKey?: string;
+    baseUrl?: string;
+    name: string;
+    provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
+};
+
 export type GetAccountDeleteImpactData = {
     body?: never;
     path?: never;
@@ -3214,6 +4462,9 @@ export type GetAccountDeleteImpactData = {
 
 export type GetAccountDeleteImpactErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetAccountDeleteImpactError = GetAccountDeleteImpactErrors[keyof GetAccountDeleteImpactErrors];
@@ -3233,6 +4484,9 @@ export type ListOAuthConsentsData = {
 
 export type ListOAuthConsentsErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ListOAuthConsentsError = ListOAuthConsentsErrors[keyof ListOAuthConsentsErrors];
@@ -3255,7 +4509,10 @@ export type RevokeOAuthConsentData = {
 export type RevokeOAuthConsentErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RevokeOAuthConsentError = RevokeOAuthConsentErrors[keyof RevokeOAuthConsentErrors];
@@ -3275,6 +4532,9 @@ export type ListPersonalTokensData = {
 
 export type ListPersonalTokensErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ListPersonalTokensError = ListPersonalTokensErrors[keyof ListPersonalTokensErrors];
@@ -3321,7 +4581,10 @@ export type RevokePersonalTokenData = {
 export type RevokePersonalTokenErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RevokePersonalTokenError = RevokePersonalTokenErrors[keyof RevokePersonalTokenErrors];
@@ -3961,6 +5224,9 @@ export type GetPasswordStatusData = {
 
 export type GetPasswordStatusErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetPasswordStatusError = GetPasswordStatusErrors[keyof GetPasswordStatusErrors];
@@ -3970,6 +5236,87 @@ export type GetPasswordStatusResponses = {
 };
 
 export type GetPasswordStatusResponse = GetPasswordStatusResponses[keyof GetPasswordStatusResponses];
+
+export type RequestPasswordResetData = {
+    body: AuthRequestPasswordResetBody;
+    path?: never;
+    query?: never;
+    url: '/auth/request-password-reset';
+};
+
+export type RequestPasswordResetErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type RequestPasswordResetError = RequestPasswordResetErrors[keyof RequestPasswordResetErrors];
+
+export type RequestPasswordResetResponses = {
+    200: AuthStatusBody;
+};
+
+export type RequestPasswordResetResponse = RequestPasswordResetResponses[keyof RequestPasswordResetResponses];
+
+export type ResetPasswordData = {
+    body: AuthResetPasswordBody;
+    path?: never;
+    query?: never;
+    url: '/auth/reset-password';
+};
+
+export type ResetPasswordErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type ResetPasswordError = ResetPasswordErrors[keyof ResetPasswordErrors];
+
+export type ResetPasswordResponses = {
+    200: AuthTokenBody;
+};
+
+export type ResetPasswordResponse = ResetPasswordResponses[keyof ResetPasswordResponses];
+
+export type SendVerificationEmailData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/send-verification-email';
+};
+
+export type SendVerificationEmailErrors = {
+    400: UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type SendVerificationEmailError = SendVerificationEmailErrors[keyof SendVerificationEmailErrors];
+
+export type SendVerificationEmailResponses = {
+    200: AuthStatusBody;
+};
+
+export type SendVerificationEmailResponse = SendVerificationEmailResponses[keyof SendVerificationEmailResponses];
 
 export type GetSessionData = {
     body?: never;
@@ -4113,6 +5460,33 @@ export type SignOutResponses = {
 
 export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
 
+export type SignUpData = {
+    body: AuthSignUpBody;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-up';
+};
+
+export type SignUpErrors = {
+    400: ValidationError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
+};
+
+export type SignUpError = SignUpErrors[keyof SignUpErrors];
+
+export type SignUpResponses = {
+    200: AuthStatusBody;
+};
+
+export type SignUpResponse = SignUpResponses[keyof SignUpResponses];
+
 export type GetDemoAgentStatusData = {
     body?: never;
     path?: never;
@@ -4185,6 +5559,8 @@ export type GetEntitlementsErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetEntitlementsError = GetEntitlementsErrors[keyof GetEntitlementsErrors];
@@ -4413,6 +5789,73 @@ export type VerifyEvidenceChainResponses = {
 
 export type VerifyEvidenceChainResponse = VerifyEvidenceChainResponses[keyof VerifyEvidenceChainResponses];
 
+export type GetChatData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        conversationRef?: string;
+        turnRef?: string;
+        traceId?: string;
+        limit?: number;
+        cursor?: string;
+        ownScores?: boolean;
+    };
+    url: '/environments/{environmentId}/chat';
+};
+
+export type GetChatErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetChatError = GetChatErrors[keyof GetChatErrors];
+
+export type GetChatResponses = {
+    200: AnalyticsChatBody;
+};
+
+export type GetChatResponse = GetChatResponses[keyof GetChatResponses];
+
+export type GetConversationScoresData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        conversationRef?: string;
+        turnRef?: string;
+        scoredOnly?: boolean;
+        limit?: number;
+        cursor?: string;
+    };
+    url: '/environments/{environmentId}/chat/scores';
+};
+
+export type GetConversationScoresErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetConversationScoresError = GetConversationScoresErrors[keyof GetConversationScoresErrors];
+
+export type GetConversationScoresResponses = {
+    200: AnalyticsConversationScoresBody;
+};
+
+export type GetConversationScoresResponse = GetConversationScoresResponses[keyof GetConversationScoresResponses];
+
 export type ListConversationsData = {
     body?: never;
     path: {
@@ -4426,6 +5869,12 @@ export type ListConversationsData = {
         dateMode?: 'started' | 'active';
         document?: string;
         kind?: 'no_retrieval' | 'tool_failed' | 'retrieval_failed' | 'stale_context';
+        promptName?: string;
+        promptVersion?: number;
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         limit?: number;
         cursor?: string;
     };
@@ -4462,6 +5911,10 @@ export type GetConversationIssueCountsData = {
         user?: string;
         dateMode?: 'started' | 'active';
         document?: string;
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
     };
     url: '/environments/{environmentId}/conversations/issue-counts';
 };
@@ -4491,6 +5944,10 @@ export type ListConversationTurnsData = {
         conversationRef: string;
     };
     query?: {
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         limit?: number;
         cursor?: string;
     };
@@ -4772,6 +6229,38 @@ export type GetRecordsReadResponses = {
 };
 
 export type GetRecordsReadResponse = GetRecordsReadResponses[keyof GetRecordsReadResponses];
+
+export type GetSelectionStepsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+        limit?: number;
+        cursor?: string;
+    };
+    url: '/environments/{environmentId}/data/selections';
+};
+
+export type GetSelectionStepsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetSelectionStepsError = GetSelectionStepsErrors[keyof GetSelectionStepsErrors];
+
+export type GetSelectionStepsResponses = {
+    200: AnalyticsSelectionStepsBody;
+};
+
+export type GetSelectionStepsResponse = GetSelectionStepsResponses[keyof GetSelectionStepsResponses];
 
 export type GetSourceFreshnessData = {
     body?: never;
@@ -5070,6 +6559,247 @@ export type GetEnvironmentMetricsResponses = {
 };
 
 export type GetEnvironmentMetricsResponse = GetEnvironmentMetricsResponses[keyof GetEnvironmentMetricsResponses];
+
+export type GetAppCallMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/app-calls';
+};
+
+export type GetAppCallMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetAppCallMetricsError = GetAppCallMetricsErrors[keyof GetAppCallMetricsErrors];
+
+export type GetAppCallMetricsResponses = {
+    200: AnalyticsAppCallMetricsBody;
+};
+
+export type GetAppCallMetricsResponse = GetAppCallMetricsResponses[keyof GetAppCallMetricsResponses];
+
+export type GetContextMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/context';
+};
+
+export type GetContextMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetContextMetricsError = GetContextMetricsErrors[keyof GetContextMetricsErrors];
+
+export type GetContextMetricsResponses = {
+    200: AnalyticsContextMetricsBody;
+};
+
+export type GetContextMetricsResponse = GetContextMetricsResponses[keyof GetContextMetricsResponses];
+
+export type GetIngestMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/ingest';
+};
+
+export type GetIngestMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetIngestMetricsError = GetIngestMetricsErrors[keyof GetIngestMetricsErrors];
+
+export type GetIngestMetricsResponses = {
+    200: AnalyticsIngestMetricsBody;
+};
+
+export type GetIngestMetricsResponse = GetIngestMetricsResponses[keyof GetIngestMetricsResponses];
+
+export type GetModelCallMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+        by?: 'agent' | 'service';
+    };
+    url: '/environments/{environmentId}/metrics/model-calls';
+};
+
+export type GetModelCallMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetModelCallMetricsError = GetModelCallMetricsErrors[keyof GetModelCallMetricsErrors];
+
+export type GetModelCallMetricsResponses = {
+    200: AnalyticsModelCallMetricsBody;
+};
+
+export type GetModelCallMetricsResponse = GetModelCallMetricsResponses[keyof GetModelCallMetricsResponses];
+
+export type GetPipelineMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/pipelines';
+};
+
+export type GetPipelineMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetPipelineMetricsError = GetPipelineMetricsErrors[keyof GetPipelineMetricsErrors];
+
+export type GetPipelineMetricsResponses = {
+    200: AnalyticsPipelineMetricsBody;
+};
+
+export type GetPipelineMetricsResponse = GetPipelineMetricsResponses[keyof GetPipelineMetricsResponses];
+
+export type GetStaleContextMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/stale-context';
+};
+
+export type GetStaleContextMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetStaleContextMetricsError = GetStaleContextMetricsErrors[keyof GetStaleContextMetricsErrors];
+
+export type GetStaleContextMetricsResponses = {
+    200: AnalyticsStaleContextMetricsBody;
+};
+
+export type GetStaleContextMetricsResponse = GetStaleContextMetricsResponses[keyof GetStaleContextMetricsResponses];
+
+export type GetToolCallMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/tool-calls';
+};
+
+export type GetToolCallMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetToolCallMetricsError = GetToolCallMetricsErrors[keyof GetToolCallMetricsErrors];
+
+export type GetToolCallMetricsResponses = {
+    200: AnalyticsToolCallMetricsBody;
+};
+
+export type GetToolCallMetricsResponse = GetToolCallMetricsResponses[keyof GetToolCallMetricsResponses];
+
+export type GetTurnMetricsData = {
+    body?: never;
+    path: {
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/environments/{environmentId}/metrics/turns';
+};
+
+export type GetTurnMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetTurnMetricsError = GetTurnMetricsErrors[keyof GetTurnMetricsErrors];
+
+export type GetTurnMetricsResponses = {
+    200: AnalyticsTurnMetricsBody;
+};
+
+export type GetTurnMetricsResponse = GetTurnMetricsResponses[keyof GetTurnMetricsResponses];
 
 export type ListOmissionsData = {
     body?: never;
@@ -5446,6 +7176,10 @@ export type ListTracesData = {
         traceId?: string;
         cursor?: string;
         limit?: number;
+        scoreFieldId?: string;
+        scoreSource?: 'api' | 'judge' | 'human' | 'end_user';
+        scoreMin?: number;
+        scoreMax?: number;
         sort?: 'newest' | 'oldest' | 'duration_desc' | 'duration_asc' | 'name_asc' | 'name_desc' | 'service_asc' | 'service_desc' | 'spans_asc' | 'spans_desc' | 'errors_asc' | 'errors_desc';
     };
     url: '/environments/{environmentId}/traces';
@@ -5563,7 +7297,9 @@ export type GetTurnTextData = {
         environmentId: string;
         turnRef: string;
     };
-    query?: never;
+    query?: {
+        original?: boolean;
+    };
     url: '/environments/{environmentId}/turns/{turnRef}/text';
 };
 
@@ -5667,6 +7403,9 @@ export type GetLicenseStatusData = {
 
 export type GetLicenseStatusErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetLicenseStatusError = GetLicenseStatusErrors[keyof GetLicenseStatusErrors];
@@ -5690,7 +7429,9 @@ export type ActivateLicenseErrors = {
     403: ForbiddenError | UndefinedError;
     409: LicenseConflictError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
     502: LicenseServerUnreachableError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ActivateLicenseError = ActivateLicenseErrors[keyof ActivateLicenseErrors];
@@ -5714,7 +7455,9 @@ export type PasteLicenseCertErrors = {
     403: ForbiddenError | UndefinedError;
     409: LicenseConflictError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
     502: LicenseServerUnreachableError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type PasteLicenseCertError = PasteLicenseCertErrors[keyof PasteLicenseCertErrors];
@@ -5736,7 +7479,7 @@ export type RefreshOrgCertErrors = {
     400: LicenseRejectedError | ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
-    404: LicenseNotFoundError | NotFoundError | UndefinedError;
+    404: LicenseNotFoundError | UndefinedError;
     409: LicenseConflictError | NoActiveOrganizationError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
     429: RateLimitedError | UndefinedError;
@@ -5765,7 +7508,9 @@ export type RenewLicenseErrors = {
     403: ForbiddenError | UndefinedError;
     409: LicenseConflictError | UndefinedError;
     410: LicenseCancelledError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
     502: LicenseServerUnreachableError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RenewLicenseError = RenewLicenseErrors[keyof RenewLicenseErrors];
@@ -5775,6 +7520,136 @@ export type RenewLicenseResponses = {
 };
 
 export type RenewLicenseResponse = RenewLicenseResponses[keyof RenewLicenseResponses];
+
+export type ListNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        box?: 'inbox' | 'archived';
+        severity?: 'info' | 'warning' | 'critical';
+        unread?: boolean;
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/notifications';
+};
+
+export type ListNotificationsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListNotificationsError = ListNotificationsErrors[keyof ListNotificationsErrors];
+
+export type ListNotificationsResponses = {
+    200: NotificationsPageBody;
+};
+
+export type ListNotificationsResponse = ListNotificationsResponses[keyof ListNotificationsResponses];
+
+export type ReadAllNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/notifications/read-all';
+};
+
+export type ReadAllNotificationsErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ReadAllNotificationsError = ReadAllNotificationsErrors[keyof ReadAllNotificationsErrors];
+
+export type ReadAllNotificationsResponses = {
+    200: NotificationsReadAllBody;
+};
+
+export type ReadAllNotificationsResponse = ReadAllNotificationsResponses[keyof ReadAllNotificationsResponses];
+
+export type GetNotificationSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/notifications/summary';
+};
+
+export type GetNotificationSummaryErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetNotificationSummaryError = GetNotificationSummaryErrors[keyof GetNotificationSummaryErrors];
+
+export type GetNotificationSummaryResponses = {
+    200: NotificationsSummaryBody;
+};
+
+export type GetNotificationSummaryResponse = GetNotificationSummaryResponses[keyof GetNotificationSummaryResponses];
+
+export type DeleteNotificationData = {
+    body?: never;
+    path: {
+        ref: string;
+    };
+    query?: never;
+    url: '/notifications/{ref}';
+};
+
+export type DeleteNotificationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteNotificationError = DeleteNotificationErrors[keyof DeleteNotificationErrors];
+
+export type DeleteNotificationResponses = {
+    204: void;
+};
+
+export type DeleteNotificationResponse = DeleteNotificationResponses[keyof DeleteNotificationResponses];
+
+export type UpdateNotificationData = {
+    body: NotificationsPatchBody;
+    path: {
+        ref: string;
+    };
+    query?: never;
+    url: '/notifications/{ref}';
+};
+
+export type UpdateNotificationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateNotificationError = UpdateNotificationErrors[keyof UpdateNotificationErrors];
+
+export type UpdateNotificationResponses = {
+    200: NotificationsNotificationBody;
+};
+
+export type UpdateNotificationResponse = UpdateNotificationResponses[keyof UpdateNotificationResponses];
 
 export type GetOAuthConsentClientData = {
     body?: never;
@@ -5789,7 +7664,10 @@ export type GetOAuthConsentClientData = {
 export type GetOAuthConsentClientErrors = {
     400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetOAuthConsentClientError = GetOAuthConsentClientErrors[keyof GetOAuthConsentClientErrors];
@@ -5856,6 +7734,9 @@ export type ListDeletedOrganizationsData = {
 
 export type ListDeletedOrganizationsErrors = {
     401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type ListDeletedOrganizationsError = ListDeletedOrganizationsErrors[keyof ListDeletedOrganizationsErrors];
@@ -5903,6 +7784,8 @@ export type GetPendingOrganizationImpactErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetPendingOrganizationImpactError = GetPendingOrganizationImpactErrors[keyof GetPendingOrganizationImpactErrors];
@@ -5926,6 +7809,8 @@ export type PurgeOrganizationNowErrors = {
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
     409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type PurgeOrganizationNowError = PurgeOrganizationNowErrors[keyof PurgeOrganizationNowErrors];
@@ -5949,6 +7834,8 @@ export type RestoreOrganizationErrors = {
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
     409: ConflictError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type RestoreOrganizationError = RestoreOrganizationErrors[keyof RestoreOrganizationErrors];
@@ -6234,6 +8121,7 @@ export type ListCatalogDocumentsData = {
         to?: string;
         limit?: number;
         cursor?: string;
+        source?: string;
     };
     url: '/projects/{projectId}/catalog/documents';
 };
@@ -6527,6 +8415,454 @@ export type RenameEnvironmentResponses = {
 
 export type RenameEnvironmentResponse = RenameEnvironmentResponses[keyof RenameEnvironmentResponses];
 
+export type ListAnnotationQueuesData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues';
+};
+
+export type ListAnnotationQueuesErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAnnotationQueuesError = ListAnnotationQueuesErrors[keyof ListAnnotationQueuesErrors];
+
+export type ListAnnotationQueuesResponses = {
+    200: Array<EvalsQueueBody>;
+};
+
+export type ListAnnotationQueuesResponse = ListAnnotationQueuesResponses[keyof ListAnnotationQueuesResponses];
+
+export type CreateAnnotationQueueData = {
+    body: EvalsNewQueueBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues';
+};
+
+export type CreateAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateAnnotationQueueError = CreateAnnotationQueueErrors[keyof CreateAnnotationQueueErrors];
+
+export type CreateAnnotationQueueResponses = {
+    200: EvalsQueueBody;
+};
+
+export type CreateAnnotationQueueResponse = CreateAnnotationQueueResponses[keyof CreateAnnotationQueueResponses];
+
+export type DeleteAnnotationQueueData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}';
+};
+
+export type DeleteAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteAnnotationQueueError = DeleteAnnotationQueueErrors[keyof DeleteAnnotationQueueErrors];
+
+export type DeleteAnnotationQueueResponses = {
+    204: void;
+};
+
+export type DeleteAnnotationQueueResponse = DeleteAnnotationQueueResponses[keyof DeleteAnnotationQueueResponses];
+
+export type RenameAnnotationQueueData = {
+    body: RenameQueueInputBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}';
+};
+
+export type RenameAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type RenameAnnotationQueueError = RenameAnnotationQueueErrors[keyof RenameAnnotationQueueErrors];
+
+export type RenameAnnotationQueueResponses = {
+    200: EvalsQueueBody;
+};
+
+export type RenameAnnotationQueueResponse = RenameAnnotationQueueResponses[keyof RenameAnnotationQueueResponses];
+
+export type ArchiveAnnotationQueueData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/archive';
+};
+
+export type ArchiveAnnotationQueueErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ArchiveAnnotationQueueError = ArchiveAnnotationQueueErrors[keyof ArchiveAnnotationQueueErrors];
+
+export type ArchiveAnnotationQueueResponses = {
+    200: EvalsQueueBody;
+};
+
+export type ArchiveAnnotationQueueResponse = ArchiveAnnotationQueueResponses[keyof ArchiveAnnotationQueueResponses];
+
+export type ListAnnotationQueueConversationsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: {
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations';
+};
+
+export type ListAnnotationQueueConversationsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAnnotationQueueConversationsError = ListAnnotationQueueConversationsErrors[keyof ListAnnotationQueueConversationsErrors];
+
+export type ListAnnotationQueueConversationsResponses = {
+    200: ConversationsOutputBody;
+};
+
+export type ListAnnotationQueueConversationsResponse = ListAnnotationQueueConversationsResponses[keyof ListAnnotationQueueConversationsResponses];
+
+export type CompleteAnnotationQueueConversationData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        conversationId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations/{conversationId}/complete';
+};
+
+export type CompleteAnnotationQueueConversationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CompleteAnnotationQueueConversationError = CompleteAnnotationQueueConversationErrors[keyof CompleteAnnotationQueueConversationErrors];
+
+export type CompleteAnnotationQueueConversationResponses = {
+    200: EvalsQueueConversationBody;
+};
+
+export type CompleteAnnotationQueueConversationResponse = CompleteAnnotationQueueConversationResponses[keyof CompleteAnnotationQueueConversationResponses];
+
+export type ReleaseAnnotationQueueConversationData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        conversationId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations/{conversationId}/release';
+};
+
+export type ReleaseAnnotationQueueConversationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ReleaseAnnotationQueueConversationError = ReleaseAnnotationQueueConversationErrors[keyof ReleaseAnnotationQueueConversationErrors];
+
+export type ReleaseAnnotationQueueConversationResponses = {
+    200: EvalsQueueConversationBody;
+};
+
+export type ReleaseAnnotationQueueConversationResponse = ReleaseAnnotationQueueConversationResponses[keyof ReleaseAnnotationQueueConversationResponses];
+
+export type RenewAnnotationQueueConversationData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        conversationId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations/{conversationId}/renew';
+};
+
+export type RenewAnnotationQueueConversationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type RenewAnnotationQueueConversationError = RenewAnnotationQueueConversationErrors[keyof RenewAnnotationQueueConversationErrors];
+
+export type RenewAnnotationQueueConversationResponses = {
+    200: EvalsQueueConversationBody;
+};
+
+export type RenewAnnotationQueueConversationResponse = RenewAnnotationQueueConversationResponses[keyof RenewAnnotationQueueConversationResponses];
+
+export type SkipAnnotationQueueConversationData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        conversationId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations/{conversationId}/skip';
+};
+
+export type SkipAnnotationQueueConversationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type SkipAnnotationQueueConversationError = SkipAnnotationQueueConversationErrors[keyof SkipAnnotationQueueConversationErrors];
+
+export type SkipAnnotationQueueConversationResponses = {
+    200: EvalsQueueConversationBody;
+};
+
+export type SkipAnnotationQueueConversationResponse = SkipAnnotationQueueConversationResponses[keyof SkipAnnotationQueueConversationResponses];
+
+export type TakeAnnotationQueueConversationData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        conversationId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/conversations/{conversationId}/take';
+};
+
+export type TakeAnnotationQueueConversationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type TakeAnnotationQueueConversationError = TakeAnnotationQueueConversationErrors[keyof TakeAnnotationQueueConversationErrors];
+
+export type TakeAnnotationQueueConversationResponses = {
+    200: TakenOutputBody;
+};
+
+export type TakeAnnotationQueueConversationResponse = TakeAnnotationQueueConversationResponses[keyof TakeAnnotationQueueConversationResponses];
+
+export type ListAnnotationQueueItemsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: {
+        status?: 'pending' | 'done' | 'skipped';
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items';
+};
+
+export type ListAnnotationQueueItemsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAnnotationQueueItemsError = ListAnnotationQueueItemsErrors[keyof ListAnnotationQueueItemsErrors];
+
+export type ListAnnotationQueueItemsResponses = {
+    200: ItemsOutputBody;
+};
+
+export type ListAnnotationQueueItemsResponse = ListAnnotationQueueItemsResponses[keyof ListAnnotationQueueItemsResponses];
+
+export type AddAnnotationQueueItemsData = {
+    body: EvalsTurnSelectionBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items';
+};
+
+export type AddAnnotationQueueItemsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type AddAnnotationQueueItemsError = AddAnnotationQueueItemsErrors[keyof AddAnnotationQueueItemsErrors];
+
+export type AddAnnotationQueueItemsResponses = {
+    200: EvalsAddedTurnsBody;
+};
+
+export type AddAnnotationQueueItemsResponse = AddAnnotationQueueItemsResponses[keyof AddAnnotationQueueItemsResponses];
+
+export type CompleteAnnotationQueueItemData = {
+    body: CompleteInputBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+        itemId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/items/{itemId}/complete';
+};
+
+export type CompleteAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CompleteAnnotationQueueItemError = CompleteAnnotationQueueItemErrors[keyof CompleteAnnotationQueueItemErrors];
+
+export type CompleteAnnotationQueueItemResponses = {
+    200: CompletedOutputBody;
+};
+
+export type CompleteAnnotationQueueItemResponse = CompleteAnnotationQueueItemResponses[keyof CompleteAnnotationQueueItemResponses];
+
+export type TakeNextAnnotationQueueItemData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        queueId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/annotation-queues/{queueId}/next';
+};
+
+export type TakeNextAnnotationQueueItemErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type TakeNextAnnotationQueueItemError = TakeNextAnnotationQueueItemErrors[keyof TakeNextAnnotationQueueItemErrors];
+
+export type TakeNextAnnotationQueueItemResponses = {
+    200: NextOutputBody;
+};
+
+export type TakeNextAnnotationQueueItemResponse = TakeNextAnnotationQueueItemResponses[keyof TakeNextAnnotationQueueItemResponses];
+
 export type ListApiKeysData = {
     body?: never;
     path: {
@@ -6669,6 +9005,212 @@ export type GetEnvironmentDeleteImpactResponses = {
 
 export type GetEnvironmentDeleteImpactResponse = GetEnvironmentDeleteImpactResponses[keyof GetEnvironmentDeleteImpactResponses];
 
+export type ListEvaluatorRunsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs';
+};
+
+export type ListEvaluatorRunsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorRunsError = ListEvaluatorRunsErrors[keyof ListEvaluatorRunsErrors];
+
+export type ListEvaluatorRunsResponses = {
+    200: EvalsRunPageBody;
+};
+
+export type ListEvaluatorRunsResponse = ListEvaluatorRunsResponses[keyof ListEvaluatorRunsResponses];
+
+export type CreateEvaluatorRunData = {
+    body: EvalsNewRunBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs';
+};
+
+export type CreateEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateEvaluatorRunError = CreateEvaluatorRunErrors[keyof CreateEvaluatorRunErrors];
+
+export type CreateEvaluatorRunResponses = {
+    201: EvalsRunBody;
+};
+
+export type CreateEvaluatorRunResponse = CreateEvaluatorRunResponses[keyof CreateEvaluatorRunResponses];
+
+export type EstimateEvaluatorRunData = {
+    body: EvalsEstimateRequestBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/estimate';
+};
+
+export type EstimateEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type EstimateEvaluatorRunError = EstimateEvaluatorRunErrors[keyof EstimateEvaluatorRunErrors];
+
+export type EstimateEvaluatorRunResponses = {
+    200: EvalsEstimateBody;
+};
+
+export type EstimateEvaluatorRunResponse = EstimateEvaluatorRunResponses[keyof EstimateEvaluatorRunResponses];
+
+export type PreviewEvaluatorPromptData = {
+    body: EvalsPreviewRequestBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/preview';
+};
+
+export type PreviewEvaluatorPromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type PreviewEvaluatorPromptError = PreviewEvaluatorPromptErrors[keyof PreviewEvaluatorPromptErrors];
+
+export type PreviewEvaluatorPromptResponses = {
+    200: EvalsPreviewBody;
+};
+
+export type PreviewEvaluatorPromptResponse = PreviewEvaluatorPromptResponses[keyof PreviewEvaluatorPromptResponses];
+
+export type GetEvaluatorRunData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        runId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}';
+};
+
+export type GetEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetEvaluatorRunError = GetEvaluatorRunErrors[keyof GetEvaluatorRunErrors];
+
+export type GetEvaluatorRunResponses = {
+    200: EvalsRunBody;
+};
+
+export type GetEvaluatorRunResponse = GetEvaluatorRunResponses[keyof GetEvaluatorRunResponses];
+
+export type CancelEvaluatorRunData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        runId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}/cancel';
+};
+
+export type CancelEvaluatorRunErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CancelEvaluatorRunError = CancelEvaluatorRunErrors[keyof CancelEvaluatorRunErrors];
+
+export type CancelEvaluatorRunResponses = {
+    200: EvalsRunBody;
+};
+
+export type CancelEvaluatorRunResponse = CancelEvaluatorRunResponses[keyof CancelEvaluatorRunResponses];
+
+export type ListEvaluatorRunItemsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        runId: string;
+    };
+    query?: {
+        status?: 'pending' | 'scored' | 'skipped' | 'failed';
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/evaluator-runs/{runId}/items';
+};
+
+export type ListEvaluatorRunItemsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorRunItemsError = ListEvaluatorRunItemsErrors[keyof ListEvaluatorRunItemsErrors];
+
+export type ListEvaluatorRunItemsResponses = {
+    200: EvalsRunItemPageBody;
+};
+
+export type ListEvaluatorRunItemsResponse = ListEvaluatorRunItemsResponses[keyof ListEvaluatorRunItemsResponses];
+
 export type GetEnvironmentPendingImpactData = {
     body?: never;
     path: {
@@ -6696,6 +9238,67 @@ export type GetEnvironmentPendingImpactResponses = {
 };
 
 export type GetEnvironmentPendingImpactResponse = GetEnvironmentPendingImpactResponses[keyof GetEnvironmentPendingImpactResponses];
+
+export type ListPromptRolloutsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        promptId: string;
+    };
+    query?: {
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts';
+};
+
+export type ListPromptRolloutsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListPromptRolloutsError = ListPromptRolloutsErrors[keyof ListPromptRolloutsErrors];
+
+export type ListPromptRolloutsResponses = {
+    200: PromptsRolloutPageBody;
+};
+
+export type ListPromptRolloutsResponse = ListPromptRolloutsResponses[keyof ListPromptRolloutsResponses];
+
+export type PublishPromptData = {
+    body: PromptsPublishBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts';
+};
+
+export type PublishPromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type PublishPromptError = PublishPromptErrors[keyof PublishPromptErrors];
+
+export type PublishPromptResponses = {
+    200: PromptsRolloutBody;
+};
+
+export type PublishPromptResponse = PublishPromptResponses[keyof PublishPromptResponses];
 
 export type PurgeEnvironmentData = {
     body?: never;
@@ -6753,6 +9356,135 @@ export type RestoreEnvironmentResponses = {
 
 export type RestoreEnvironmentResponse = RestoreEnvironmentResponses[keyof RestoreEnvironmentResponses];
 
+export type ListScoresData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+        fieldId?: string;
+        source?: 'api' | 'judge' | 'human' | 'end_user';
+        traceId?: string;
+        conversationRef?: string;
+        author?: string;
+        minValue?: number;
+        maxValue?: number;
+        includeHistory?: boolean;
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/scores';
+};
+
+export type ListScoresErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListScoresError = ListScoresErrors[keyof ListScoresErrors];
+
+export type ListScoresResponses = {
+    200: EvalsScorePageBody;
+};
+
+export type ListScoresResponse = ListScoresResponses[keyof ListScoresResponses];
+
+export type CreateScoreData = {
+    body: EvalsNewScoresBody;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/scores';
+};
+
+export type CreateScoreErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateScoreError = CreateScoreErrors[keyof CreateScoreErrors];
+
+export type CreateScoreResponses = {
+    200: EvalsWrittenScoresBody;
+};
+
+export type CreateScoreResponse = CreateScoreResponses[keyof CreateScoreResponses];
+
+export type GetScoreSummaryData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+    };
+    url: '/projects/{projectId}/environments/{environmentId}/scores/summary';
+};
+
+export type GetScoreSummaryErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetScoreSummaryError = GetScoreSummaryErrors[keyof GetScoreSummaryErrors];
+
+export type GetScoreSummaryResponses = {
+    200: EvalsScoreSummaryBody;
+};
+
+export type GetScoreSummaryResponse = GetScoreSummaryResponses[keyof GetScoreSummaryResponses];
+
+export type DeleteScoreData = {
+    body?: never;
+    path: {
+        projectId: string;
+        environmentId: string;
+        scoreId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/environments/{environmentId}/scores/{scoreId}';
+};
+
+export type DeleteScoreErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteScoreError = DeleteScoreErrors[keyof DeleteScoreErrors];
+
+export type DeleteScoreResponses = {
+    200: DeletedOutputBody;
+};
+
+export type DeleteScoreResponse = DeleteScoreResponses[keyof DeleteScoreResponses];
+
 export type GetEnvironmentSettingsData = {
     body?: never;
     path: {
@@ -6809,6 +9541,450 @@ export type UpdateEnvironmentSettingsResponses = {
 
 export type UpdateEnvironmentSettingsResponse = UpdateEnvironmentSettingsResponses[keyof UpdateEnvironmentSettingsResponses];
 
+export type ListEvaluatorsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators';
+};
+
+export type ListEvaluatorsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorsError = ListEvaluatorsErrors[keyof ListEvaluatorsErrors];
+
+export type ListEvaluatorsResponses = {
+    200: Array<EvalsEvaluatorBody>;
+};
+
+export type ListEvaluatorsResponse = ListEvaluatorsResponses[keyof ListEvaluatorsResponses];
+
+export type CreateEvaluatorData = {
+    body: EvalsNewEvaluatorBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators';
+};
+
+export type CreateEvaluatorErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateEvaluatorError = CreateEvaluatorErrors[keyof CreateEvaluatorErrors];
+
+export type CreateEvaluatorResponses = {
+    200: EvalsEvaluatorBody;
+};
+
+export type CreateEvaluatorResponse = CreateEvaluatorResponses[keyof CreateEvaluatorResponses];
+
+export type UpdateEvaluatorData = {
+    body: EvalsPromptBody;
+    path: {
+        projectId: string;
+        evaluatorId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators/{evaluatorId}';
+};
+
+export type UpdateEvaluatorErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateEvaluatorError = UpdateEvaluatorErrors[keyof UpdateEvaluatorErrors];
+
+export type UpdateEvaluatorResponses = {
+    200: EvalsEvaluatorBody;
+};
+
+export type UpdateEvaluatorResponse = UpdateEvaluatorResponses[keyof UpdateEvaluatorResponses];
+
+export type SetEvaluatorDefaultModelData = {
+    body: EvalsDefaultModelBody;
+    path: {
+        projectId: string;
+        evaluatorId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators/{evaluatorId}/default-model';
+};
+
+export type SetEvaluatorDefaultModelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type SetEvaluatorDefaultModelError = SetEvaluatorDefaultModelErrors[keyof SetEvaluatorDefaultModelErrors];
+
+export type SetEvaluatorDefaultModelResponses = {
+    200: EvalsEvaluatorBody;
+};
+
+export type SetEvaluatorDefaultModelResponse = SetEvaluatorDefaultModelResponses[keyof SetEvaluatorDefaultModelResponses];
+
+export type ListEvaluatorVersionsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        evaluatorId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/evaluators/{evaluatorId}/versions';
+};
+
+export type ListEvaluatorVersionsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListEvaluatorVersionsError = ListEvaluatorVersionsErrors[keyof ListEvaluatorVersionsErrors];
+
+export type ListEvaluatorVersionsResponses = {
+    200: Array<EvalsPromptVersionBody>;
+};
+
+export type ListEvaluatorVersionsResponse = ListEvaluatorVersionsResponses[keyof ListEvaluatorVersionsResponses];
+
+export type ListLlmConnectionsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections';
+};
+
+export type ListLlmConnectionsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListLlmConnectionsError = ListLlmConnectionsErrors[keyof ListLlmConnectionsErrors];
+
+export type ListLlmConnectionsResponses = {
+    200: Array<LlmconnectionsConnectionBody>;
+};
+
+export type ListLlmConnectionsResponse = ListLlmConnectionsResponses[keyof ListLlmConnectionsResponses];
+
+export type CreateLlmConnectionData = {
+    body: LlmconnectionsNewConnectionBodyWritable;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections';
+};
+
+export type CreateLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateLlmConnectionError = CreateLlmConnectionErrors[keyof CreateLlmConnectionErrors];
+
+export type CreateLlmConnectionResponses = {
+    200: LlmconnectionsConnectionBody;
+};
+
+export type CreateLlmConnectionResponse = CreateLlmConnectionResponses[keyof CreateLlmConnectionResponses];
+
+export type DeleteLlmConnectionData = {
+    body?: never;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}';
+};
+
+export type DeleteLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteLlmConnectionError = DeleteLlmConnectionErrors[keyof DeleteLlmConnectionErrors];
+
+export type DeleteLlmConnectionResponses = {
+    204: void;
+};
+
+export type DeleteLlmConnectionResponse = DeleteLlmConnectionResponses[keyof DeleteLlmConnectionResponses];
+
+export type UpdateLlmConnectionData = {
+    body: LlmconnectionsConnectionPatchBodyWritable;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}';
+};
+
+export type UpdateLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateLlmConnectionError = UpdateLlmConnectionErrors[keyof UpdateLlmConnectionErrors];
+
+export type UpdateLlmConnectionResponses = {
+    200: LlmconnectionsConnectionBody;
+};
+
+export type UpdateLlmConnectionResponse = UpdateLlmConnectionResponses[keyof UpdateLlmConnectionResponses];
+
+export type ListLlmConnectionModelsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}/models';
+};
+
+export type ListLlmConnectionModelsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListLlmConnectionModelsError = ListLlmConnectionModelsErrors[keyof ListLlmConnectionModelsErrors];
+
+export type ListLlmConnectionModelsResponses = {
+    200: LlmconnectionsModelsBody;
+};
+
+export type ListLlmConnectionModelsResponse = ListLlmConnectionModelsResponses[keyof ListLlmConnectionModelsResponses];
+
+export type TestLlmConnectionData = {
+    body?: never;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/llm-connections/{connectionId}/test';
+};
+
+export type TestLlmConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type TestLlmConnectionError = TestLlmConnectionErrors[keyof TestLlmConnectionErrors];
+
+export type TestLlmConnectionResponses = {
+    200: LlmconnectionsTestBody;
+};
+
+export type TestLlmConnectionResponse = TestLlmConnectionResponses[keyof TestLlmConnectionResponses];
+
+export type ListModelPriceDefaultsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        q?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/model-price-list';
+};
+
+export type ListModelPriceDefaultsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListModelPriceDefaultsError = ListModelPriceDefaultsErrors[keyof ListModelPriceDefaultsErrors];
+
+export type ListModelPriceDefaultsResponses = {
+    200: ModelpricesModelPriceListBody;
+};
+
+export type ListModelPriceDefaultsResponse = ListModelPriceDefaultsResponses[keyof ListModelPriceDefaultsResponses];
+
+export type ListModelPricesData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices';
+};
+
+export type ListModelPricesErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListModelPricesError = ListModelPricesErrors[keyof ListModelPricesErrors];
+
+export type ListModelPricesResponses = {
+    200: Array<ModelpricesModelPriceBody>;
+};
+
+export type ListModelPricesResponse = ListModelPricesResponses[keyof ListModelPricesResponses];
+
+export type CreateModelPriceData = {
+    body: ModelpricesModelPriceInputBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices';
+};
+
+export type CreateModelPriceErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateModelPriceError = CreateModelPriceErrors[keyof CreateModelPriceErrors];
+
+export type CreateModelPriceResponses = {
+    200: ModelpricesModelPriceBody;
+};
+
+export type CreateModelPriceResponse = CreateModelPriceResponses[keyof CreateModelPriceResponses];
+
+export type DeleteModelPriceData = {
+    body?: never;
+    path: {
+        projectId: string;
+        priceId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices/{priceId}';
+};
+
+export type DeleteModelPriceErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteModelPriceError = DeleteModelPriceErrors[keyof DeleteModelPriceErrors];
+
+export type DeleteModelPriceResponses = {
+    204: void;
+};
+
+export type DeleteModelPriceResponse = DeleteModelPriceResponses[keyof DeleteModelPriceResponses];
+
+export type UpdateModelPriceData = {
+    body: ModelpricesModelPriceInputBody;
+    path: {
+        projectId: string;
+        priceId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/model-prices/{priceId}';
+};
+
+export type UpdateModelPriceErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateModelPriceError = UpdateModelPriceErrors[keyof UpdateModelPriceErrors];
+
+export type UpdateModelPriceResponses = {
+    200: ModelpricesModelPriceBody;
+};
+
+export type UpdateModelPriceResponse = UpdateModelPriceResponses[keyof UpdateModelPriceResponses];
+
 export type GetProjectPendingImpactData = {
     body?: never;
     path: {
@@ -6835,6 +10011,177 @@ export type GetProjectPendingImpactResponses = {
 };
 
 export type GetProjectPendingImpactResponse = GetProjectPendingImpactResponses[keyof GetProjectPendingImpactResponses];
+
+export type ListPromptsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/projects/{projectId}/prompts';
+};
+
+export type ListPromptsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListPromptsError = ListPromptsErrors[keyof ListPromptsErrors];
+
+export type ListPromptsResponses = {
+    200: Array<PromptsPromptBody>;
+};
+
+export type ListPromptsResponse = ListPromptsResponses[keyof ListPromptsResponses];
+
+export type CreatePromptData = {
+    body: PromptsNewPromptBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts';
+};
+
+export type CreatePromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreatePromptError = CreatePromptErrors[keyof CreatePromptErrors];
+
+export type CreatePromptResponses = {
+    200: PromptsPromptBody;
+};
+
+export type CreatePromptResponse = CreatePromptResponses[keyof CreatePromptResponses];
+
+export type GetPromptData = {
+    body?: never;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts/{promptId}';
+};
+
+export type GetPromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetPromptError = GetPromptErrors[keyof GetPromptErrors];
+
+export type GetPromptResponses = {
+    200: PromptsPromptBody;
+};
+
+export type GetPromptResponse = GetPromptResponses[keyof GetPromptResponses];
+
+export type UpdatePromptData = {
+    body: PromptsPromptPatchBody;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts/{promptId}';
+};
+
+export type UpdatePromptErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdatePromptError = UpdatePromptErrors[keyof UpdatePromptErrors];
+
+export type UpdatePromptResponses = {
+    200: PromptsPromptBody;
+};
+
+export type UpdatePromptResponse = UpdatePromptResponses[keyof UpdatePromptResponses];
+
+export type ListPromptVersionsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: {
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/prompts/{promptId}/versions';
+};
+
+export type ListPromptVersionsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListPromptVersionsError = ListPromptVersionsErrors[keyof ListPromptVersionsErrors];
+
+export type ListPromptVersionsResponses = {
+    200: PromptsVersionPageBody;
+};
+
+export type ListPromptVersionsResponse = ListPromptVersionsResponses[keyof ListPromptVersionsResponses];
+
+export type CreatePromptVersionData = {
+    body: PromptsNewVersionBody;
+    path: {
+        projectId: string;
+        promptId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/prompts/{promptId}/versions';
+};
+
+export type CreatePromptVersionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreatePromptVersionError = CreatePromptVersionErrors[keyof CreatePromptVersionErrors];
+
+export type CreatePromptVersionResponses = {
+    200: PromptsVersionBody;
+};
+
+export type CreatePromptVersionResponse = CreatePromptVersionResponses[keyof CreatePromptVersionResponses];
 
 export type PurgeProjectNowData = {
     body?: never;
@@ -6890,6 +10237,146 @@ export type RestoreProjectResponses = {
 
 export type RestoreProjectResponse = RestoreProjectResponses[keyof RestoreProjectResponses];
 
+export type ListScoreConfigsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        includeArchived?: boolean;
+    };
+    url: '/projects/{projectId}/score-configs';
+};
+
+export type ListScoreConfigsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListScoreConfigsError = ListScoreConfigsErrors[keyof ListScoreConfigsErrors];
+
+export type ListScoreConfigsResponses = {
+    200: Array<EvalsFieldBody>;
+};
+
+export type ListScoreConfigsResponse = ListScoreConfigsResponses[keyof ListScoreConfigsResponses];
+
+export type CreateScoreConfigData = {
+    body: EvalsNewFieldBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs';
+};
+
+export type CreateScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateScoreConfigError = CreateScoreConfigErrors[keyof CreateScoreConfigErrors];
+
+export type CreateScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type CreateScoreConfigResponse = CreateScoreConfigResponses[keyof CreateScoreConfigResponses];
+
+export type UpdateScoreConfigData = {
+    body: EvalsFieldPatchBody;
+    path: {
+        projectId: string;
+        configId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs/{configId}';
+};
+
+export type UpdateScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateScoreConfigError = UpdateScoreConfigErrors[keyof UpdateScoreConfigErrors];
+
+export type UpdateScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type UpdateScoreConfigResponse = UpdateScoreConfigResponses[keyof UpdateScoreConfigResponses];
+
+export type ArchiveScoreConfigData = {
+    body?: never;
+    path: {
+        projectId: string;
+        configId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs/{configId}/archive';
+};
+
+export type ArchiveScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ArchiveScoreConfigError = ArchiveScoreConfigErrors[keyof ArchiveScoreConfigErrors];
+
+export type ArchiveScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type ArchiveScoreConfigResponse = ArchiveScoreConfigResponses[keyof ArchiveScoreConfigResponses];
+
+export type RestoreScoreConfigData = {
+    body?: never;
+    path: {
+        projectId: string;
+        configId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/score-configs/{configId}/restore';
+};
+
+export type RestoreScoreConfigErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type RestoreScoreConfigError = RestoreScoreConfigErrors[keyof RestoreScoreConfigErrors];
+
+export type RestoreScoreConfigResponses = {
+    200: EvalsFieldBody;
+};
+
+export type RestoreScoreConfigResponse = RestoreScoreConfigResponses[keyof RestoreScoreConfigResponses];
+
 export type UpdateProjectSettingsData = {
     body: ProjectsSettingsPatchBody;
     path: {
@@ -6927,6 +10414,8 @@ export type GetRebuildStatusData = {
 export type GetRebuildStatusErrors = {
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
 };
 
 export type GetRebuildStatusError = GetRebuildStatusErrors[keyof GetRebuildStatusErrors];
@@ -6959,3 +10448,54 @@ export type GetUsageResponses = {
 };
 
 export type GetUsageResponse = GetUsageResponses[keyof GetUsageResponses];
+
+export type CreatePasswordResetLinkData = {
+    body?: never;
+    path: {
+        userId: string;
+    };
+    query?: never;
+    url: '/users/{userId}/password-reset-link';
+};
+
+export type CreatePasswordResetLinkErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: CredentialAccountNotFoundError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreatePasswordResetLinkError = CreatePasswordResetLinkErrors[keyof CreatePasswordResetLinkErrors];
+
+export type CreatePasswordResetLinkResponses = {
+    200: AuthResetLinkBody;
+};
+
+export type CreatePasswordResetLinkResponse = CreatePasswordResetLinkResponses[keyof CreatePasswordResetLinkResponses];
+
+export type GetCurrentCredentialData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/whoami';
+};
+
+export type GetCurrentCredentialErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetCurrentCredentialError = GetCurrentCredentialErrors[keyof GetCurrentCredentialErrors];
+
+export type GetCurrentCredentialResponses = {
+    200: CredentialsCurrent;
+};
+
+export type GetCurrentCredentialResponse = GetCurrentCredentialResponses[keyof GetCurrentCredentialResponses];

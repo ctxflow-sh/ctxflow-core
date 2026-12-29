@@ -11,16 +11,18 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// The count of the attributes the ingest left out: per request, pending in the process, and as stored in
+// The count of what the ingest left out (attributes, and evaluation results that gave no score): per request, pending in the process, and as stored in
 // environment.ignored_attributes (one bucket per UTC day, the last IgnoredDays days).
 
 // Reasons an attribute is left out.
 const (
 	ReasonUnknownKey = "unknown_key"
 	ReasonOverLimit  = "over_limit"
+	// ReasonUnusableEvaluation counts the evaluation results that gave no score; the key says why.
+	ReasonUnusableEvaluation = "unusable_evaluation"
 )
 
-var reasons = []string{ReasonUnknownKey, ReasonOverLimit}
+var reasons = []string{ReasonUnknownKey, ReasonOverLimit, ReasonUnusableEvaluation}
 
 const (
 	// maxTallyKeys is the most distinct keys a tally keeps per reason; past it, only the count grows.
@@ -37,6 +39,8 @@ const (
 type Tally struct {
 	counts map[string]int64
 	keys   map[string]map[string]int64
+	// left is the count per cause of one request, for its answer. Merge does not carry it.
+	left LeftOut
 }
 
 // NewTally returns a tally with nothing counted.
@@ -49,7 +53,13 @@ func NewTally() *Tally {
 }
 
 // Total is the attributes counted, all reasons.
-func (t *Tally) Total() int64 { return t.counts[ReasonUnknownKey] + t.counts[ReasonOverLimit] }
+func (t *Tally) Total() int64 {
+	var total int64
+	for _, reason := range reasons {
+		total += t.counts[reason]
+	}
+	return total
+}
 
 var (
 	unknownKeyShape = regexp.MustCompile(`^ctxflow\.[a-z0-9_.]+$`)
@@ -77,8 +87,16 @@ func shownKey(reason, key string) string {
 	return key
 }
 
-// Add counts `count` attributes with `key` left out for `reason`.
-func (t *Tally) Add(reason, key string, count int64) {
+// leave counts one item left out for a cause; key names it in the stored tally, when the cause has one.
+func (t *Tally) leave(c cause, key string) {
+	t.left[c]++
+	if reason := c.reason(); reason != "" {
+		t.add(reason, key, 1)
+	}
+}
+
+// add counts `count` attributes with `key` left out for `reason`.
+func (t *Tally) add(reason, key string, count int64) {
 	t.counts[reason] += count
 	shown := shownKey(reason, key)
 	keys := t.keys[reason]
@@ -97,7 +115,7 @@ func (t *Tally) Merge(from *Tally) {
 			listed += c
 		}
 		for _, k := range sortedKeys(from.keys[reason]) {
-			t.Add(reason, k, from.keys[reason][k])
+			t.add(reason, k, from.keys[reason][k])
 		}
 		t.counts[reason] += from.counts[reason] - listed
 	}

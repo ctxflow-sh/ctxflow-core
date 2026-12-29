@@ -51,6 +51,11 @@ func TestHTTP(t *testing.T) {
 	t.Run("CSRF on cookie mutations (go/internal/auth, `csrf`)", f.csrf)
 	t.Run("GET /api/v1/openapi.json (README: public spec)", func(t *testing.T) {
 		t.Run("serves JSON, without credentials, that lists every public operation of the harness.API spec and no other", f.openAPIDocument)
+		t.Run("C1: every path and query parameter has a description", f.parametersDescribed)
+		t.Run("C2: every top-level property of every JSON request body has a description", f.bodyPropertiesDescribed)
+		t.Run("C3: components.securitySchemes.bearer is the HTTP bearer scheme, described", f.bearerScheme)
+		t.Run("C4: security is [] where x-guard is none, else the bearer scheme", f.securityByGuard)
+		t.Run("C4: getHealth and getIngestHealth are open, listProjects is not", f.pinnedSecurity)
 	})
 	t.Run("GET /third-party-notices.txt (README: CTXFLOW_NOTICES_FILE)", func(t *testing.T) {
 		t.Run("serves the file named by CTXFLOW_NOTICES_FILE as text, without credentials", f.thirdPartyNotices)

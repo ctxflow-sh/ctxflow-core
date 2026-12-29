@@ -10,6 +10,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
@@ -27,7 +28,7 @@ func readError(what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// projectionLag says whether the span projection of the chain has reached its ledger head. Read only.
+// projectionReady says whether the span projection of the chain has reached its ledger head. Read only.
 func projectionReady(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
 	row, err := New(db.Q(tx)).ProjectionState(ctx, ProjectionStateParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
@@ -244,6 +245,8 @@ type traceScan struct {
 	Edge       *time.Time
 	// ScopeLimit, when positive, sorts only the newest ScopeLimit traces (of those past the edge of a walk).
 	ScopeLimit int32
+	// Scored, when set, takes the candidates from these trace ids instead (the traces of a selective score filter).
+	Scored []string
 }
 
 // tracePage reads one page (limit + 1 rows) of trace summaries in the two phases of ListTraces: the candidate
@@ -264,12 +267,20 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		source = "walk"
 	}
 	var chosen int32
-	if scan.ScopeLimit > 0 && !scan.Walk {
+	if scan.ScopeLimit > 0 && !scan.Walk && scan.Scored == nil {
 		chosen = scan.ScopeLimit + 1
 	}
 	var edgeUs int64
 	if scan.Edge != nil {
 		edgeUs = micros(*scan.Edge)
+	}
+	// Only the score filter reads the scores, so only it needs the authors a pending erasure hides.
+	hidden := db.HiddenAuthors{}
+	if q.Score.Set() {
+		var err error
+		if hidden, err = db.HiddenScoreAuthors(ctx, tx, env.TenantID, env.ProjectID); err != nil {
+			return nil, readError("trace: hidden score authors", err)
+		}
 	}
 	rows, err := New(db.Q(tx)).ListTraces(ctx, ListTracesParams{
 		Source: source, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
@@ -277,6 +288,8 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		HasEdge: scan.Edge != nil, EdgeUs: edgeUs, TraceID: f.TraceID, Service: f.Service, Status: f.Status, Term: f.Term,
 		Field: SortField(q.Sort), ScopeLimit: scan.ScopeLimit, ChosenLimit: chosen, Kind: kind, Ascending: Ascending(q.Sort), HasAfter: a.Has,
 		AfterNull: a.Null, AfterRef: a.Ref, AfterUs: micros(a.At), AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1,
+		ScoreField: ptrx.NilIfZero(q.Score.FieldID), ScoreSource: ptrx.NilIfZero(q.Score.Source), ScoreMin: q.Score.Min,
+		ScoreMax: q.Score.Max, ScoredTraces: scan.Scored, ScoreFloor: env.ReceivedFrom(), HiddenAuthors: hidden,
 	})
 	if err != nil {
 		return nil, readError("trace: list traces", err)
@@ -327,7 +340,7 @@ func walkMatched(ctx context.Context, tx db.TenantTx, env db.Environment, plan P
 	return timeOf(r.EdgeAt), int(r.Traces), nil
 }
 
-// traceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.
+// readTraceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.
 func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef string) (Summary, bool, error) {
 	r, err := New(db.Q(tx)).TraceSummary(ctx, TraceSummaryParams{
 		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
@@ -341,7 +354,7 @@ func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, t
 	return traceCols(r).summary(), true, nil
 }
 
-// traceSpans reads the latest version of the spans of a trace by span id: only spanRef, or every span but it, or all.
+// readTraceSpans reads the latest version of the spans of a trace by span id: only spanRef, or every span but it, or all.
 func readTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef, spanRef string, only, without bool, maxRows int32) ([]SpanSummary, error) {
 	rows, err := New(db.Q(tx)).TraceSpans(ctx, TraceSpansParams{
 		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
@@ -423,7 +436,7 @@ func loadTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 	return out, nil
 }
 
-// pipelineNames are the names of the pipelines the spans of a trace name, by pipeline ref.
+// readPipelineNames are the names of the pipelines the spans of a trace name, by pipeline ref.
 func readPipelineNames(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (map[string]string, error) {
 	rows, err := New(db.Q(tx)).PipelineNames(ctx, PipelineNamesParams{
 		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: traceID,

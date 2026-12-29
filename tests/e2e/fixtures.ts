@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { test as base, expect, type BrowserContext } from "@playwright/test";
 import postgres from "postgres";
+import type { OrgRole } from "../../shared/access";
 import { ingestFixture, type IngestOptions } from "./support/harness.ts";
 import {
   seedEnvironment,
@@ -24,11 +25,12 @@ export interface Seeder {
   emptyEnvironment(tenant: Tenant, label: string): Promise<Tenant>;
   /** Org with the recorded-agent fixture `name` (e.g. `ctxobs`) ingested. */
   ingestedTenant(name: string, options?: IngestOptions): Promise<Tenant>;
-  /** Signs in an owner of `tenant` in `context` (a fresh user, or the verified user of `email`): a signed session cookie, no mailbox. */
+  /** Signs in an owner (or a member with `role`) of `tenant` in `context` (a fresh user, or the verified user of `email`): a signed session cookie, no mailbox. */
   signIn(
     context: BrowserContext,
     tenant: Tenant,
     email?: string,
+    role?: OrgRole,
   ): Promise<void>;
 }
 
@@ -75,12 +77,12 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
         seedEnvironment(admin, tenant, label),
       ingestedTenant: (name, options) =>
         ingestFixture(admin, server, name, options),
-      signIn: async (context, tenant, email) => {
+      signIn: async (context, tenant, email, role = "owner") => {
         const cookie = await seedSession(
           admin,
           tenant,
           requiredEnv(E2E_ENV.authSecret),
-          "owner",
+          role,
           email,
         );
         const [name = "", value = ""] = cookie.split(/=(.*)/s);

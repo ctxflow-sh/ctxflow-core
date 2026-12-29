@@ -8,8 +8,24 @@
 import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
 import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import PanelHeader from "@/components/views/PanelHeader.vue";
-import type { CatalogDoc } from "@/lib/catalog-doc";
+import { documentConversationsTo, type CatalogDoc } from "@/lib/catalog-doc";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_LABELLED,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 import { formatDateTime, plural, versionLabel } from "@/lib/format";
 import type { AnalyticsCatalogChunk as CatalogChunk } from "@/generated/api/types.gen";
 
@@ -23,6 +39,8 @@ const props = defineProps<{
   error?: string | null;
   /** Conversations list of the environment: the count opens it as `?document=`. */
   conversationsPath: string;
+  /** The range params of the URL: the list opens on the same range. */
+  range: Record<string, string>;
 }>();
 defineEmits<{ moreChunks: []; retry: [] }>();
 
@@ -30,10 +48,11 @@ defineEmits<{ moreChunks: []; retry: [] }>();
 const conversations = (): RouteLocationRaw | null =>
   props.doc.sourceId === null
     ? null
-    : {
-        path: props.conversationsPath,
-        query: { document: props.doc.sourceId },
-      };
+    : documentConversationsTo(
+        props.conversationsPath,
+        props.doc.sourceId,
+        props.range,
+      );
 </script>
 
 <template>
@@ -43,7 +62,7 @@ const conversations = (): RouteLocationRaw | null =>
     >
       <dt class="text-muted-foreground">Chunks</dt>
       <dd class="tabular-nums">{{ doc.chunks }}</dd>
-      <dt class="text-muted-foreground">Chunks delivered</dt>
+      <dt class="text-muted-foreground">Chunks retrieved</dt>
       <dd class="tabular-nums" data-testid="catalog-panel-retrieved">
         {{ doc.retrieved }} in {{ plural(doc.turns, "turn") }}
         <RouterLink
@@ -94,20 +113,77 @@ const conversations = (): RouteLocationRaw | null =>
         >
           No chunks in the range.
         </p>
-        <ul v-else class="divide-y divide-border">
-          <li
-            v-for="c in chunks.items"
-            :key="c.itemRef"
-            class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-4 px-3.5 py-1.5 text-[13px]"
-            data-testid="catalog-chunk-row"
-          >
-            <code class="truncate font-mono text-xs">{{ c.itemRef }}</code>
-            <span class="tabular-nums">{{ c.retrieved }} retrieved</span>
-            <span class="font-mono text-xs text-muted-foreground">{{
-              c.versions[0]
-            }}</span>
-          </li>
-        </ul>
+        <template v-else>
+          <Table size="dense" :class="CARD_TABLE">
+            <TableHeader :class="CARD_HEAD">
+              <TableRow>
+                <TableHead class="w-full">Chunk</TableHead>
+                <TableHead class="text-right">Retrieved</TableHead>
+                <TableHead class="text-right whitespace-normal"
+                  >Discarded</TableHead
+                >
+                <TableHead class="whitespace-normal"
+                  >Discarded mostly by</TableHead
+                >
+              </TableRow>
+            </TableHeader>
+            <TableBody :class="CARD_BODY">
+              <TableRow
+                v-for="c in chunks.items"
+                :key="c.itemRef"
+                :class="[CARD_ROW, 'max-md:grid-cols-1']"
+                data-testid="catalog-chunk-row"
+              >
+                <TableCell
+                  class="whitespace-normal max-md:block"
+                  :class="CARD_CELL"
+                >
+                  <code class="block font-mono text-xs break-all">{{
+                    c.itemRef
+                  }}</code>
+                  <span
+                    v-if="c.versions[0]"
+                    class="block font-mono text-xs break-all text-muted-foreground"
+                    >{{ c.versions[0] }}</span
+                  >
+                </TableCell>
+                <TableCell
+                  :class="[CARD_CELL, CARD_LABELLED]"
+                  class="text-right tabular-nums"
+                  data-label="Retrieved"
+                  >{{ c.retrieved }}</TableCell
+                >
+                <TableCell
+                  :class="[CARD_CELL, CARD_LABELLED]"
+                  class="text-right tabular-nums"
+                  data-label="Discarded"
+                  >{{ c.filteredOut }}</TableCell
+                >
+                <TableCell
+                  :class="[CARD_CELL, CARD_LABELLED]"
+                  class="break-words whitespace-normal"
+                  data-label="Discarded mostly by"
+                >
+                  <span
+                    v-if="c.filteredMostlyBy !== null"
+                    class="md:inline-block md:w-28"
+                    >{{ c.filteredMostlyBy }}</span
+                  >
+                  <template v-else
+                    ><span aria-hidden="true">—</span
+                    ><span class="sr-only">None</span></template
+                  >
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+          <p class="px-3.5 py-2 text-xs text-muted-foreground">
+            Retrieved counts the turns in which a search or a step gave the
+            chunk. Discarded counts only those turns where a step reports that
+            it received the chunk and did not pass it on: nothing is inferred
+            here, unlike in the view of a turn.
+          </p>
+        </template>
         <button
           v-if="chunks.hasMore"
           type="button"

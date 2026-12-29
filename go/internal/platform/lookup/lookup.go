@@ -41,3 +41,14 @@ func Need[T any](miss error) func(T, bool, error) (T, error) {
 		return v, err
 	}
 }
+
+// Affected turns a write that changed no row into miss. Any other error is wrapped with what.
+func Affected(rows int64, err error, what string, miss error) error {
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	if rows == 0 {
+		return miss
+	}
+	return nil
+}

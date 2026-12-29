@@ -10,13 +10,13 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 const licenseTag = "License"
@@ -32,11 +32,14 @@ type StatusBody struct {
 	SubEndWarning bool     `json:"subEndWarning"`
 	// LastRenewedAt is the epoch seconds of the last activation or renewal; null for a pasted cert.
 	LastRenewedAt *int64 `json:"lastRenewedAt" nullable:"true" minimum:"0"`
-	// ClockSkewSeconds is the license server time minus the local clock at the last grant; null before any grant.
+	// ClockSkewSeconds is the hub time minus the local clock at the last grant; null before any grant.
 	ClockSkewSeconds *int32 `json:"clockSkewSeconds" nullable:"true"`
 	ClockSkewWarning bool   `json:"clockSkewWarning"`
 	// KeyFromEnv is true when CTXFLOW_LICENSE_KEY is set: the key comes from the environment (the value is never sent).
 	KeyFromEnv bool `json:"keyFromEnv"`
+	// PurchaseURL and AccountURL are the pages of the hub for an instance admin.
+	PurchaseURL *string `json:"purchaseUrl" nullable:"true" doc:"Purchase form of the ctxflow hub, where an instance admin buys a license. It carries the instance id and, when the public URL of the instance (CTXFLOW_BASE_URL) is https, that address."`
+	AccountURL  *string `json:"accountUrl" nullable:"true" doc:"Account page of the ctxflow hub, where the buyer manages licenses."`
 }
 
 // adminStatusBody is the full status an instance admin gets.
@@ -57,11 +60,11 @@ type reducedStatusBody struct {
 	CanManage        bool     `json:"canManage" enum:"false"`
 }
 
-func statusBodyOf(s Status) StatusBody {
+func statusBodyOf(s Status, svc *Service) StatusBody {
 	return StatusBody{
 		State: string(s.State), InstanceID: s.InstanceID, Plan: s.Plan, Features: s.Features, Exp: s.Exp, SubEnd: s.SubEnd,
 		SubEndWarning: s.SubEndWarning, LastRenewedAt: s.LastRenewedAt, ClockSkewSeconds: s.ClockSkewSeconds,
-		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment,
+		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment, PurchaseURL: svc.BuyURL(s.InstanceID), AccountURL: svc.AccountURL(),
 	}
 }
 
@@ -97,10 +100,12 @@ type activateInput struct {
 type certInput struct {
 	Body struct {
 		Cert string `json:"cert" maxLength:"65536"`
+		// Replace confirms that the cert may replace a license with another id that the instance holds.
+		Replace *bool `json:"replace,omitempty"`
 	}
 }
 
-// licenseCallErrors are the refusals of an instance admin request that calls the license server or installs a cert.
+// licenseCallErrors are the refusals of an instance admin request that calls the hub or installs a cert.
 var licenseCallErrors = []apierr.Code{
 	apierr.Validation, apierr.LicenseRejected, apierr.LicenseConflict, apierr.LicenseCancelled, apierr.LicenseServerUnreachable,
 }
@@ -132,7 +137,7 @@ func registerStatus(a *api.API, svc *Service) {
 		ID: "getLicenseStatus", Method: http.MethodGet, Path: "/license", Tags: []string{licenseTag},
 		Summary: "License status of the instance",
 		Description: "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an " +
-			"instance admin). Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
+			"instance admin). An admin also gets `purchaseUrl` and `accountUrl`, the purchase and account pages of the ctxflow hub. Non-admins get the reduced shape.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.Session(), func(ctx context.Context, u guard.SessionUser, _ *struct{}) (*statusResponse, error) {
 		status, err := svc.LicenseStatus(ctx)
@@ -143,13 +148,7 @@ func registerStatus(a *api.API, svc *Service) {
 			reduced := reducedStatusBodyOf(status)
 			return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{B: &reduced}}, nil
 		}
-		// An instance that never stored a license has no id yet: an admin looking at the page creates it.
-		if status.InstanceID == "" {
-			if status, err = svc.InitializeInstance(ctx); err != nil {
-				return nil, err
-			}
-		}
-		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status), CanManage: true}}}, nil
+		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status, svc), CanManage: true}}}, nil
 	})
 }
 
@@ -158,7 +157,7 @@ func registerInstanceCert(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "activateLicense", Method: http.MethodPost, Path: "/license/activate", Tags: []string{licenseTag},
 		Summary: "Activate the instance with a license key or an activation token",
-		Description: "Instance admin only. Both go through the same call to the license server. 409 `replace_required` when the instance already " +
+		Description: "Instance admin only. Both go through the same call to the ctxflow hub. 409 `replace_required` when the instance already " +
 			"holds a license and `replace` is not `true`. 400 `invalid_credential`, 409 `max_instances`, 410 `license_cancelled`, 502 `unreachable`.",
 		Audience: api.AudienceInternal, Status: api.StatusDone, Errors: licenseCallErrors,
 	}, guard.InstanceAdmin(), func(ctx context.Context, _ guard.SessionUser, in *activateInput) (*statusOutput, error) {
@@ -172,53 +171,49 @@ func registerInstanceCert(a *api.API, svc *Service) {
 		}
 		replace := in.Body.Replace != nil && *in.Body.Replace
 		status, err := svc.ActivateInstance(ctx, key, token, replace)
-		return statusOutputOf(status, err)
+		return statusOutputOf(svc, status, err)
 	})
 
 	api.Register(a, api.Operation{
 		ID: "pasteLicenseCert", Method: http.MethodPost, Path: "/license/cert", Tags: []string{licenseTag},
 		Summary: "Store a pasted cert",
 		Description: "Instance admin only. For air-gapped instances or the cert of our own deployment. 400 with the rejection code when it does not " +
-			"verify; 409 `older_cert` when the license already had a newer one.",
+			"verify; 409 `older_cert` when the license already had a newer one; 409 `replace_required` when the instance holds another license " +
+			"and `replace` is not `true`.",
 		Audience: api.AudienceInternal, Status: api.StatusDone, Errors: licenseCallErrors,
 	}, guard.InstanceAdmin(), func(ctx context.Context, _ guard.SessionUser, in *certInput) (*statusOutput, error) {
 		cert := strings.TrimSpace(in.Body.Cert)
 		if cert == "" {
 			return nil, issue("cert", "expected length >= 1")
 		}
-		status, err := svc.InstallInstanceCert(ctx, cert)
-		return statusOutputOf(status, err)
+		replace := in.Body.Replace != nil && *in.Body.Replace
+		status, err := svc.InstallInstanceCert(ctx, cert, replace)
+		return statusOutputOf(svc, status, err)
 	})
 
 	api.Register(a, api.Operation{
 		ID: "renewLicense", Method: http.MethodPost, Path: "/license/renew", Tags: []string{licenseTag},
 		Summary: "Renew the cert now",
-		Description: "Instance admin only. Renews the cert at the license server and stores it. Errors as in activate; 409 `not_activated` when " +
+		Description: "Instance admin only. Renews the cert at the ctxflow hub and stores it. Errors as in activate; 409 `not_activated` when " +
 			"the instance has no renewal token. A failure keeps the stored cert.",
 		Audience: api.AudienceInternal, Status: api.StatusDone, Errors: licenseCallErrors,
 	}, guard.InstanceAdmin(), func(ctx context.Context, _ guard.SessionUser, _ *struct{}) (*statusOutput, error) {
 		status, err := svc.RenewInstance(ctx)
-		return statusOutputOf(status, err)
+		return statusOutputOf(svc, status, err)
 	})
 }
 
 func registerRefresh(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "refreshOrgCert", Method: http.MethodPost, Path: "/license/org-cert/refresh", Tags: []string{licenseTag},
-		Summary: "Ask the license server for the current cert of the active organization",
-		Description: "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization. " +
-			"404 when the instance has no license source: nothing is written and the license server is not called.",
-		Audience: api.AudienceInternal, Status: api.StatusDone,
-		Errors: append([]apierr.Code{apierr.NotFound, apierr.LicenseNotFound}, licenseCallErrors...),
+		Summary:     "Ask the ctxflow hub for the current cert of the active organization",
+		Description: "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization.",
+		Audience:    api.AudienceInternal, Status: api.StatusDone,
+		Errors: append([]apierr.Code{apierr.LicenseNotFound}, licenseCallErrors...),
 		// Owner only (the admin role cannot delete the organization).
 	}, guard.Can("organization", "delete"),
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*orgOutput, error) {
-			ent, err := svc.Entitlements(ctx, t.TenantID)
-			if err != nil {
-				return nil, err
-			}
-			// Without a license source the route does not exist: nothing is written, the license server is not called.
-			orgID, err := svc.RefreshOrgCert(ctx, t.TenantID, ent.License != nil)
+			orgID, err := svc.RefreshOrgCert(ctx, t.TenantID)
 			if err != nil {
 				return nil, err
 			}
@@ -228,14 +223,14 @@ func registerRefresh(a *api.API, svc *Service) {
 		})
 }
 
-func statusOutputOf(status Status, err error) (*statusOutput, error) {
+func statusOutputOf(svc *Service, status Status, err error) (*statusOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &statusOutput{Body: statusBodyOf(status)}, nil
+	return &statusOutput{Body: statusBodyOf(status, svc)}, nil
 }
 
-// orgCertPushPath is where the license server pushes the cert of one organization. It is outside the /api/v1
+// orgCertPushPath is where the hub pushes the cert of one organization. It is outside the /api/v1
 // contract on purpose: the capped body and the rate limit must run before anything else reads the request.
 const orgCertPushPath = "/api/license/org-cert"
 
@@ -307,7 +302,7 @@ func genericCode(status int) apierr.Code {
 	return apierr.Internal
 }
 
-// registerOrgCertPush mounts the push of an org cert. The license server pushes the cert of one organization here
+// registerOrgCertPush mounts the push of an org cert. The hub pushes the cert of one organization here
 // (per-organization licence). No session and no secret: the signature of the cert is the authentication, and the cert
 // must verify, have scope org, be bound to this instance and name an org that exists. 400 with the rejection code
 // otherwise; 409 older_cert when the license already had a newer cert. The route is open, so it is limited per client
@@ -374,7 +369,7 @@ func readCert(w http.ResponseWriter, r *http.Request) (string, bool) {
 		text = nil
 	}
 	cert, ok := trimmed(text)
-	if !ok || len(utf16.Encode([]rune(cert))) > MaxCertBodyChars {
+	if !ok || wire.UTF16Len(cert) > MaxCertBodyChars {
 		plainError(w, http.StatusBadRequest, apierr.BadRequest, "Invalid body", nil)
 		return "", false
 	}

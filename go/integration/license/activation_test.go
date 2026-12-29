@@ -17,7 +17,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// activationSuite is what the cases of TestLicenseActivation share: the license server stub and the signed-in user,
+// activationSuite is what the cases of TestLicenseActivation share: the license stub and the signed-in user,
 // who is the instance admin of every core a case starts unless it says otherwise.
 type activationSuite struct {
 	stub   *harness.LicenseStub
@@ -37,7 +37,7 @@ func (a *activationSuite) startCore(t *testing.T, cacheSeconds int, env map[stri
 	}
 	vars := map[string]string{
 		"CTXFLOW_TEST_PUBLIC_KEYS":      string(ring),
-		"CTXFLOW_LICENSE_SERVER_URL":    a.stub.BaseURL,
+		"CTXFLOW_HUB_URL":               a.stub.BaseURL,
 		"CTXFLOW_LICENSE_CACHE_SECONDS": fmt.Sprint(cacheSeconds),
 		"CTXFLOW_INSTANCE_ADMINS":       a.email,
 	}
@@ -136,7 +136,7 @@ func TestLicenseActivation(t *testing.T) {
 		each("(d) with the stub down it stays active until exp and in grace until exp + 14 days", a.stubDown)
 		each("(e) a lost renew response and a retry do not break the license", a.lostRenewResponse)
 		each("(h) only a verified email listed in CTXFLOW_INSTANCE_ADMINS manages the license", a.instanceAdmins)
-		each("(g) maps 401, 409 and 410 of the license server to their results", a.mapsServerErrors)
+		each("(g) maps 401, 409 and 410 of the hub to their results", a.mapsServerErrors)
 		each("(f) two cores on the same database: one instance, one activation, one renewal per cycle", a.twoCores)
 	})
 }

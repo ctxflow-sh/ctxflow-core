@@ -1,8 +1,6 @@
 package projection
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"math"
 	"math/big"
@@ -20,8 +18,9 @@ import (
 // Value helpers shared by the unpackers: untrusted attribute values are checked here, so every dialect applies the
 // same bounds.
 
-// maxDocIndex bounds a document index: an index at or above it is ignored.
-const maxDocIndex = 10_000
+// sparseDocIndex is how far a document index may run ahead of the attributes of its span. A list is built by position,
+// so one key with a huge index would build a huge list; a list with no gaps always fits.
+const sparseDocIndex = 10_000
 
 var (
 	docIndexRe = regexp.MustCompile(`^(0|[1-9]\d{0,8})$`)
@@ -30,13 +29,14 @@ var (
 	intTextRe  = regexp.MustCompile(`^-?\d+$`)
 )
 
-// docIndex is the document index of a key segment: a canonical decimal below maxDocIndex.
-func docIndex(text string) (int, bool) {
+// docIndex is the document index of a key segment: a canonical decimal below the number of attributes of the span, or
+// below sparseDocIndex.
+func docIndex(text string, attributes int) (int, bool) {
 	if !docIndexRe.MatchString(text) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(text)
-	if err != nil || n >= maxDocIndex {
+	if err != nil || n >= max(sparseDocIndex, attributes) {
 		return 0, false
 	}
 	return n, true
@@ -44,7 +44,7 @@ func docIndex(text string) (int, bool) {
 
 // tokenCount is a count (tokens): a safe integer of 0 or more.
 func tokenCount(n float64, ok bool) (int64, bool) {
-	if !ok || !isSafeInteger(n) || n < 0 {
+	if !ok || !jsnum.IsSafeInteger(n) || n < 0 {
 		return 0, false
 	}
 	return int64(n), true
@@ -60,21 +60,6 @@ func nonEmpty(s string, ok bool) (string, bool) {
 
 // text is the non-empty string value of a key.
 func (a *Attributes) text(key string) (string, bool) { return nonEmpty(a.str(key)) }
-
-// maxKeyLength is the longest natural key stored as is, in UTF-16 code units.
-const maxKeyLength = 256
-
-const hashedPrefix = "sha256:"
-
-// boundKey bounds a natural key: a longer value, or any value that starts with `sha256:`, is stored as `sha256:<hex
-// of its UTF-8>`, deterministic, so the unique indexes stay far below the btree row limit.
-func boundKey(value string) string {
-	if wire.UTF16Len(value) <= maxKeyLength && !strings.HasPrefix(value, hashedPrefix) {
-		return value
-	}
-	sum := sha256.Sum256([]byte(value))
-	return hashedPrefix + hex.EncodeToString(sum[:])
-}
 
 // maxNameBytes is the longest display name (step, pipeline) stored, in UTF-8 bytes.
 const maxNameBytes = 512
@@ -101,31 +86,27 @@ func boundName(name string) string {
 	return b.String() + ellipsis
 }
 
-// maxAttempt is the largest `step.attempt` the integer column stores.
-const maxAttempt = 2_147_483_647
+// positiveInt32Of is the value of a key when it is a whole number from 1 that fits an integer column. tooLarge
+// reports a whole number above the column range.
+func positiveInt32Of(a *Attributes, key string) (value int32, ok, tooLarge bool) {
+	n, found := a.number(key)
+	if !found || !jsnum.IsSafeInteger(n) || n < 1 {
+		return 0, false, false
+	}
+	if n > math.MaxInt32 {
+		return 0, false, true
+	}
+	return int32(n), true, false
+}
 
 // attemptOf is `ctxflow.step.attempt` when it is a whole number from 1 that fits the column. A whole number above the
 // column range is not stored and its key is reported in ignored.
 func attemptOf(a *Attributes) (attempt int32, ok bool, ignored []string) {
-	n, found := a.number(semconv.StepAttempt)
-	if !found || !isSafeInteger(n) || n < 1 {
-		return 0, false, nil
+	attempt, ok, tooLarge := positiveInt32Of(a, semconv.StepAttempt)
+	if tooLarge {
+		ignored = []string{semconv.StepAttempt}
 	}
-	if n > maxAttempt {
-		return 0, false, []string{semconv.StepAttempt}
-	}
-	return int32(n), true, nil
-}
-
-// statusOfCode is `ok`, `error` or `unset` from an OTLP status code.
-func statusOfCode(code int) string {
-	switch code {
-	case 1:
-		return "ok"
-	case 2:
-		return "error"
-	}
-	return "unset"
+	return attempt, ok, ignored
 }
 
 const unknownMCPServer = "Unknown server"
@@ -159,7 +140,7 @@ func (a *Attributes) textPtr(key string) *string {
 // keyPtr is a bounded key of the non-empty string value of a key, nil when there is none.
 func (a *Attributes) keyPtr(key string) *string {
 	if v, ok := a.text(key); ok {
-		return new(boundKey(v))
+		return new(wire.BoundKey(v))
 	}
 	return nil
 }
@@ -219,6 +200,20 @@ func timestampOf(nano string) (string, bool) {
 	}
 	seconds, rest := new(big.Int).QuoRem(micros, bigMillion, new(big.Int))
 	return time.Unix(seconds.Int64(), 0).UTC().Format("2006-01-02T15:04:05") + "." + fmt.Sprintf("%06d", rest.Int64()) + "Z", true
+}
+
+// strictTime is an RFC 3339 attribute with an explicit offset and an existing date, as UTC text with microseconds; nil
+// when it is absent or anything else.
+func strictTime(a *Attributes, key string) *string {
+	value, err := observedTime(a, key)
+	if err != nil || value == nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *value)
+	if err != nil || t.UTC().Year() < 1 || t.UTC().Year() > 9999 {
+		return nil
+	}
+	return new(t.UTC().Format("2006-01-02T15:04:05.000000Z"))
 }
 
 // duration is the time between two nanosecond timestamps in milliseconds. Absent when either is not a number or is

@@ -1,4 +1,5 @@
 import { computed } from "vue";
+import { useQueryParam } from "@/composables/useQueryParam";
 import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 
 /** The tabs of the panel under a turn. */
@@ -13,11 +14,6 @@ export interface PickedItem {
 
 /** Query keys that belong to one turn: a new turn starts without them. */
 const PER_TURN = ["item", "span", "chunk", "call"] as const;
-
-function text(v: unknown): string | null {
-  const first: unknown = Array.isArray(v) ? v[0] : v;
-  return typeof first === "string" && first !== "" ? first : null;
-}
 
 /** `<call>:<rank>` as the URL writes an item; null when it is not one. */
 function parseItem(value: string | null): PickedItem | null {
@@ -37,12 +33,14 @@ function parseItem(value: string | null): PickedItem | null {
 export function useTurnSelection() {
   const route = useRoute();
   const router = useRouter();
-  const turn = computed(() => text(route.query.turn));
+  const param = useQueryParam();
+  const text = (name: string): string | null => param(name) || null;
+  const turn = computed(() => text("turn"));
   const panel = computed<TurnPanelName>(
-    () => TURN_PANELS.find((p) => p === text(route.query.panel)) ?? "timeline",
+    () => TURN_PANELS.find((p) => p === text("panel")) ?? "timeline",
   );
-  const item = computed(() => parseItem(text(route.query.item)));
-  const span = computed(() => text(route.query.span));
+  const item = computed(() => parseItem(text("item")));
+  const span = computed(() => text("span"));
 
   /** Merges `patch` into the query; a null value removes the key. */
   function change(patch: Record<string, string | null>): Promise<unknown> {
@@ -62,6 +60,7 @@ export function useTurnSelection() {
     /** The location of a turn: keeps the panel, drops what belonged to the previous turn. */
     turnLocation: (ref: string) => ({
       query: {
+        ...(route.query.view === undefined ? {} : { view: route.query.view }),
         turn: ref,
         ...(route.query.panel === undefined ? {} : { panel: panel.value }),
       },

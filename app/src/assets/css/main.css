@@ -54,6 +54,11 @@
   --scrollbar-thumb-hover: rgba(86, 96, 105, 0.6);
 
   --chart-2: #13b6ce;
+  /* series of a chart that must be told apart, and the rest of them */
+  --series-1: #0e97ae;
+  --series-2: #4b3fc4;
+  --series-3: #d9578f;
+  --series-other: #7a838b;
 
   /* status colors (ui-kit.html; not part of the shadcn contract); AA text on card, background and muted */
   --success: #1f7a52;
@@ -115,6 +120,10 @@
   --scrollbar-thumb-hover: rgba(154, 161, 171, 0.6);
 
   --chart-2: #62e9f2;
+  --series-1: #15a6c6;
+  --series-2: #6b5ae6;
+  --series-3: #e86aa8;
+  --series-other: #6d7682;
 
   --success: #3fc489;
   --warning: #f5b544;
@@ -292,4 +301,17 @@
 }
 .loading-bar-run {
   animation: loading-bar-run 1.4s ease-in-out infinite;
+}
+
+/* The plot of a chart in the colours and type of the app. */
+.chart-plot {
+  --vis-font-family: var(--font-mono);
+  --vis-axis-grid-color: var(--border);
+  --vis-axis-tick-label-color: var(--muted-foreground);
+  --vis-axis-tick-label-font-size: 11px;
+  --vis-axis-domain-color: var(--border);
+}
+/* A day alone between two days without a value still shows, as a dot. */
+.chart-plot path {
+  stroke-linecap: round;
 }

@@ -1,0 +1,2177 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "19a579af8028ecc0",
+              "parentSpanId": "9b900f7387b741eb",
+              "name": "setup_toolsets",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946349884668",
+              "endTimeUnixNano": "1798027946349905087",
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "9b900f7387b741eb",
+              "parentSpanId": "64f089b2235d20e9",
+              "name": "start_agent_activity",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946349712462",
+              "endTimeUnixNano": "1798027946513524489",
+              "attributes": [
+                {
+                  "key": "lk.agent_label",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "create_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "8bd891743da8c128",
+              "parentSpanId": "9b900f7387b741eb",
+              "name": "on_enter",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946516488217",
+              "endTimeUnixNano": "1798027946516512098",
+              "attributes": [
+                {
+                  "key": "lk.agent_label",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "64f089b2235d20e9",
+              "parentSpanId": "6f5058114b7bed73",
+              "name": "session_start",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946241783407",
+              "endTimeUnixNano": "1798027946518572368",
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "d6a9c7e1658d6a32",
+              "parentSpanId": "52d650aaa1222e00",
+              "name": "llm_request_run",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946522309012",
+              "endTimeUnixNano": "1798027946563105182",
+              "attributes": [
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "lk.retry_count",
+                  "value": {
+                    "intValue": "0"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "2a5b25156f89bcc7",
+              "parentSpanId": "9b10940c40ff9ac7",
+              "name": "function_tool",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946564788935",
+              "endTimeUnixNano": "1798027946565830028",
+              "attributes": [
+                {
+                  "key": "lk.function_tool.id",
+                  "value": {
+                    "stringValue": "call_fake_1"
+                  }
+                },
+                {
+                  "key": "lk.function_tool.name",
+                  "value": {
+                    "stringValue": "get_capital"
+                  }
+                },
+                {
+                  "key": "lk.pii.function_tool.arguments",
+                  "value": {
+                    "stringValue": "{\"country\": \"Paris\"}"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "get_capital"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "call_fake_1"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.description",
+                  "value": {
+                    "stringValue": "Get the capital of a country."
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.arguments",
+                  "value": {
+                    "stringValue": "{\"country\": \"Paris\"}"
+                  }
+                },
+                {
+                  "key": "lk.pii.function_tool.output",
+                  "value": {
+                    "stringValue": "Paris"
+                  }
+                },
+                {
+                  "key": "lk.function_tool.is_error",
+                  "value": {
+                    "boolValue": false
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.result",
+                  "value": {
+                    "stringValue": "\"Paris\""
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "52d650aaa1222e00",
+              "parentSpanId": "1cca7f9f0643537e",
+              "name": "llm_request",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946522173381",
+              "endTimeUnixNano": "1798027946567697628",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.stream",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "text"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\": \"text\", \"content\": \"Answer briefly.\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"What is the capital of France?\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.definitions",
+                  "value": {
+                    "stringValue": "[{\"type\": \"function\", \"name\": \"get_capital\", \"description\": \"Get the capital of a country.\"}]"
+                  }
+                },
+                {
+                  "key": "lk.llm_metrics",
+                  "value": {
+                    "stringValue": "{\"type\":\"llm_metrics\",\"label\":\"livekit.plugins.openai.llm.LLM\",\"request_id\":\"chatcmpl-fake\",\"timestamp\":1798027946.5672135,\"duration\":0.04509272100403905,\"ttft\":0.04239078100363258,\"cancelled\":false,\"completion_tokens\":17,\"prompt_tokens\":42,\"prompt_cached_tokens\":8,\"cache_creation_tokens\":0,\"reasoning_tokens\":0,\"total_tokens\":59,\"tokens_per_second\":377.0009797917778,\"speech_id\":null,\"metadata\":{\"model_name\":\"fake-model\",\"model_provider\":\"127.0.0.1:8089\"}}"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "42"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "17"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_cached_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-fake"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "tool_call"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.04239078100363258
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"tool_call\", \"id\": \"call_fake_1\", \"name\": \"get_capital\", \"arguments\": {\"country\": \"Paris\"}}], \"finish_reason\": \"tool_call\"}]"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.completion_start_time",
+                  "value": {
+                    "stringValue": "\"2026-12-23T12:12:26.564512+00:00\""
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "1cca7f9f0643537e",
+              "parentSpanId": "9b10940c40ff9ac7",
+              "name": "llm_node",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946521748983",
+              "endTimeUnixNano": "1798027946568908639",
+              "attributes": [
+                {
+                  "key": "lk.pii.chat_ctx",
+                  "value": {
+                    "stringValue": "{\"items\": [{\"id\": \"lk.agent_task.instructions\", \"type\": \"message\", \"role\": \"system\", \"content\": [\"Answer briefly.\", {\"type\": \"cache_breakpoint\"}], \"interrupted\": false, \"extra\": {}}, {\"id\": \"item_d175d226542a\", \"type\": \"agent_config_update\", \"instructions\": \"Answer briefly.\", \"tools_added\": [\"get_capital\"]}, {\"id\": \"item_130784228b8d\", \"type\": \"message\", \"role\": \"user\", \"content\": [\"What is the capital of France?\"], \"interrupted\": false, \"extra\": {}}]}"
+                  }
+                },
+                {
+                  "key": "lk.function_tools",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "get_capital"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "lk.provider_tools",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "lk.tool_sets",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "lk.pii.response.text",
+                  "value": {
+                    "stringValue": ""
+                  }
+                },
+                {
+                  "key": "lk.pii.response.function_calls",
+                  "value": {
+                    "stringValue": "[{\"id\": \"item_3185606ebe4c/fnc_0\", \"call_id\": \"call_fake_1\", \"arguments\": \"{\\\"country\\\": \\\"Paris\\\"}\", \"name\": \"get_capital\", \"extra\": {}, \"group_id\": null}]"
+                  }
+                },
+                {
+                  "key": "lk.response.ttft",
+                  "value": {
+                    "doubleValue": 0.04269805100921076
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "68c350548050e9ce",
+              "parentSpanId": "a7d2a37f52831ec3",
+              "name": "llm_request_run",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946572195593",
+              "endTimeUnixNano": "1798027946615361178",
+              "attributes": [
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "lk.retry_count",
+                  "value": {
+                    "intValue": "0"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "a7d2a37f52831ec3",
+              "parentSpanId": "a6baea1a688182d1",
+              "name": "llm_request",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946572045289",
+              "endTimeUnixNano": "1798027946617772815",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.stream",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "text"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\": \"text\", \"content\": \"Answer briefly.\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"What is the capital of France?\"}]}, {\"role\": \"assistant\", \"parts\": [{\"type\": \"tool_call\", \"id\": \"call_fake_1\", \"name\": \"get_capital\", \"arguments\": {\"country\": \"Paris\"}}]}, {\"role\": \"tool\", \"parts\": [{\"type\": \"tool_call_response\", \"id\": \"call_fake_1\", \"name\": \"get_capital\", \"response\": \"Paris\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.definitions",
+                  "value": {
+                    "stringValue": "[{\"type\": \"function\", \"name\": \"get_capital\", \"description\": \"Get the capital of a country.\"}]"
+                  }
+                },
+                {
+                  "key": "lk.llm_metrics",
+                  "value": {
+                    "stringValue": "{\"type\":\"llm_metrics\",\"label\":\"livekit.plugins.openai.llm.LLM\",\"request_id\":\"chatcmpl-fake\",\"timestamp\":1798027946.6174915,\"duration\":0.04549710900755599,\"ttft\":0.04524368001148105,\"cancelled\":false,\"completion_tokens\":17,\"prompt_tokens\":42,\"prompt_cached_tokens\":8,\"cache_creation_tokens\":0,\"reasoning_tokens\":0,\"total_tokens\":59,\"tokens_per_second\":373.650114717766,\"speech_id\":null,\"metadata\":{\"model_name\":\"fake-model\",\"model_provider\":\"127.0.0.1:8089\"}}"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "42"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "17"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_cached_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-fake"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "stop"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.04524368001148105
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"The capital of France is Paris.\"}], \"finish_reason\": \"stop\"}]"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.completion_start_time",
+                  "value": {
+                    "stringValue": "\"2026-12-23T12:12:26.617240+00:00\""
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "a6baea1a688182d1",
+              "parentSpanId": "9b10940c40ff9ac7",
+              "name": "llm_node",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946571674514",
+              "endTimeUnixNano": "1798027946619280753",
+              "attributes": [
+                {
+                  "key": "lk.pii.chat_ctx",
+                  "value": {
+                    "stringValue": "{\"items\": [{\"id\": \"lk.agent_task.instructions\", \"type\": \"message\", \"role\": \"system\", \"content\": [\"Answer briefly.\", {\"type\": \"cache_breakpoint\"}], \"interrupted\": false, \"extra\": {}}, {\"id\": \"item_d175d226542a\", \"type\": \"agent_config_update\", \"instructions\": \"Answer briefly.\", \"tools_added\": [\"get_capital\"]}, {\"id\": \"item_130784228b8d\", \"type\": \"message\", \"role\": \"user\", \"content\": [\"What is the capital of France?\"], \"interrupted\": false, \"extra\": {}}, {\"id\": \"item_3185606ebe4c/fnc_0\", \"type\": \"function_call\", \"call_id\": \"call_fake_1\", \"arguments\": \"{\\\"country\\\": \\\"Paris\\\"}\", \"name\": \"get_capital\", \"extra\": {}}, {\"id\": \"item_362891725846\", \"type\": \"function_call_output\", \"name\": \"get_capital\", \"call_id\": \"call_fake_1\", \"output\": \"Paris\", \"is_error\": false, \"reply_required\": true}]}"
+                  }
+                },
+                {
+                  "key": "lk.function_tools",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "get_capital"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "lk.provider_tools",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "lk.tool_sets",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "lk.pii.response.text",
+                  "value": {
+                    "stringValue": "The capital of France is Paris."
+                  }
+                },
+                {
+                  "key": "lk.pii.response.function_calls",
+                  "value": {
+                    "stringValue": "[]"
+                  }
+                },
+                {
+                  "key": "lk.response.ttft",
+                  "value": {
+                    "doubleValue": 0.045501861997763626
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "786dbf57f9d24c8d",
+              "parentSpanId": "9b10940c40ff9ac7",
+              "name": "agent_speaking",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946620189696",
+              "endTimeUnixNano": "1798027946620693574",
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "9b10940c40ff9ac7",
+              "parentSpanId": "6f5058114b7bed73",
+              "name": "agent_turn",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946520300597",
+              "endTimeUnixNano": "1798027946621895286",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                },
+                {
+                  "key": "lk.pii.user_input",
+                  "value": {
+                    "stringValue": "What is the capital of France?"
+                  }
+                },
+                {
+                  "key": "lk.generation_id",
+                  "value": {
+                    "stringValue": "speech_a3a912cef570_2"
+                  }
+                },
+                {
+                  "key": "lk.generation_count",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "lk.speech_id",
+                  "value": {
+                    "stringValue": "speech_a3a912cef570"
+                  }
+                },
+                {
+                  "key": "lk.speech.queue_wait",
+                  "value": {
+                    "doubleValue": 0.0014172859955579042
+                  }
+                },
+                {
+                  "key": "lk.interrupted",
+                  "value": {
+                    "boolValue": false
+                  }
+                },
+                {
+                  "key": "lk.pii.response.text",
+                  "value": {
+                    "stringValue": "The capital of France is Paris."
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027946520323908",
+                  "name": "generation",
+                  "attributes": [
+                    {
+                      "key": "lk.generation_id",
+                      "value": {
+                        "stringValue": "speech_a3a912cef570_1"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027946570172611",
+                  "name": "generation",
+                  "attributes": [
+                    {
+                      "key": "lk.generation_id",
+                      "value": {
+                        "stringValue": "speech_a3a912cef570_2"
+                      }
+                    },
+                    {
+                      "key": "lk.parent_generation_id",
+                      "value": {
+                        "stringValue": "speech_a3a912cef570_1"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "0d3e27c2eb607439",
+              "parentSpanId": "5f2da5274dba5b78",
+              "name": "llm_request_run",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946624270567",
+              "endTimeUnixNano": "1798027946668068129",
+              "attributes": [
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "lk.retry_count",
+                  "value": {
+                    "intValue": "0"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "5f2da5274dba5b78",
+              "parentSpanId": "294deba3b5719f8d",
+              "name": "llm_request",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946624127559",
+              "endTimeUnixNano": "1798027946670186322",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.stream",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "text"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\": \"text\", \"content\": \"Answer briefly.\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"What is the capital of France?\"}]}, {\"role\": \"assistant\", \"parts\": [{\"type\": \"tool_call\", \"id\": \"call_fake_1\", \"name\": \"get_capital\", \"arguments\": {\"country\": \"Paris\"}}]}, {\"role\": \"tool\", \"parts\": [{\"type\": \"tool_call_response\", \"id\": \"call_fake_1\", \"name\": \"get_capital\", \"response\": \"Paris\"}]}, {\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"The capital of France is Paris.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Thanks. And of Spain?\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.definitions",
+                  "value": {
+                    "stringValue": "[{\"type\": \"function\", \"name\": \"get_capital\", \"description\": \"Get the capital of a country.\"}]"
+                  }
+                },
+                {
+                  "key": "lk.llm_metrics",
+                  "value": {
+                    "stringValue": "{\"type\":\"llm_metrics\",\"label\":\"livekit.plugins.openai.llm.LLM\",\"request_id\":\"chatcmpl-fake\",\"timestamp\":1798027946.6699479,\"duration\":0.04586612299317494,\"ttft\":0.04564566700719297,\"cancelled\":false,\"completion_tokens\":17,\"prompt_tokens\":42,\"prompt_cached_tokens\":8,\"cache_creation_tokens\":0,\"reasoning_tokens\":0,\"total_tokens\":59,\"tokens_per_second\":370.643928254622,\"speech_id\":null,\"metadata\":{\"model_name\":\"fake-model\",\"model_provider\":\"127.0.0.1:8089\"}}"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "42"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "17"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_cached_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-fake"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "stop"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.04564566700719297
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"The capital of France is Paris.\"}], \"finish_reason\": \"stop\"}]"
+                  }
+                },
+                {
+                  "key": "langfuse.observation.completion_start_time",
+                  "value": {
+                    "stringValue": "\"2026-12-23T12:12:26.669728+00:00\""
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "294deba3b5719f8d",
+              "parentSpanId": "be10ee2147278b6c",
+              "name": "llm_node",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946623779067",
+              "endTimeUnixNano": "1798027946671340034",
+              "attributes": [
+                {
+                  "key": "lk.pii.chat_ctx",
+                  "value": {
+                    "stringValue": "{\"items\": [{\"id\": \"lk.agent_task.instructions\", \"type\": \"message\", \"role\": \"system\", \"content\": [\"Answer briefly.\", {\"type\": \"cache_breakpoint\"}], \"interrupted\": false, \"extra\": {}}, {\"id\": \"item_d175d226542a\", \"type\": \"agent_config_update\", \"instructions\": \"Answer briefly.\", \"tools_added\": [\"get_capital\"]}, {\"id\": \"item_130784228b8d\", \"type\": \"message\", \"role\": \"user\", \"content\": [\"What is the capital of France?\"], \"interrupted\": false, \"extra\": {}}, {\"id\": \"item_3185606ebe4c/fnc_0\", \"type\": \"function_call\", \"call_id\": \"call_fake_1\", \"arguments\": \"{\\\"country\\\": \\\"Paris\\\"}\", \"name\": \"get_capital\", \"extra\": {}}, {\"id\": \"item_362891725846\", \"type\": \"function_call_output\", \"name\": \"get_capital\", \"call_id\": \"call_fake_1\", \"output\": \"Paris\", \"is_error\": false, \"reply_required\": true}, {\"id\": \"item_ba303ee13f43\", \"type\": \"message\", \"role\": \"assistant\", \"content\": [\"The capital of France is Paris.\"], \"interrupted\": false, \"extra\": {}}, {\"id\": \"item_5a4cb8fabe23\", \"type\": \"message\", \"role\": \"user\", \"content\": [\"Thanks. And of Spain?\"], \"interrupted\": false, \"extra\": {}}]}"
+                  }
+                },
+                {
+                  "key": "lk.function_tools",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "get_capital"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "lk.provider_tools",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "lk.tool_sets",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "fake-model"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "127.0.0.1:8089"
+                  }
+                },
+                {
+                  "key": "lk.pii.response.text",
+                  "value": {
+                    "stringValue": "The capital of France is Paris."
+                  }
+                },
+                {
+                  "key": "lk.pii.response.function_calls",
+                  "value": {
+                    "stringValue": "[]"
+                  }
+                },
+                {
+                  "key": "lk.response.ttft",
+                  "value": {
+                    "doubleValue": 0.045898345997557044
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "e12b04a9dfc2dd1c",
+              "parentSpanId": "be10ee2147278b6c",
+              "name": "agent_speaking",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946672227328",
+              "endTimeUnixNano": "1798027946672651783",
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "be10ee2147278b6c",
+              "parentSpanId": "6f5058114b7bed73",
+              "name": "agent_turn",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946623077872",
+              "endTimeUnixNano": "1798027946673491774",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                },
+                {
+                  "key": "lk.generation_id",
+                  "value": {
+                    "stringValue": "speech_8f875e4392e4_1"
+                  }
+                },
+                {
+                  "key": "lk.generation_count",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "lk.speech_id",
+                  "value": {
+                    "stringValue": "speech_8f875e4392e4"
+                  }
+                },
+                {
+                  "key": "lk.pii.user_input",
+                  "value": {
+                    "stringValue": "Thanks. And of Spain?"
+                  }
+                },
+                {
+                  "key": "lk.speech.queue_wait",
+                  "value": {
+                    "doubleValue": 0.0007190830074250698
+                  }
+                },
+                {
+                  "key": "lk.interrupted",
+                  "value": {
+                    "boolValue": false
+                  }
+                },
+                {
+                  "key": "lk.pii.response.text",
+                  "value": {
+                    "stringValue": "The capital of France is Paris."
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027946623094235",
+                  "name": "generation",
+                  "attributes": [
+                    {
+                      "key": "lk.generation_id",
+                      "value": {
+                        "stringValue": "speech_8f875e4392e4_1"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "d82f3b250187395e",
+              "parentSpanId": "8a965ef5bcbc3c8f",
+              "name": "on_exit",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946674676779",
+              "endTimeUnixNano": "1798027946674684394",
+              "attributes": [
+                {
+                  "key": "lk.agent_label",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "8a965ef5bcbc3c8f",
+              "parentSpanId": "06092c519425a63a",
+              "name": "drain_agent_activity",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946674578255",
+              "endTimeUnixNano": "1798027946675476790",
+              "attributes": [
+                {
+                  "key": "lk.agent_label",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "06092c519425a63a",
+              "parentSpanId": "6f5058114b7bed73",
+              "name": "session_close",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946674516414",
+              "endTimeUnixNano": "1798027946676473537",
+              "attributes": [
+                {
+                  "key": "lk.close_reason",
+                  "value": {
+                    "stringValue": "user_initiated"
+                  }
+                },
+                {
+                  "key": "lk.close.drain",
+                  "value": {
+                    "boolValue": false
+                  }
+                },
+                {
+                  "key": "lk.session_usage",
+                  "value": {
+                    "stringValue": "[{\"type\": \"llm_usage\", \"provider\": \"127.0.0.1:8089\", \"model\": \"fake-model\", \"input_tokens\": 126, \"input_cached_tokens\": 24, \"input_cache_creation_tokens\": 0, \"input_audio_tokens\": 0, \"input_cached_audio_tokens\": 0, \"input_text_tokens\": 0, \"input_cached_text_tokens\": 0, \"input_image_tokens\": 0, \"input_cached_image_tokens\": 0, \"output_tokens\": 51, \"output_audio_tokens\": 0, \"output_text_tokens\": 0, \"output_reasoning_tokens\": 0, \"session_duration\": 0.0}]"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "telemetry.sdk.language",
+            "value": {
+              "stringValue": "python"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "opentelemetry"
+            }
+          },
+          {
+            "key": "telemetry.sdk.version",
+            "value": {
+              "stringValue": "1.45.3"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "fixture-livekit"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "livekit-agents"
+          },
+          "spans": [
+            {
+              "traceId": "d1bd5e28464ea8cc5996dd9ae1b54733",
+              "spanId": "6f5058114b7bed73",
+              "name": "agent_session",
+              "kind": 1,
+              "startTimeUnixNano": "1798027946241716675",
+              "endTimeUnixNano": "1798027946677252948",
+              "attributes": [
+                {
+                  "key": "lk.agent_label",
+                  "value": {
+                    "stringValue": "qa"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_workflow"
+                  }
+                },
+                {
+                  "key": "gen_ai.workflow.name",
+                  "value": {
+                    "stringValue": "agent_session"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "timeUnixNano": "1798027946519984568",
+                  "name": "agent_state_changed",
+                  "attributes": [
+                    {
+                      "key": "lk.old_state",
+                      "value": {
+                        "stringValue": "initializing"
+                      }
+                    },
+                    {
+                      "key": "lk.new_state",
+                      "value": {
+                        "stringValue": "listening"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027946558255321",
+                  "name": "agent_state_changed",
+                  "attributes": [
+                    {
+                      "key": "lk.old_state",
+                      "value": {
+                        "stringValue": "listening"
+                      }
+                    },
+                    {
+                      "key": "lk.new_state",
+                      "value": {
+                        "stringValue": "thinking"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027946620303516",
+                  "name": "agent_state_changed",
+                  "attributes": [
+                    {
+                      "key": "lk.old_state",
+                      "value": {
+                        "stringValue": "thinking"
+                      }
+                    },
+                    {
+                      "key": "lk.new_state",
+                      "value": {
+                        "stringValue": "speaking"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027946621820925",
+                  "name": "agent_state_changed",
+                  "attributes": [
+                    {
+                      "key": "lk.old_state",
+                      "value": {
+                        "stringValue": "speaking"
+                      }
+                    },
+                    {
+                      "key": "lk.new_state",
+                      "value": {
+                        "stringValue": "listening"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027946626285852",
+                  "name": "agent_state_changed",
+                  "attributes": [
+                    {
+                      "key": "lk.old_state",
+                      "value": {
+                        "stringValue": "listening"
+                      }
+                    },
+                    {
+                      "key": "lk.new_state",
+                      "value": {
+                        "stringValue": "thinking"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027946672320181",
+                  "name": "agent_state_changed",
+                  "attributes": [
+                    {
+                      "key": "lk.old_state",
+                      "value": {
+                        "stringValue": "thinking"
+                      }
+                    },
+                    {
+                      "key": "lk.new_state",
+                      "value": {
+                        "stringValue": "speaking"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "1798027946673423546",
+                  "name": "agent_state_changed",
+                  "attributes": [
+                    {
+                      "key": "lk.old_state",
+                      "value": {
+                        "stringValue": "speaking"
+                      }
+                    },
+                    {
+                      "key": "lk.new_state",
+                      "value": {
+                        "stringValue": "listening"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {},
+              "flags": 256
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

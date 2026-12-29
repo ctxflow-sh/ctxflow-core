@@ -19,10 +19,14 @@ var pagedReads = []string{
 	"listConversations", "listConversationTurns", "listActionCalls", "getRecordsRead", "listRecordVersions", "getSourceFreshness",
 	// with no index data this read answers 200 unavailable without checking the cursor (question for the owner)
 	"getNeverRetrieved", "listOmissions", "listTraces", "listSpans", "listPipelineRuns", "listCatalogDocuments", "listCatalogChunks",
+	"getSelectionSteps",
 }
 
 // longWindowReads are the reads that refuse a window of more than 30 days.
-var longWindowReads = []string{"listAppCallGroups", "listAppCalls", "listToolStats", "listToolTargets", "listRecordVersions"}
+var longWindowReads = []string{
+	"listAppCallGroups", "listAppCalls", "listToolStats", "listToolTargets", "listRecordVersions",
+	"getSelectionSteps",
+}
 
 // expectError calls the case as the owner with other arguments and checks the error and that nothing changed. It
 // returns the data of the error.

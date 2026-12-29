@@ -452,3 +452,59 @@ func (l *lifecycle) assertEnvironmentsPurged(t *testing.T, purged []harness.Audi
 		}
 	}
 }
+
+// scoredConversation is a project made through the API with one conversation whose score was written and corrected.
+type scoredConversation struct {
+	tenant harness.Tenant
+	ref    string
+}
+
+func (f *suite) scoresRoute(c scoredConversation) string {
+	return path(c.tenant.ProjectID, "/environments/"+c.tenant.EnvironmentID+"/scores")
+}
+
+func (f *suite) newScoredConversation(t *testing.T, name string) scoredConversation {
+	t.Helper()
+	p := harness.OK[harness.Project](t, harness.API(t, f.s, f.owner(), http.MethodPost, harness.ProjectsPath, map[string]any{"name": name}))
+	env := harness.First(t, harness.EnvRowsOf(t, p.ID), "environments of "+name)
+	key := harness.MintAPIKey(t, f.s, f.owner(), p.ID, env.ID, "scores")
+	c := scoredConversation{tenant: harness.Tenant{TenantID: f.w.A.Tenant.TenantID, ProjectID: p.ID, EnvironmentID: env.ID, Secret: key.Secret}}
+	harness.IngestOK(t, f.s, key.Secret, harness.ConversationTurn(1, "kept-or-deleted", "dana"))
+	c.ref = harness.ConversationRefOf(t, f.s, f.owner(), c.tenant, "kept-or-deleted", 1)
+	for _, like := range []bool{true, false} {
+		harness.API(t, f.s, f.owner(), http.MethodPost, f.scoresRoute(c), map[string]any{
+			"conversationRef": c.ref, "scores": []any{map[string]any{"field": "resolved", "like": like, "comment": "checked"}},
+		}).RequireStatus(t, http.StatusOK)
+	}
+	rows := harness.ScoreRows(t, c.tenant)
+	harness.Equal(t, "score rows of "+name+", the current and the replaced one", len(rows), 2)
+	for _, r := range rows {
+		harness.Equal(t, "score row target of "+name, [2]string{r.TraceID, r.ConversationRef}, [2]string{"", c.ref})
+	}
+	return c
+}
+
+// deleteWithConversationScores deletes a whole project with scores of conversations and purges it.
+func (f *suite) deleteWithConversationScores(t *testing.T) {
+	gone, kept := f.newScoredConversation(t, "Scored and deleted"), f.newScoredConversation(t, "Scored and kept")
+	keptRows := harness.ScoreRows(t, kept.tenant)
+	keptList := harness.ListScores(t, f.s, f.owner(), kept.tenant)
+	harness.Equal(t, "current scores of the other project", len(keptList), 1)
+
+	harness.API(t, f.s, f.owner(), http.MethodDelete, path(gone.tenant.ProjectID, ""), nil).RequireStatus(t, http.StatusOK)
+	harness.API(t, f.s, f.owner(), http.MethodPost, path(gone.tenant.ProjectID, "/purge"), map[string]any{}).RequireStatus(t, http.StatusOK)
+	harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, func() bool {
+		_, exists := harness.FindProjectRow(t, gone.tenant.ProjectID)
+		return !exists
+	}, 0)
+
+	for _, table := range []string{"score", "score_config"} {
+		harness.Equal(t, table+" rows of the deleted project",
+			harness.One[int](t, `select count(*)::int from `+table+` where project_id = $1`, gone.tenant.ProjectID), 0)
+	}
+	harness.AssertCode(t, harness.API(t, f.s, f.owner(), http.MethodGet, f.scoresRoute(gone)+"?conversationRef="+gone.ref, nil),
+		http.StatusNotFound, "NOT_FOUND")
+
+	harness.Equal(t, "score rows of the other project", harness.ScoreRows(t, kept.tenant), keptRows)
+	harness.Equal(t, "scores of the other project read back", harness.ListScores(t, f.s, f.owner(), kept.tenant), keptList)
+}

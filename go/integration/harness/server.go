@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +30,7 @@ type Server struct {
 	// Port is the port the server was told to listen on.
 	Port int
 
+	cfg    *serverConfig
 	cmd    *exec.Cmd
 	out    *tailBuffer
 	exited chan struct{}
@@ -60,6 +63,10 @@ func (s *Server) stop() {
 		<-s.exited
 	}
 }
+
+// Stop ends the process as a deploy does (SIGTERM) and waits for it to be gone: what it was doing in the background has
+// ended too.
+func (s *Server) Stop() { s.stop() }
 
 // Kill ends the process at once with SIGKILL, as a crash or a deploy that does not wait would, and waits for it to be
 // gone. The database keeps whatever the process had not committed.
@@ -187,6 +194,8 @@ func serverEnv(c *serverConfig, port int) []string {
 		"CTXFLOW_SPA_DIR":        spaDir,
 		// The test database is migrated by the harness: the server must not (the binary migrates at start by default).
 		"CTXFLOW_UPGRADE_MODE": "manual",
+		// No test server asks the public hub for the list prices; the tests of the list set their own hub and period.
+		"CTXFLOW_PRICE_LIST_REFRESH_DAYS": "0",
 	}
 	maps.Copy(env, c.env)
 	for k := range c.unset {
@@ -226,14 +235,34 @@ func spawn(c *serverConfig) (*Server, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	s := &Server{BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port), Port: port, cmd: cmd, out: out, exited: make(chan struct{})}
+	s := &Server{BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port), Port: port, cfg: c, cmd: cmd, out: out, exited: make(chan struct{})}
 	go func() {
 		err := cmd.Wait()
 		s.code = cmd.ProcessState.ExitCode()
 		_ = err
 		close(s.exited)
 	}()
+	spawned.Store(net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), s)
 	return s, nil
+}
+
+// spawned are the servers this process started, by host:port, so that a failed request can tell that its server is gone.
+var spawned sync.Map
+
+// serverGone adds the end of the output of the server at host to err when that server's process has ended; a process
+// that is just ending is given a moment to be reaped.
+func serverGone(host string, err error) error {
+	v, _ := spawned.Load(host)
+	s, ok := v.(*Server)
+	if !ok {
+		return err
+	}
+	select {
+	case <-s.exited:
+		return fmt.Errorf("%w\nthe server process has ended (exit code %d): %s", err, s.code, tail(s.Output(), 2000))
+	case <-time.After(500 * time.Millisecond):
+		return err
+	}
 }
 
 // portClash is true when the process died because its port was taken between freePort and listen.
@@ -262,6 +291,10 @@ func healthy(baseURL string) bool {
 func StartServer(t testing.TB, opts ...ServerOption) *Server {
 	t.Helper()
 	c := newConfig(opts)
+	// Each server has its own temporary directory, where it keeps its copy of the price list, unless the test gives one.
+	if c.env["TMPDIR"] == "" {
+		c.env["TMPDIR"] = t.TempDir()
+	}
 	for attempt := 1; ; attempt++ {
 		s, err := spawn(c)
 		if err != nil {
@@ -278,11 +311,12 @@ func StartServer(t testing.TB, opts ...ServerOption) *Server {
 	}
 }
 
-// waitHealthy polls the health route until it is ok, the process exits or 120 s pass.
+// waitHealthy polls the health route until it is ok and the process of s is the one listening, the process exits or
+// 120 s pass. A healthy answer alone may come from a server of another package that took the port first.
 func waitHealthy(s *Server) bool {
 	deadline := time.Now().Add(120 * time.Second)
 	for time.Now().Before(deadline) && !s.hasExited() {
-		if healthy(s.BaseURL) {
+		if healthy(s.BaseURL) && listening(s.Port, s.cmd.Process.Pid) {
 			return true
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -416,14 +450,11 @@ func drain(r io.ReadCloser) { _, _ = io.Copy(io.Discard, r); _ = r.Close() }
 // returns its standard output. It fails the test when the command fails.
 func (s *Server) cli(t testing.TB, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(context.Background(), testBinary)
-	cmd.Args = append(cmd.Args, args...)
-	cmd.Env = serverEnv(newConfig(nil), s.Port)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ctxflow %s: %v\n%s", strings.Join(args, " "), err, out)
+	res := runCLI(t, newConfig(nil), s.Port, args...)
+	if res.ExitCode != 0 {
+		t.Fatalf("ctxflow %s: exit %d\n%s%s", strings.Join(args, " "), res.ExitCode, res.Stdout, res.Stderr)
 	}
-	return string(out)
+	return res.Stdout
 }
 
 // OAuthClient runs `ctxflow oauth-client <args>` as an operator does and returns its standard output.
@@ -437,4 +468,83 @@ func (s *Server) OAuthClient(t testing.TB, args ...string) string {
 func (s *Server) SpanRebuild(t testing.TB, environmentID string, args ...string) {
 	t.Helper()
 	s.cli(t, append([]string{"span", "rebuild", "--environment", environmentID}, args...)...)
+}
+
+// CLIResult is the outcome of a command of the binary: its exit code and what it wrote.
+type CLIResult struct {
+	ExitCode       int
+	Stdout, Stderr string
+}
+
+// CLIAsServer runs `ctxflow <args>` with the exact configuration of s (database, base URL, auth methods) as an operator
+// does, and returns the outcome whatever the exit code. It fails the test only when the process cannot run.
+func (s *Server) CLIAsServer(t testing.TB, args ...string) CLIResult {
+	t.Helper()
+	return runCLI(t, s.cfg, s.Port, args...)
+}
+
+// RunClient runs `ctxflow <args>` as a user of the API does: the environment holds only env, so no variable of the
+// server or of the test runner reaches the process. It returns the outcome whatever the exit code and fails the test
+// only when the process cannot run.
+func RunClient(t testing.TB, env map[string]string, args ...string) CLIResult {
+	t.Helper()
+	return RunClientWithInput(t, env, "", args...)
+}
+
+// noSessionBus is a D-Bus address that nothing listens on. On Linux it keeps a client process away from the keyring of
+// the person who runs the tests, which is found through the bus even with no variable set. It has no effect on the
+// keyring of macOS or Windows.
+const noSessionBus = "unix:path=/nonexistent"
+
+// RunClientWithInput is RunClient with stdin as the standard input of the process. env may name another session bus.
+func RunClientWithInput(t testing.TB, env map[string]string, stdin string, args ...string) CLIResult {
+	t.Helper()
+	return runBinary(t, clientEnv(t, env, args), stdin, args...)
+}
+
+// clientEnv is the environment of a client process that runs args with env, and the guard of the keyring.
+func clientEnv(t testing.TB, env map[string]string, args []string) []string {
+	t.Helper()
+	// Only the D-Bus keyring can be kept out of reach, so elsewhere a login that may write to the keyring is not run.
+	if runtime.GOOS != "linux" && slices.Contains(args, "login") && !slices.Contains(args, "--insecure-storage") {
+		t.Fatalf("this test stores a credential and can only run on Linux: on %s it could write to your real keyring", runtime.GOOS)
+	}
+	all := map[string]string{"DBUS_SESSION_BUS_ADDRESS": noSessionBus}
+	maps.Copy(all, env)
+	// Never nil: a nil environment would make the process inherit the one of the test runner.
+	vars := make([]string, 0, len(all))
+	for name, value := range all {
+		vars = append(vars, name+"="+value)
+	}
+	return vars
+}
+
+// runCLI runs a command of the binary with the environment of a server with cfg on port.
+func runCLI(t testing.TB, cfg *serverConfig, port int, args ...string) CLIResult {
+	t.Helper()
+	return runBinary(t, serverEnv(cfg, port), "", args...)
+}
+
+// runBinary is the one way to launch the binary for a command: it runs it with exactly the environment env and with
+// stdin as its standard input.
+func runBinary(t testing.TB, env []string, stdin string, args ...string) CLIResult {
+	t.Helper()
+	cmd := exec.CommandContext(context.Background(), testBinary)
+	cmd.Args = append(cmd.Args, args...)
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(stdin)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("ctxflow %s: %v", strings.Join(args, " "), err)
+	}
+	return CLIResult{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout.String(), Stderr: stderr.String()}
+}
+
+// ResetPassword runs `ctxflow reset-password --email <email> <args>` as an operator does (see CLIAsServer).
+func (s *Server) ResetPassword(t testing.TB, email string, args ...string) CLIResult {
+	t.Helper()
+	return s.CLIAsServer(t, append([]string{"reset-password", "--email", email}, args...)...)
 }

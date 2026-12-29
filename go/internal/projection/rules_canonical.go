@@ -14,16 +14,18 @@ import (
 )
 
 // The compatibility step of the projection: a span in its own words (OTel GenAI, OpenInference, OpenLLMetry,
-// Langfuse, OTel core) becomes a span in ours (`ctxflow.*`). Pure and per span: no other span, no state, no arrival
-// order. For one `ctxflow.*` attribute of one span, in order: ours always wins (when the span carries the attribute
-// with a value no row runs), then the dialect order, then the row order inside a dialect; the first row that gives a
-// value wins.
+// Langfuse, Vercel AI, MLflow, LiveKit, Google ADK, pydantic-ai, AgentCore, n8n, OTel core) becomes a span in ours
+// (`ctxflow.*`). Pure and per span: no other span, no state, no arrival order. For one `ctxflow.*` attribute of one
+// span, in order: ours always wins (when the span carries the attribute with a value no row runs), then the dialect
+// order, then the row order inside a dialect; the first row that gives a value wins.
 
 // canonical is a span in the `ctxflow.*` namespace, and which dialect gave each attribute that a row added.
 type canonical struct {
 	attributes *Attributes
 	// sources maps a `ctxflow.*` key to the name of the dialect whose row gave it; keys the span carried are absent.
 	sources map[string]string
+	// listed holds the `ctxflow.*` keys whose value was put together from one attribute per member.
+	listed map[string]bool
 }
 
 // hasValue is a value that says something: not an empty text, not a value with no member.
@@ -45,9 +47,17 @@ func textOf(v *anyValue) (string, bool) {
 	return *v.String, true
 }
 
+// conditionText is the text a condition compares: a non-empty string, or a bool as `true` or `false`.
+func conditionText(v *anyValue) (string, bool) {
+	if v != nil && v.Bool != nil {
+		return strconv.FormatBool(*v.Bool), true
+	}
+	return textOf(v)
+}
+
 // holds is true when the condition holds on the attributes of the span.
 func holds(c semconv.Condition, attributes *Attributes) bool {
-	value, ok := textOf(attributes.raw(c.Key))
+	value, ok := conditionText(attributes.raw(c.Key))
 	switch {
 	case c.Equals != nil:
 		return ok && value == *c.Equals
@@ -243,6 +253,8 @@ func transformed(value *anyValue, t *semconv.Transform, attributes *Attributes) 
 		return intResult(jsonInt(value, t.Field))
 	case "json_text":
 		return stringResult(objectText(value))
+	case "unquote":
+		return unquoted(value)
 	case "strip_prefix":
 		found, ok := textOf(value)
 		if !ok || !strings.HasPrefix(found, t.Prefix) {
@@ -257,6 +269,37 @@ func transformed(value *anyValue, t *semconv.Transform, attributes *Attributes) 
 		return stringResult(enumOf(found, t.Values))
 	}
 	return nil
+}
+
+// unquoted is the scalar that a string holding a JSON string, number or bool literal says, as text; any other value is
+// given unchanged (as copy).
+func unquoted(value *anyValue) *anyValue {
+	if !hasValue(value) {
+		return nil
+	}
+	if value.String == nil {
+		return value
+	}
+	dec := json.NewDecoder(strings.NewReader(*value.String))
+	dec.UseNumber()
+	var parsed any
+	if err := dec.Decode(&parsed); err != nil {
+		return value
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return value
+	}
+	switch s := parsed.(type) {
+	case string:
+		return stringValue(s)
+	case bool:
+		return stringValue(strconv.FormatBool(s))
+	case json.Number:
+		if f := jsNumber(s.String()); !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return stringValue(jsNumberString(f))
+		}
+	}
+	return value
 }
 
 // enumOf is the text of an enum row for found: an exact key, else the first key that ends with `*` and prefixes it.
@@ -300,7 +343,7 @@ func listSource(source string, attributes *Attributes) map[int]*anyValue {
 		if !strings.HasPrefix(key, head) || !strings.HasSuffix(key, tail) || len(key) < len(head)+len(tail) {
 			continue
 		}
-		if at, ok := docIndex(key[len(head) : len(key)-len(tail)]); ok {
+		if at, ok := docIndex(key[len(head):len(key)-len(tail)], len(attributes.keys)); ok {
 			found[at] = attributes.raw(key)
 		}
 	}
@@ -373,7 +416,7 @@ func apply(row semconv.CompatRow, attributes, resource *Attributes, scopeName, s
 func toCanonical(attributes, resource *Attributes, scopeName, spanName string) canonical {
 	added := map[string]*anyValue{}
 	var order []string
-	sources := map[string]string{}
+	sources, listed := map[string]string{}, map[string]bool{}
 	for _, group := range semconv.CompatTargets() {
 		if hasValue(attributes.raw(group.Target)) {
 			continue
@@ -386,11 +429,12 @@ func toCanonical(attributes, resource *Attributes, scopeName, spanName string) c
 			added[group.Target] = value
 			order = append(order, group.Target)
 			sources[group.Target] = row.Dialect
+			listed[group.Target] = strings.Contains(row.Source, "{i}")
 			break
 		}
 	}
 	if len(added) == 0 {
-		return canonical{attributes: attributes, sources: sources}
+		return canonical{attributes: attributes, sources: sources, listed: listed}
 	}
-	return canonical{attributes: attributes.with(order, added), sources: sources}
+	return canonical{attributes: attributes.with(order, added), sources: sources, listed: listed}
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One line on the chunks delivered that declare no source (`source_id`): how many of the total, and
+ * One line on the chunks retrieved that declare no source (`source_id`): how many of the total, and
  * how to attribute them. `listedLast` adds where the group is listed (it is not on this page).
  */
 
@@ -9,15 +9,15 @@ import { CircleHelp } from "@lucide/vue";
 import { DOCS } from "#shared/docs";
 
 const props = defineProps<{
-  /** Chunks delivered (once per turn) with no source. */
+  /** Chunks retrieved (once per turn) with no source. */
   count: number;
-  /** All chunks delivered of the filter. */
+  /** All chunks retrieved of the filter. */
   retrieved: number;
   /** The group is not on this page: say it is on the last one. */
   listedLast?: boolean;
 }>();
 
-/** Share as a label; "< 1" rather than a misleading 0 when some delivered chunks are unattributed. */
+/** Share as a label; "< 1" rather than a misleading 0 when some retrieved chunks are unattributed. */
 const pct = computed(() => {
   const share =
     props.retrieved === 0 ? 0 : (props.count / props.retrieved) * 100;
@@ -38,7 +38,7 @@ const pct = computed(() => {
       }}</strong>
       of
       <strong class="tabular-nums">{{ retrieved }}</strong>
-      chunks delivered ({{ pct }} %) declare no source<template
+      chunks retrieved ({{ pct }} %) declare no source<template
         v-if="listedLast"
         >, listed on the last page</template
       >.

@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -16,14 +15,8 @@ import (
 // The reads of the actions readers. Each is pinned by the chain key and the retention floor, and narrowed by what the
 // caller already has (the window, the traces of a page).
 
-// toolTargetsWindow is the window of a targets read: from raised to the retention floor.
-type toolTargetsWindow struct {
-	From, To time.Time
-	Agent    *string
-}
-
 // loadToolTargets is a page of the destinations of one tool: the lines from the offset to the end.
-func loadToolTargets(ctx context.Context, tx db.TenantTx, env db.Environment, w toolTargetsWindow, tool string, offset, limit int) ([]targetRow, error) {
+func loadToolTargets(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, tool string, offset, limit int) ([]targetRow, error) {
 	row, err := New(db.Q(tx)).ToolTargets(ctx, ToolTargetsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 		Agent: w.Agent, Floor: env.ReceivedFrom(), ToolName: tool, TargetOffset: wire.Int32(offset), TargetEnd: wire.Int32(offset + limit),
@@ -55,7 +48,7 @@ type userPage struct {
 
 // loadActionUsers is the users of the slice (one row past the limit), the unattributed bucket and, on the first page, the
 // totals of the slice and its busiest tools.
-func loadActionUsers(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, p userPage) (rows []userTotalsRow, unattributed totalsRow, all *allTotalsRow, byTool []toolCountRow, err error) {
+func loadActionUsers(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, p userPage) (rows []userTotalsRow, unattributed totalsRow, all *allTotalsRow, byTool []toolCountRow, err error) {
 	params := ActionUsersParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 		Agent: w.Agent, Floor: env.ReceivedFrom(), AsOfBefore: time.UnixMilli(p.AsOf + 1).UTC(),
@@ -97,14 +90,8 @@ type headScope struct {
 	User     *string
 }
 
-// headWindow is the window and the agent of the head rows.
-type headWindow struct {
-	From, To time.Time
-	Agent    *string
-}
-
 // loadHeads is the first n head rows of the scope in page order after `at`.
-func loadHeads(ctx context.Context, tx db.TenantTx, env db.Environment, w headWindow, sc headScope, n int, at *keyset) ([]headRow, error) {
+func loadHeads(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, sc headScope, n int, at *keyset) ([]headRow, error) {
 	q := New(db.Q(tx))
 	var afterTime, afterRef *string
 	if at != nil {
@@ -139,7 +126,7 @@ type agentCandidate struct {
 }
 
 // loadAgentCandidates is the newest candidate rows of the window below the bounds, with the ties of the last.
-func loadAgentCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, w headWindow, agent string, le, lt *string, batch int) ([]agentCandidate, error) {
+func loadAgentCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, agent string, le, lt *string, batch int) ([]agentCandidate, error) {
 	rows, err := New(db.Q(tx)).ActionAgentCandidates(ctx, ActionAgentCandidatesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 		Agent: agent, BoundLe: le, BoundLt: lt, Batch: wire.Int32(batch),
@@ -172,16 +159,20 @@ func loadCallUsers(ctx context.Context, tx db.TenantTx, env db.Environment, trac
 	return jsonx.DecodeStrings[actionCallUserRow](rows, "action call users")
 }
 
-// loadConversationTitle is the title the conversation declared; nil when it declared none.
-func loadConversationTitle(ctx context.Context, tx db.TenantTx, env db.Environment, key string) (*string, error) {
-	title, err := New(db.Q(tx)).ActionConversationTitle(ctx, ActionConversationTitleParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(), ConversationKey: key,
-	})
-	if errors.Is(err, db.ErrNoRows) {
-		return nil, nil
+// loadConversationTitles is the title each of these conversations declared, by key; one that declared none is absent.
+func loadConversationTitles(ctx context.Context, tx db.TenantTx, env db.Environment, keys []string) (map[string]*string, error) {
+	titles := map[string]*string{}
+	if len(keys) == 0 {
+		return titles, nil
 	}
+	rows, err := New(db.Q(tx)).ActionConversationTitles(ctx, ActionConversationTitlesParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(), ConversationKeys: keys,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("conversation title: %w", err)
 	}
-	return title, nil
+	for _, r := range rows {
+		titles[r.ConversationKey] = &r.Title
+	}
+	return titles, nil
 }

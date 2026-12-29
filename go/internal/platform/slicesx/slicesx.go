@@ -1,8 +1,6 @@
 // Package slicesx has generic helpers over slices and maps that know nothing of the domain.
 package slicesx
 
-import "time"
-
 // NonNil returns s, or an empty slice when s is nil, so that it encodes as [] and not as null.
 func NonNil[T any](s []T) []T {
 	if s == nil {
@@ -53,6 +51,9 @@ func Distinct[T any](items []T, key func(T) string) []string {
 	return out
 }
 
+// Self is the key of a string that is its own key, for Distinct.
+func Self(s string) string { return s }
+
 // Filter returns the elements of list for which keep is true, in order, in a new slice.
 func Filter[T any](list []T, keep func(T) bool) []T {
 	out := make([]T, 0, len(list))
@@ -90,6 +91,30 @@ func Rotate[T any](list []T, k int64) []T {
 	return append(out, list[:start]...)
 }
 
-// MinuteOf is the number of whole minutes since the Unix epoch at t: the seed that Rotate takes for a sweep that runs
-// every minute.
-func MinuteOf(t time.Time) int64 { return t.Unix() / 60 }
+// First returns the first element of a result that has at least one, or the error that came with it.
+func First[T any](s []T, err error) (T, error) {
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return s[0], nil
+}
+
+// Group collects the values of the rows under their keys, in the order of the rows.
+func Group[T any, K comparable, V any](rows []T, pair func(T) (K, V)) map[K][]V {
+	out := map[K][]V{}
+	for _, r := range rows {
+		k, v := pair(r)
+		out[k] = append(out[k], v)
+	}
+	return out
+}
+
+// KeyBy maps the key of each row to the row; of two rows with one key the last one stays.
+func KeyBy[T any, K comparable](rows []T, key func(T) K) map[K]T {
+	out := make(map[K]T, len(rows))
+	for _, r := range rows {
+		out[key(r)] = r
+	}
+	return out
+}

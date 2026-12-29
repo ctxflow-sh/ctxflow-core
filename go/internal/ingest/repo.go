@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
@@ -44,4 +45,11 @@ func mergeIgnored(ctx context.Context, tx db.TenantTx, c ledger.Context, tally *
 		return fmt.Errorf("set ignored attributes: %w", err)
 	}
 	return nil
+}
+
+// refusedData reports whether the database refused the data itself (a data exception or a broken constraint): the same
+// write would be refused again.
+func refusedData(err error) bool {
+	code := db.ErrorCode(err)
+	return strings.HasPrefix(code, "22") || strings.HasPrefix(code, "23")
 }

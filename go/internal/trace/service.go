@@ -10,6 +10,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -36,17 +37,27 @@ const (
 	// scopeWalkMargin is how much more matching rows than the estimate a filtered scoped walk starts with.
 	scopeWalkMargin  = 1.15
 	scopeWalkMaxRows = 2_000_000
+	// selectiveScores is the most scores a filter may pass for a page to start from their traces: the spans of every
+	// one of them are read, and more of them would not fit in the time limit.
+	selectiveScores = 2000
+	// With a score filter a page walks at most scoreWalkMaxRows rows, and answers what it settled with a cursor: a
+	// filter that few of the walked traces pass would otherwise walk past the time limit. A scoped sort orders the
+	// traces of its newest scoreScopeRows rows. Span filters that match fewer than walkRows rows are read from those
+	// rows instead, which covers the whole window.
+	scoreWalkMaxRows = 128_000
+	scoreScopeRows   = 128_000
 )
 
 // Service holds the use cases of the trace reads.
 type Service struct {
-	pool *db.Pool
-	now  func() time.Time
+	pool   *db.Pool
+	scores scoring.Reader
+	now    func() time.Time
 }
 
 // NewService returns a Service that reads from pool.
-func NewService(pool *db.Pool) *Service {
-	return &Service{pool: pool, now: time.Now}
+func NewService(pool *db.Pool, scores scoring.Reader) *Service {
+	return &Service{pool: pool, scores: scores, now: time.Now}
 }
 
 // prepared is what a read needs before it lists: the plan, the anchor of its cursor and the projection state.
@@ -240,6 +251,9 @@ const minRef = "----------------------"
 
 // traceRows reads limit + 1 trace summaries.
 //
+// A score filter that few scores pass narrows first: only the traces of those scores are
+// read. Any other one is a semi-join on the candidates of the reads below.
+//
 // A newest or oldest page walks the received index from the sort end for a number of rows and summarizes only the
 // traces it met that match the filters (walkedTraces). A trace with a filter that the walk does not settle (few
 // matches) is read from the span rows that match the filter instead (the indexes of service, status and receipt), as
@@ -248,9 +262,15 @@ const minRef = "----------------------"
 // Any other sort orders the newest SortScopeTraces traces of the window (scopedTraces).
 func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (traceRead, error) {
 	f := q.Filters()
+	if q.Score.Set() {
+		read, done, err := s.scoreNarrowed(ctx, tx, env, q, p)
+		if err != nil || done {
+			return read, err
+		}
+	}
 	if Indexed(q.Sort) {
 		if f.TraceID == nil {
-			read, settled, err := s.walkedTraces(ctx, tx, env, q, p)
+			read, settled, err := s.walkedOn(ctx, tx, env, q, p)
 			if err != nil || settled {
 				return read, err
 			}
@@ -259,6 +279,60 @@ func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environm
 		return traceRead{rows: rows, scope: SortScope{Among: SortScopeTraces}}, err
 	}
 	return s.scopedTraces(ctx, tx, env, q, p)
+}
+
+// scoreNarrowed prepares a read with a score filter and answers it when few scores or few span rows narrow it; done is
+// false for any other.
+func (s *Service) scoreNarrowed(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, done bool, err error) {
+	// The planner prices these reads high enough to compile them, which takes longer than running them.
+	if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
+		return traceRead{}, false, err
+	}
+	f := q.Filters()
+	if f.TraceID != nil {
+		if err := s.scores.CheckFilter(ctx, tx, env, q.Score); err != nil {
+			return traceRead{}, false, err
+		}
+		// One trace: its spans are the candidates of every sort.
+		read, err = narrowedPage(ctx, tx, env, q, p, traceScan{})
+		return read, true, err
+	}
+	read, done, err = s.scoredTraces(ctx, tx, env, q, p)
+	if err != nil || done || f.Unfiltered() {
+		return read, done, err
+	}
+	return s.rareMatches(ctx, tx, env, q, p)
+}
+
+// scoredTraces is the page of a read whose score filter few scores pass: the candidates are the traces of those
+// scores, whatever the window holds. selective is false when too many scores pass it to read it this way.
+func (s *Service) scoredTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, selective bool, err error) {
+	ids, selective, err := s.scores.MatchingTraces(ctx, tx, env, q.Score, nil, selectiveScores)
+	if err != nil || !selective || len(ids) == 0 {
+		return traceRead{scope: SortScope{Among: SortScopeTraces}}, selective, err
+	}
+	read, err = narrowedPage(ctx, tx, env, q, p, traceScan{Scored: ids})
+	return read, true, err
+}
+
+// rareMatches is the page of a read with span filters that fewer than walkRows rows match: the candidates are the traces
+// of those rows. rare is false when more rows match.
+func (s *Service) rareMatches(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, rare bool, err error) {
+	edge, _, err := walkMatched(ctx, tx, env, p.plan, walkRows, q.Filters())
+	if err != nil || edge != nil {
+		return traceRead{}, false, err
+	}
+	read, err = narrowedPage(ctx, tx, env, q, p, traceScan{})
+	return read, true, err
+}
+
+// narrowedPage is the page of a scan whose candidates are few: a sort other than newest and oldest orders them all.
+func narrowedPage(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared, scan traceScan) (traceRead, error) {
+	if !Indexed(q.Sort) {
+		scan.ScopeLimit = SortScopeTraces
+	}
+	rows, err := tracePage(ctx, tx, env, p.plan, q, p.anchor, scan)
+	return traceRead{rows: rows, scope: SortScope{Among: SortScopeTraces}}, err
 }
 
 // scopeOf is the scope of a read: limited when the sort chose from more traces than it orders.
@@ -270,20 +344,39 @@ func scopeOf(rows []Candidate) SortScope {
 	return scope
 }
 
+// walkedOn is walkedTraces, continued from where it stopped while a page with a score filter has nothing and the time
+// budget allows. A continuation walks the whole row budget at once.
+func (s *Service) walkedOn(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, settled bool, err error) {
+	start := time.Now()
+	for rows := max(int64(walkRows), int64(q.Limit)*walkPerLimit); ; rows = scoreWalkMaxRows {
+		read, settled, err = s.walkedTraces(ctx, tx, env, q, p, rows)
+		empty := err == nil && q.Score.Set() && read.resume && len(read.rows) == 0 && read.edge != nil
+		if !empty || time.Since(start) >= scoring.EmptyPageBudget {
+			return read, settled, err
+		}
+		p.anchor = Anchor{Has: true, IsTime: true, At: *read.edge, Ref: minRef}
+	}
+}
+
 // walkedTraces is the page of newest or oldest, without reading the whole window: it walks the received-time index
 // from the sort end for a number of rows, summarizes only the traces it met (that match the filters) and keeps the
 // page when no trace it did not meet can change it. A trace it did not meet has every receipt past the last walked
 // time (the edge), so its sort value is not before the edge either; the page is complete when its last row is strictly
 // before it. Otherwise the walk grows.
 //
-// When the walk reaches its row budget: a read with filters is not settled (the caller reads the matching spans, few
-// when the walk found so little); a read without filters answers the part of the page that is settled, truncated.
-func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, settled bool, err error) {
+// When the walk reaches its row budget: a read with span filters and no score filter is not settled (the caller reads
+// the matching spans, few when the walk found so little); any other read answers the part of the page that is settled,
+// truncated. The walk always passes the time of the cursor, so that the next page starts further.
+func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared, first int64) (read traceRead, settled bool, err error) {
 	newest := q.Sort == "newest"
 	limit := int(q.Limit)
 	var page []Candidate
 	var lastEdge *time.Time
-	for rows := max(int64(walkRows), int64(limit)*walkPerLimit); rows <= walkMaxRows; rows *= walkGrowth {
+	budget := int64(walkMaxRows)
+	if q.Score.Set() {
+		budget = scoreWalkMaxRows
+	}
+	for rows := first; ; {
 		edge, err := walkEdge(ctx, tx, env, p.plan, newest, p.anchor, rows-1)
 		if err != nil {
 			return traceRead{}, false, err
@@ -295,15 +388,40 @@ func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 		if edge == nil || (len(page) > limit && page[limit].Beyond) {
 			return traceRead{rows: page, scope: SortScope{Among: SortScopeTraces}}, true, nil
 		}
+		stuck := p.anchor.Has && edge.Equal(p.anchor.At)
+		next, more := nextWalkRows(rows, budget, q.Score.Set(), stuck)
+		if !more {
+			break
+		}
+		rows = next
 	}
-	if !q.Filters().Unfiltered() {
+	if !q.Filters().Unfiltered() && !q.Score.Set() {
 		return traceRead{}, false, nil
 	}
+	return settledPart(page, lastEdge), true, nil
+}
+
+// settledPart is the answer of a walk that spent its budget: the rows of the page past its edge, which no trace outside
+// the walk can come before, truncated.
+func settledPart(page []Candidate, edge *time.Time) traceRead {
 	cut := 0
 	for cut < len(page) && page[cut].Beyond {
 		cut++
 	}
-	return traceRead{rows: page[:cut], scope: SortScope{Among: SortScopeTraces, Truncated: true}, resume: true, edge: lastEdge}, true, nil
+	return traceRead{rows: page[:cut], scope: SortScope{Among: SortScopeTraces, Truncated: true}, resume: true, edge: edge}
+}
+
+// nextWalkRows is the rows of the round of a walk after one of rows rows; more is false when the budget is spent. With
+// fill the last round takes the rest of the budget. A walk that is stuck (more rows than it read share the time of the
+// cursor, so it did not pass it) grows past the budget.
+func nextWalkRows(rows, budget int64, fill, stuck bool) (next int64, more bool) {
+	switch {
+	case stuck || rows*walkGrowth <= budget:
+		return rows * walkGrowth, true
+	case fill && rows < budget:
+		return budget, true
+	}
+	return 0, false
 }
 
 // scopedTraces is the page of a sort other than newest and oldest: it orders the newest SortScopeTraces traces of the
@@ -313,6 +431,9 @@ func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 // SortScopeTraces + 1 traces that pass the exact filter are summarized. A walk that reaches its row budget orders the
 // traces it settled, limited and truncated.
 func (s *Service) scopedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (traceRead, error) {
+	if q.Score.Set() {
+		return s.scoreScopedTraces(ctx, tx, env, q, p)
+	}
 	f := q.Filters()
 	filtered := !f.Unfiltered()
 	start, exhausted, err := s.scopeStart(ctx, tx, env, p, f)
@@ -325,11 +446,7 @@ func (s *Service) scopedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 			return traceRead{}, err
 		}
 		scan := traceScan{Walk: !filtered, WalkNewest: true, Edge: edge, ScopeLimit: SortScopeTraces}
-		read, err := tracePage(ctx, tx, env, p.plan, q, p.anchor, scan)
-		if err != nil {
-			return traceRead{}, err
-		}
-		scope, err := s.scopeAt(ctx, tx, env, q, p, scan, read)
+		read, scope, err := s.scopedPage(ctx, tx, env, q, p, scan)
 		if err != nil {
 			return traceRead{}, err
 		}
@@ -341,6 +458,32 @@ func (s *Service) scopedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 			return traceRead{rows: read, scope: scope}, nil
 		}
 	}
+}
+
+// scoreScopedTraces is scopedTraces with a score filter that many scores pass: one walk of the newest scoreScopeRows
+// rows, whatever their traces match, so that the work does not grow with how few pass. It is limited and truncated when
+// the window holds more rows.
+func (s *Service) scoreScopedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (traceRead, error) {
+	edge, err := walkEdge(ctx, tx, env, p.plan, true, Anchor{}, scoreScopeRows-1)
+	if err != nil {
+		return traceRead{}, err
+	}
+	scan := traceScan{Walk: true, WalkNewest: true, Edge: edge, ScopeLimit: SortScopeTraces}
+	read, scope, err := s.scopedPage(ctx, tx, env, q, p, scan)
+	if edge != nil {
+		scope.Limited, scope.Truncated = true, true
+	}
+	return traceRead{rows: read, scope: scope}, err
+}
+
+// scopedPage is the rows of one scan of a scoped sort and their scope.
+func (s *Service) scopedPage(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared, scan traceScan) ([]Candidate, SortScope, error) {
+	read, err := tracePage(ctx, tx, env, p.plan, q, p.anchor, scan)
+	if err != nil {
+		return nil, SortScope{}, err
+	}
+	scope, err := s.scopeAt(ctx, tx, env, q, p, scan, read)
+	return read, scope, err
 }
 
 // scopeEdge is the edge of a scoped walk of rows rows: over the spans that match f, or over all of them without filters.
@@ -418,9 +561,13 @@ func (s *Service) GetTrace(ctx context.Context, t tenant.Context, environmentID,
 		if err != nil {
 			return err
 		}
+		scores, err := s.scores.TraceScores(ctx, tx, env, summary.TraceID)
+		if err != nil {
+			return err
+		}
 		out = Detail{
 			Summary: summary, Spans: spans, Truncated: truncated, MissingParentCount: missing,
-			Observation: "observed", Links: links,
+			Observation: "observed", Links: links, Scores: scores.Items, ScoresTruncated: scores.Truncated,
 		}
 		return nil
 	})

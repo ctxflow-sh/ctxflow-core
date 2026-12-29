@@ -3,10 +3,10 @@ package ingest
 import (
 	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
-
-	"golang.org/x/text/unicode/norm"
+	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -33,14 +33,14 @@ func show(key string) string {
 	return key
 }
 
-func filterKeyAllowed(key string) bool { return semconv.FilterAllowedKey(key) }
-
-// normalizeKey is the NFKC-normalized, lower-cased key, the form the content patterns are tested on.
-func normalizeKey(key string) string { return strings.ToLower(norm.NFKC.String(key)) }
-
 // kindOf is the content kind of an attribute: every suffix of its key path is tested, so a wrapper key cannot hide
-// `input.value`. drop wins over filter.
-func kindOf(normalized []string) semconv.Kind {
+// `input.value`. drop wins over filter. A compat identifier, by its exact top-level key as sent, is not content, but only in the span's own attribute
+// list (raw is nil elsewhere: resource, scope, events and links): the lookup of the end user reads only that list, so
+// an exempt id anywhere else would be sealed with no way to erase it.
+func kindOf(normalized, raw []string) semconv.Kind {
+	if semconv.IsContentException(raw) {
+		return semconv.None
+	}
 	kind := semconv.None
 	for i := range normalized {
 		switch semconv.ContentKindFrom(normalized, i) {
@@ -88,7 +88,7 @@ func filterProblem(path string, value *AnyValue) string {
 		return "attribute " + show(path) + " must be a JSON object of allowed keys"
 	}
 	for _, k := range keys {
-		if !filterKeyAllowed(k) {
+		if !semconv.FilterAllowedKey(k) {
 			return "attribute " + show(path) + " holds a key that is not allowed: " + show(k)
 		}
 		if !isScalar(members[k]) {
@@ -134,7 +134,7 @@ func filteredValue(value *AnyValue) (string, bool) {
 	}
 	var kept []string
 	for _, k := range keys {
-		if filterKeyAllowed(k) && isScalar(members[k]) {
+		if semconv.FilterAllowedKey(k) && isScalar(members[k]) {
 			kept = append(kept, k)
 		}
 	}
@@ -147,8 +147,8 @@ func filteredValue(value *AnyValue) (string, bool) {
 // gatedOut is value without the `gated` members of the `filter` values it holds, walking the same paths as visit.
 // It returns the same pointer when nothing changed, and nil when a `filter` value is left empty.
 func gatedOut(key string, value *AnyValue, parents []string) *AnyValue {
-	keys := append(append([]string{}, parents...), key)
-	if kindOf(keys) == semconv.Filter {
+	keys := append(parents, key)
+	if kindOf(keys, nil) == semconv.Filter {
 		return gatedFilter(value)
 	}
 	switch {
@@ -212,7 +212,7 @@ func gatedArray(value *AnyValue, keys []string) *AnyValue {
 	rewritten := make([]*AnyValue, len(items))
 	changed := false
 	for i, item := range items {
-		next := gatedOut(itoa(i), item, keys)
+		next := gatedOut(strconv.Itoa(i), item, keys)
 		if next == nil {
 			next = &AnyValue{}
 		}
@@ -272,7 +272,8 @@ type onContent func(message string) error
 
 // visit walks one attribute. parents are the keys above it as received and normParents the same keys normalized.
 // A key over keyChars is not looked into: the whole top-level attribute is left out later (trimValues).
-func visit(key string, value *AnyValue, parents, normParents []string, depth int, counter *attributeCounter, found onContent) error {
+// The two paths are appended to, so a sibling may reuse their array: nothing below keeps one of them.
+func visit(key string, value *AnyValue, parents, normParents []string, depth int, counter *attributeCounter, found onContent, ownAttribute bool) error {
 	if depth > maxValueDepth {
 		return reject("attribute value is nested too deeply")
 	}
@@ -283,9 +284,13 @@ func visit(key string, value *AnyValue, parents, normParents []string, depth int
 	if wire.UTF16Len(key) > keyChars {
 		return nil
 	}
-	keys := append(append([]string{}, parents...), key)
-	normalized := append(append([]string{}, normParents...), normalizeKey(key))
-	switch kindOf(normalized) {
+	keys := append(parents, key)
+	normalized := append(normParents, semconv.NormalizeKey(key))
+	var raw []string // the exception applies to the span's own attributes only
+	if ownAttribute {
+		raw = keys
+	}
+	switch kindOf(normalized, raw) {
 	case semconv.Drop:
 		if err := found("attribute " + show(strings.Join(keys, ".")) + " carries content and is not accepted"); err != nil {
 			return err
@@ -312,7 +317,7 @@ func visitChildren(value *AnyValue, keys, normalized []string, depth int, counte
 	}
 	if value.Array != nil {
 		for i, item := range value.Array.Values {
-			if err := visit(itoa(i), item, keys, normalized, depth+1, counter, found); err != nil {
+			if err := visit(strconv.Itoa(i), item, keys, normalized, depth+1, counter, found, false); err != nil {
 				return err
 			}
 		}
@@ -325,7 +330,7 @@ func visitKvList(values []KeyValue, keys, normalized []string, depth int, counte
 		return err
 	}
 	for _, child := range values {
-		if err := visit(child.Key, child.Value, keys, normalized, depth+1, counter, found); err != nil {
+		if err := visit(child.Key, child.Value, keys, normalized, depth+1, counter, found, false); err != nil {
 			return err
 		}
 	}
@@ -341,7 +346,7 @@ func assertNoContent(list []KeyValue, counter *attributeCounter) error {
 		return err
 	}
 	for _, kv := range list {
-		if err := visit(kv.Key, kv.Value, nil, nil, 1, counter, refuseContent); err != nil {
+		if err := visit(kv.Key, kv.Value, nil, nil, 1, counter, refuseContent, false); err != nil {
 			return err
 		}
 	}
@@ -358,7 +363,7 @@ type contentSplit struct {
 // splitContent splits content off an attribute list (the project stores text). The same walk as assertNoContent: a
 // top-level attribute with content at any depth (or a `filter` value that is not allowed) goes to content whole. A
 // top-level `filter` key keeps its allowed members in the ledger. Every other check still rejects.
-func splitContent(list []KeyValue, counter *attributeCounter) (contentSplit, error) {
+func splitContent(list []KeyValue, counter *attributeCounter, ownAttributes bool) (contentSplit, error) {
 	if err := checkList(list, false); err != nil {
 		return contentSplit{}, err
 	}
@@ -366,7 +371,7 @@ func splitContent(list []KeyValue, counter *attributeCounter) (contentSplit, err
 	for _, a := range list {
 		hasContent := false
 		note := func(string) error { hasContent = true; return nil }
-		if err := visit(a.Key, a.Value, nil, nil, 1, counter, note); err != nil {
+		if err := visit(a.Key, a.Value, nil, nil, 1, counter, note, ownAttributes); err != nil {
 			return contentSplit{}, err
 		}
 		if !hasContent {
@@ -374,7 +379,7 @@ func splitContent(list []KeyValue, counter *attributeCounter) (contentSplit, err
 			continue
 		}
 		out.content = append(out.content, a)
-		if kindOf([]string{normalizeKey(a.Key)}) == semconv.Filter {
+		if kindOf([]string{semconv.NormalizeKey(a.Key)}, nil) == semconv.Filter {
 			if allowed, ok := filteredValue(a.Value); ok {
 				out.kept = append(out.kept, KeyValue{Key: a.Key, Value: &AnyValue{String: &allowed}})
 			}
@@ -421,6 +426,9 @@ func anyValueToJSON(v *AnyValue, depth int) (any, error) {
 	}
 	if v == nil {
 		return nil, nil
+	}
+	if err := oneMember(v); err != nil {
+		return nil, err
 	}
 	switch {
 	case v.String != nil:
@@ -551,7 +559,7 @@ func assertStorable(value any) error {
 }
 
 func assertString(text string) error {
-	if strings.ContainsRune(text, 0) || !wellFormed(text) {
+	if strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
 		return reject("strings must be well-formed UTF-8 text without U+0000")
 	}
 	return nil

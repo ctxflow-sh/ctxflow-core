@@ -4,13 +4,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// The lineage verdict of a retrieved item: the state of its chunk in the index and of its source when it was retrieved.
-// This port decides the verdicts that need no observer event: an item that cannot be checked, a record, an item with no
-// retrieval time or no source id, and an environment with no index or source signal. An item that needs the events of
-// the index or of the source reads is reported as not observed; the full evaluation is `evaluateItems`.
+// The wire lineage of an evaluated item and its reason texts.
 
 // ItemLineage is the lineage of one item.
 type ItemLineage struct {
@@ -126,35 +124,6 @@ func latestOfEvent(facts *VersionFacts, e *SourceEvent) *LatestSource {
 	return &LatestSource{Version: version, VersionFacts: facts, Hash: hash, ObservedAt: isoOfMicros(e.ObservedAt), Deleted: e.Op == "delete", Level: e.Level}
 }
 
-func uniqSortedSeqs(lists ...[]int64) []int64 {
-	seen := map[int64]bool{}
-	out := []int64{}
-	for _, l := range lists {
-		for _, n := range l {
-			if !seen[n] {
-				seen[n] = true
-				out = append(out, n)
-			}
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-func nonNilSeqs(l []int64) []int64 {
-	if l == nil {
-		return []int64{}
-	}
-	return l
-}
-
-func nonNilStrings(l []string) []string {
-	if l == nil {
-		return []string{}
-	}
-	return l
-}
-
 // itemLineageOf is the wire lineage of an evaluated item. versionFacts gives the facts of a version key in the series
 // of the item's source.
 func itemLineageOf(item LineageItem, ev EvaluatedItem, versionFacts func(key *string) *VersionFacts, looksUp bool) ItemLineage {
@@ -184,7 +153,7 @@ func itemLineageOf(item LineageItem, ev EvaluatedItem, versionFacts func(key *st
 			VersionFacts: versionFacts(versionKey(v.PublishedVersion, v.PublishedHash)), Level: v.PublishedLevel,
 		},
 		HashOrigin: v.HashOrigin, VersionsLookedUp: looksUp, Latest: latest, Confidence: v.Confidence,
-		IndexNames: nonNilStrings(v.IndexNames), IndexEventIDs: nonNilSeqs(v.IndexEventSeqs), SourceEventIDs: nonNilSeqs(v.SourceEventSeqs),
-		EvidenceIDs: uniqSortedSeqs(v.IndexEvidenceSeqs, v.SourceEvidenceSeqs),
+		IndexNames: slicesx.NonNil(v.IndexNames), IndexEventIDs: slicesx.NonNil(v.IndexEventSeqs), SourceEventIDs: slicesx.NonNil(v.SourceEventSeqs),
+		EvidenceIDs: uniqSorted(slices.Concat(v.IndexEvidenceSeqs, v.SourceEvidenceSeqs)),
 	}
 }

@@ -5,9 +5,9 @@
  * a failed call and "server side, unpaired" for an MCP call seen only from its server. The
  * JSON-RPC transport of an MCP call is folded under it. Never content: the DTO carries none.
  */
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 import OperationMark from "@/components/views/OperationMark.vue";
-import { operationText } from "@/lib/turn-view";
+import { operationText } from "@/lib/operation-text";
 import type { AnalyticsOperationView as OperationView } from "@/generated/api/types.gen";
 
 defineProps<{
@@ -51,8 +51,7 @@ defineProps<{
       data-testid="operation-transport"
     >
       <summary class="cursor-pointer">
-        transport · {{ op.transport.length }}
-        {{ op.transport.length === 1 ? "call" : "calls" }}
+        transport · {{ plural(op.transport.length, "call") }}
       </summary>
       <ul class="mt-1 pl-4">
         <OperationLine v-for="t in op.transport" :key="t.id" :op="t" />

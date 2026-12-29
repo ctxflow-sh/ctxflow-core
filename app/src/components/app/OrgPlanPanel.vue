@@ -1,29 +1,72 @@
 <script setup lang="ts">
 /** Plan of the active organization, from `GET /api/v1/entitlements`: plan, state, dates, features, limits. */
-import { RefreshCw } from "@lucide/vue";
+import { ExternalLink, RefreshCw } from "@lucide/vue";
 import { computed } from "vue";
+import OrgUsage from "@/components/app/OrgUsage.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import SettingsRow from "@/components/views/SettingsRow.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { STATE_DOT, STATE_LABEL, formatEpochDay } from "@/lib/license-view";
-import type { InstanceEntitlementsBody as EntitlementsResponse } from "@/generated/api/types.gen";
+import type {
+  InstanceEntitlementsBody as EntitlementsResponse,
+  InstanceUsageBody,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   entitlements: EntitlementsResponse;
-  /** Organization owner: may ask the license server for the current cert. */
+  /** Organization owner: may ask the ctxflow hub for the current cert. */
   canRefresh: boolean;
   busy?: boolean;
   /** Message of the last failed refresh. */
   error?: string | null;
+  /** Month usage (`GET /api/v1/usage`); `null` while it loads or when it failed. */
+  usage?: InstanceUsageBody | null;
+  usageState?: "loading" | "error" | "ready" | "no-organization";
 }>();
 
-const emit = defineEmits<{ refresh: [] }>();
+const emit = defineEmits<{ refresh: []; retryUsage: [] }>();
 
 const license = computed(() => props.entitlements.license);
-const limits = computed(() => Object.entries(props.entitlements.limits));
+/** Limits that are not a count of things: the hint "cannot create more" does not apply to them. */
+const SETTING_LABELS: Record<string, string> = {
+  "spans.warn_percent": "Early warning at, % of the quota",
+  "spans.hard_cap_factor": "Hard cap, times the quota",
+};
+const allLimits = computed(() => Object.entries(props.entitlements.limits));
+const limits = computed(() =>
+  allLimits.value.filter(([n]) => !(n in SETTING_LABELS)),
+);
+const settings = computed(() =>
+  allLimits.value.filter(([n]) => n in SETTING_LABELS),
+);
+
 const state = computed(() => license.value?.state ?? "unlicensed");
+/** The plan link: nothing when the license of the instance covers the organization (the admin buys there). */
+const planAction = computed(() => {
+  if (license.value?.scope === "instance") return null;
+  const buy = license.value === null || license.value.state === "expired";
+  const href = buy
+    ? props.entitlements.purchaseUrl
+    : props.entitlements.accountUrl;
+  if (!href) return null;
+  return buy
+    ? ({ kind: "buy", label: "Upgrade", href } as const)
+    : ({ kind: "manage", label: "Manage plan", href } as const);
+});
+/** Where the plan comes from, and what "Upgrade" buys when it shows. */
+const planDescription = computed(() => {
+  if (license.value?.scope === "instance") {
+    return "Covered by the license of this instance.";
+  }
+  const source = license.value
+    ? "Certificate of this organization."
+    : "No certificate for this organization.";
+  return planAction.value?.kind === "buy"
+    ? `${source} Upgrade covers only this organization.`
+    : source;
+});
 </script>
 
 <template>
@@ -66,16 +109,7 @@ const state = computed(() => license.value?.state ?? "unlicensed");
         </Alert>
       </div>
 
-      <SettingsRow
-        label="Plan"
-        :description="
-          license?.scope === 'instance'
-            ? 'Covered by the license of this instance.'
-            : license
-              ? 'Certificate of this organization.'
-              : 'No certificate for this organization.'
-        "
-      >
+      <SettingsRow label="Plan" :description="planDescription">
         <div class="flex items-center gap-2">
           <span class="font-mono text-sm" data-testid="org-plan-name">{{
             entitlements.plan
@@ -85,6 +119,17 @@ const state = computed(() => license.value?.state ?? "unlicensed");
               ? "Instance license"
               : "This organization"
           }}</Badge>
+          <Button
+            v-if="planAction"
+            as-child
+            size="sm"
+            :variant="planAction.kind === 'buy' ? 'default' : 'outline'"
+            :data-testid="`org-plan-${planAction.kind}`"
+          >
+            <a :href="planAction.href" target="_blank" rel="noopener noreferrer"
+              >{{ planAction.label }} <ExternalLink
+            /></a>
+          </Button>
         </div>
       </SettingsRow>
       <template v-if="license">
@@ -103,6 +148,11 @@ const state = computed(() => license.value?.state ?? "unlicensed");
           }}</span>
         </SettingsRow>
       </template>
+      <OrgUsage
+        :usage="usage"
+        :usage-state="usageState"
+        @retry="emit('retryUsage')"
+      />
       <SettingsRow label="Features">
         <p
           v-if="entitlements.features.length === 0"
@@ -147,10 +197,26 @@ const state = computed(() => license.value?.state ?? "unlicensed");
           </div>
         </dl>
       </SettingsRow>
+      <SettingsRow v-if="settings.length > 0" label="Thresholds">
+        <dl
+          class="flex flex-col gap-1.5 text-sm"
+          data-testid="org-plan-settings"
+        >
+          <div
+            v-for="[name, value] in settings"
+            :key="name"
+            class="flex justify-between gap-4"
+            :data-testid="`org-plan-limit-${name}`"
+          >
+            <dt>{{ SETTING_LABELS[name] }}</dt>
+            <dd class="font-mono text-muted-foreground">{{ value }}</dd>
+          </div>
+        </dl>
+      </SettingsRow>
       <SettingsRow
         v-if="canRefresh"
         label="Refresh"
-        description="Asks the license server for the current certificate of this organization."
+        description="Asks the ctxflow hub for the current certificate of this organization."
       >
         <Button
           variant="outline"

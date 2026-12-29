@@ -64,6 +64,12 @@ type verifyFloor struct {
 	ReceivedAt time.Time `json:"receivedAt"`
 }
 
+// verificationInput is what a verification is started with.
+type verificationInput struct {
+	// UserID is the user who started it, empty when a key did.
+	UserID string `json:"userId,omitempty"`
+}
+
 // verifyCursor is where the next step goes on.
 type verifyCursor struct {
 	// Stage is the phase the next step works on.
@@ -85,26 +91,40 @@ type verifyCursor struct {
 type verifyStep = runs.StepResult[verifyCursor, VerifyResult]
 
 // VerifyKindDef is the kind of the background verification, for runs.Register.
-func (s *Service) VerifyKindDef() runs.Kind[struct{}, verifyCursor, VerifyResult] {
-	return runs.Kind[struct{}, verifyCursor, VerifyResult]{
+func (s *Service) VerifyKindDef(failures FailureRecorder) runs.Kind[verificationInput, verifyCursor, VerifyResult] {
+	return runs.Kind[verificationInput, verifyCursor, VerifyResult]{
 		Name: VerifyKind, Level: runs.Environment, Phases: []string{PhaseFloor, PhaseChain, PhaseHead},
-		Step: s.verifyStep,
+		Step: func(ctx context.Context, tx runs.Tx, in runs.StepInput[verificationInput, verifyCursor]) (verifyStep, error) {
+			return verifyAndRecord(ctx, tx, in, failures)
+		},
 	}
 }
 
-func (s *Service) verifyStep(ctx context.Context, tx runs.Tx, in runs.StepInput[struct{}, verifyCursor]) (verifyStep, error) {
+// verifyAndRecord does one step and, when it ends the verification with a broken chain, records the failure in the
+// same transaction.
+func verifyAndRecord(ctx context.Context, tx runs.Tx, in runs.StepInput[verificationInput, verifyCursor], failures FailureRecorder) (verifyStep, error) {
 	dbtx, env, err := tx.Environment()
 	if err != nil {
 		return verifyStep{}, err
 	}
-	c := Context{TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID}
+	res, err := nextVerifyStep(ctx, dbtx, Context{TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID}, in.Cursor)
+	if err != nil || res.Result.Failure == nil {
+		return res, err
+	}
+	err = failures.VerificationFailed(ctx, dbtx, FailedVerification{
+		Environment: env, UserID: in.Input.UserID, Seq: res.Result.Failure.Seq, Reason: res.Result.Failure.Reason,
+	})
+	return res, err
+}
+
+func nextVerifyStep(ctx context.Context, tx db.TenantTx, c Context, cur *verifyCursor) (verifyStep, error) {
 	switch {
-	case in.Cursor == nil:
-		return startVerify(ctx, dbtx, c)
-	case in.Cursor.Stage == PhaseChain:
-		return checkChainRange(ctx, dbtx, c, *in.Cursor)
+	case cur == nil:
+		return startVerify(ctx, tx, c)
+	case cur.Stage == PhaseChain:
+		return checkChainRange(ctx, tx, c, *cur)
 	default:
-		return closeVerify(*in.Cursor), nil
+		return closeVerify(*cur), nil
 	}
 }
 

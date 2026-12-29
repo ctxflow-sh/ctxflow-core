@@ -1,6 +1,7 @@
 /** View helpers of the license screens. The server resolves the state; the UI only shows it. */
 import { z } from "zod";
 import { errorReason, errorStatus } from "@/lib/errors";
+import { UTC_DATE } from "@/lib/format";
 import type { LicenseStatusBody } from "@/generated/api/types.gen";
 
 type LicenseState = LicenseStatusBody["state"];
@@ -18,9 +19,6 @@ interface LicenseFeature {
   label: string;
 }
 
-/** What the app-wide license banner says. */
-export type LicenseBannerKind = "sub_end" | "grace" | "expired";
-
 /** Outcome of the email-link activation page. */
 export type ActivationState =
   | "loading"
@@ -30,7 +28,10 @@ export type ActivationState =
   | "full"
   | "cancelled"
   | "network"
-  | "forbidden";
+  | "busy"
+  | "failed"
+  | "forbidden"
+  | "no-token";
 
 export const STATE_LABEL: Record<LicenseState, string> = {
   unlicensed: "Not licensed",
@@ -46,16 +47,9 @@ export const STATE_DOT: Record<LicenseState, string> = {
   expired: "bg-destructive",
 };
 
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
 /** `5 Dec 2026` (UTC) from epoch seconds. */
 export function formatEpochDay(seconds: number): string {
-  return DAY.format(new Date(seconds * 1000));
+  return UTC_DATE.format(new Date(seconds * 1000));
 }
 
 /** Label of a feature: the catalog label when known, else its name. */
@@ -71,13 +65,14 @@ const REASON_COPY: Record<string, string> = {
   max_instances:
     "This license is already active on its maximum number of instances.",
   license_cancelled: "This license was cancelled.",
-  unreachable: "Cannot reach the license server.",
-  bad_grant: "The license server sent an answer this instance cannot use.",
+  unreachable:
+    "Cannot reach the ctxflow hub, or it did not answer correctly. Try again later. If it continues, ask the administrator of this server to check CTXFLOW_HUB_URL and its outbound network.",
+  bad_grant: "The ctxflow hub sent an answer this instance cannot use.",
   older_cert: "A newer certificate is already installed.",
   busy: "Another request is in progress. Try again in a moment.",
   lease_lost: "Another request is in progress. Try again in a moment.",
   not_activated: "This instance has no license to renew yet.",
-  not_found: "The license server has no license for this organization.",
+  not_found: "The ctxflow hub has no license for this organization.",
   replace_required:
     "This instance already has a license. Confirm the replacement.",
   malformed: "This is not a certificate.",
@@ -111,8 +106,13 @@ export function activationFailure(
       return "full";
     case "license_cancelled":
       return "cancelled";
-    default:
+    case "unreachable":
       return "network";
+    case "busy":
+    case "lease_lost":
+      return "busy";
+    default:
+      return "failed";
   }
 }
 

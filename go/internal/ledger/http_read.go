@@ -80,7 +80,7 @@ type TimelineBody struct {
 }
 
 type eventsInput struct {
-	EnvironmentID string              `path:"environmentId" minLength:"1" doc:"The environment."`
+	EnvironmentID string              `path:"environmentId" minLength:"1"`
 	Limit         int32               `query:"limit" default:"50" minimum:"1" maximum:"500" doc:"Events per page."`
 	At            api.Optional[int64] `query:"at" minimum:"1" doc:"Start the page at this seq and go to older events."`
 	AtTime        string              `query:"atTime" format:"date-time" doc:"Start the page at the first event received at or after this time and go to older events."`
@@ -90,17 +90,17 @@ type eventsInput struct {
 }
 
 type eventInput struct {
-	EnvironmentID string `path:"environmentId" minLength:"1" doc:"The environment."`
+	EnvironmentID string `path:"environmentId" minLength:"1"`
 	Seq           int64  `path:"seq" minimum:"1" doc:"Sequence number of the event."`
 }
 
 type hashInput struct {
-	EnvironmentID string `path:"environmentId" minLength:"1" doc:"The environment."`
+	EnvironmentID string `path:"environmentId" minLength:"1"`
 	Hash          string `path:"hash" pattern:"^[0-9a-fA-F]{64}$" doc:"Chain hash of the event: 64 hexadecimal characters; upper case is accepted."`
 }
 
 type timelineInput struct {
-	EnvironmentID string `path:"environmentId" minLength:"1" doc:"The environment."`
+	EnvironmentID string `path:"environmentId" minLength:"1"`
 	From          string `query:"from" format:"date-time" doc:"Start of the window, inclusive. Defaults to 24 hours before the end of the window."`
 	To            string `query:"to" format:"date-time" doc:"End of the window, exclusive. Defaults to now."`
 	Buckets       int32  `query:"buckets" default:"100" minimum:"1" maximum:"500" doc:"Number of buckets of equal width."`
@@ -181,7 +181,8 @@ func registerReads(a *api.API, s *Service) {
 			"toward the head. `from` (inclusive) and `to` (exclusive) keep only events received in the window. Events received before "+
 			"the retention start, at or below the stored floor, or of a trace with a pending end-user erasure are never returned. "+
 			"The ledger never stores content text.",
-		"Use it to browse the tamper-evident ledger of an environment: what was received and when, in which order, and how the hashes link."),
+		"Use it to browse the tamper-evident ledger of an environment: what was received and when, in which order, and how the hashes link.").
+		Columns("seq", "eventTime", "kind", "traceId", "hash"),
 		guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *eventsInput) (*eventsOutput, error) {
 			raw := RawEventsQuery{Limit: in.Limit, AtTime: in.AtTime, From: in.From, To: in.To, Cursor: in.Cursor}
 			if in.At.IsSet {

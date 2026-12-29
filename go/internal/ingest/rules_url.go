@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -89,7 +90,7 @@ func derivedURLParts(content, kept []KeyValue) []KeyValue {
 	if parts.port != "" {
 		port, err := strconv.ParseInt(parts.port, 10, 64)
 		if err == nil {
-			candidates = append(candidates, KeyValue{Key: "server.port", Value: &AnyValue{Int: bigInt(port)}})
+			candidates = append(candidates, KeyValue{Key: "server.port", Value: &AnyValue{Int: big.NewInt(port)}})
 		}
 	}
 	candidates = append(candidates, stringAttr("url.path", parts.path))
@@ -128,7 +129,7 @@ func redactURLAttribute(a KeyValue, tally *Tally) (KeyValue, bool) {
 		return a, true
 	}
 	if a.Value == nil || a.Value.String == nil {
-		tally.Add(ReasonOverLimit, a.Key, 1)
+		tally.leave(causeURLNotString, a.Key)
 		return KeyValue{}, false
 	}
 	safe := operationaccess.SafeTarget(*a.Value.String)

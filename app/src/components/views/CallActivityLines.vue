@@ -9,6 +9,7 @@ import type {
   AnalyticsRecordWriteBody as RecordWriteView,
   AnalyticsCallActivityBody as CallActivity,
 } from "@/generated/api/types.gen";
+import { plural } from "@/lib/format";
 
 const props = defineProps<{ activity: CallActivity }>();
 
@@ -35,8 +36,7 @@ const siblingsOf = (w: RecordWriteView): RecordWriteView[] =>
     >
       <details>
         <summary class="cursor-pointer">
-          transport · {{ activity.transport.length }}
-          {{ activity.transport.length === 1 ? "call" : "calls" }}
+          transport · {{ plural(activity.transport.length, "call") }}
         </summary>
         <ul class="mt-1 pl-4">
           <OperationLine v-for="t in activity.transport" :key="t.id" :op="t" />

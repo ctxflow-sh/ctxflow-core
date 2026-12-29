@@ -2,11 +2,15 @@ package analytics
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -29,6 +33,7 @@ type ContextItemView struct {
 	Version        *VersionFacts
 	SourceTitle    *string
 	Lineage        ItemLineage
+	Delivery       itemDelivery
 }
 
 // ToolCallView is a tool call of the turn with its items and its activity.
@@ -49,7 +54,7 @@ type TurnStepContext struct {
 
 // TurnDetail is one turn with its tool calls, items, omissions and conversation.
 type TurnDetail struct {
-	TurnSummary
+	TurnRow
 	Span            trace.SpanLink
 	Step            *TurnStepContext
 	Conversation    *ConversationContext
@@ -61,27 +66,40 @@ type TurnDetail struct {
 	OutsideTool     CallActivity
 	ProtocolCalls   ProtocolCalls
 	ModelTransport  []ModelTransport
+	Prompts         []PromptUse
 	Omissions       []Omission
 	Unavailable     []UnavailableOmissionKind
+	Scores          scoring.List
+	Selections      []SelectionView
+	// Delivered are the delivered items of a turn with selection steps. RetrievedItems and DeliveredItems count the
+	// distinct items of the turn; RetrievedComplete is false when the first may fall short.
+	Delivered         cappedList[ContextItemView]
+	RetrievedItems    int
+	DeliveredItems    int
+	RetrievedComplete bool
 }
 
 // ReadTurn is one turn with its tool calls and the items they returned; NOT_FOUND when the environment has no such turn.
 func (s *Service) ReadTurn(ctx context.Context, c tenant.Context, environmentID, turnRef string) (out TurnDetail, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		view, err := loadTurn(ctx, tx, env, turnRef)
+		view, err := requireTurn(ctx, tx, env, turnRef)
 		if err != nil {
 			return err
 		}
-		if view == nil {
-			return apierr.New(apierr.NotFound, "Turn not found")
+		book, err := s.book(ctx, tx, env)
+		if err != nil {
+			return err
 		}
-		out, err = readTurnDetail(ctx, tx, env, *view)
+		if out, err = readTurnDetail(ctx, tx, env, *view, book); err != nil {
+			return err
+		}
+		out.Scores, err = s.scores.TraceScores(ctx, tx, env, view.TraceID)
 		return err
 	})
 	return out, err
 }
 
-func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView) (TurnDetail, error) {
+func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, book modelprices.Book) (TurnDetail, error) {
 	kinds, err := loadKindSet(ctx, tx, env)
 	if err != nil {
 		return TurnDetail{}, err
@@ -103,25 +121,30 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), []TurnView{view}, kinds)
+	delivery, err := loadDelivery(ctx, tx, env, in, calls, items)
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	context, err := conversationContextOf(ctx, tx, env, view, kinds)
+	facts, err := openTurnFacts(ctx, tx, env, view, kinds)
 	if err != nil {
 		return TurnDetail{}, err
 	}
+	omissions, err := omissionsOfOpenTurn(ctx, tx, env, view, facts, kinds)
+	if err != nil {
+		return TurnDetail{}, err
+	}
+	context := conversationContextOf(view, facts, kinds, book)
 	step, err := stepContextOf(ctx, tx, env, view)
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	views, err := itemViews(ctx, tx, env, view, read.Calls, items)
+	views, err := turnItemViews(ctx, tx, env, view, read.Calls, items, delivery)
 	if err != nil {
 		return TurnDetail{}, err
 	}
 	toolCalls := make([]ToolCallView, len(read.Calls))
 	for i, c := range read.Calls {
-		shown := views[c.ID]
+		shown := views.byCall[c.ID]
 		if shown == nil {
 			shown = []ContextItemView{}
 		}
@@ -132,41 +155,66 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		seq = &context.Position
 	}
 	detail := TurnDetail{
-		TurnSummary: turnSummaryOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions[view.Ref]))),
-		Span:        turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
+		TurnRow: turnRowOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions)), book),
+		Span:    turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
-		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
-		Omissions: nonNilOmissions(omissions[view.Ref]), Unavailable: kinds.Unavailable,
+		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: slicesx.NonNil(read.ModelTransport),
+		Prompts:   promptsOfTurn(view.Trace, view.SpanID),
+		Omissions: slicesx.NonNil(omissions), Unavailable: kinds.Unavailable, Selections: views.selections,
+		Delivered: views.delivered, RetrievedItems: delivery.result.Retrieved, DeliveredItems: len(delivery.result.Delivered),
+		RetrievedComplete: delivery.result.Complete,
 	}
 	return detail, nil
 }
 
-func nonNilTransport(m []ModelTransport) []ModelTransport {
-	if m == nil {
-		return []ModelTransport{}
-	}
-	return m
-}
-
-func nonNilOmissions(o []Omission) []Omission {
-	if o == nil {
-		return []Omission{}
-	}
-	return o
-}
-
-// conversationContextOf is where the turn sits in its conversation; nil when it names none.
-func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, kinds kindSet) (*ConversationContext, error) {
+// openTurnFacts is the facts of the conversation of the turn; nil when it names none.
+func openTurnFacts(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, kinds kindSet) (*conversationFacts, error) {
 	if open.ConversationKey == nil {
 		return nil, nil
 	}
-	all, err := loadConversationFacts(ctx, tx, env, []string{*open.ConversationKey}, kinds)
+	all, err := loadConversationFacts(ctx, tx, env, newRetrievesMemo(), []string{*open.ConversationKey}, kinds)
 	if err != nil {
 		return nil, err
 	}
 	facts, ok := all[*open.ConversationKey]
 	if !ok {
 		return nil, nil
+	}
+	return &facts, nil
+}
+
+// omissionsOfOpenTurn is the omissions of the turn: those its conversation already has, else computed for it alone.
+// It is computed alone too when another trace of the conversation repeats a span id of its calls: the items of the
+// conversation are read by span id, so there they hold those of both calls.
+func omissionsOfOpenTurn(ctx context.Context, tx db.TenantTx, env db.Environment, open TurnView, facts *conversationFacts, kinds kindSet) ([]Omission, error) {
+	if facts != nil && slices.ContainsFunc(facts.Turns, func(t TurnView) bool { return t.Ref == open.Ref }) &&
+		!sharesCallSpanID(open, facts.Turns) {
+		return facts.Omissions[open.Ref], nil
+	}
+	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), []TurnView{open}, kinds)
+	if err != nil {
+		return nil, err
+	}
+	return omissions[open.Ref], nil
+}
+
+// sharesCallSpanID is whether a call of a turn in another trace has the span id of a call of the open turn.
+func sharesCallSpanID(open TurnView, turns []TurnView) bool {
+	mine := map[string]bool{}
+	for _, c := range callsOfTurn(open.Trace, open.SpanID) {
+		mine[c.SpanID] = true
+	}
+	return slices.ContainsFunc(turns, func(t TurnView) bool {
+		return t.TraceID != open.TraceID && slices.ContainsFunc(callsOfTurn(t.Trace, t.SpanID), func(c *DetailSpan) bool {
+			return mine[c.SpanID]
+		})
+	})
+}
+
+// conversationContextOf is where the turn sits in its conversation; nil when it names none.
+func conversationContextOf(open TurnView, facts *conversationFacts, kinds kindSet, book modelprices.Book) *ConversationContext {
+	if facts == nil {
+		return nil
 	}
 	at := -1
 	for i, t := range facts.Turns {
@@ -178,6 +226,7 @@ func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environme
 	out := &ConversationContext{
 		TurnCount: len(facts.Turns), Position: at + 1, Topics: facts.Topics, Title: facts.Title,
 		OmissionsByKind: omissionCountsOf(kinds.Available, facts.counts()),
+		Cost:            costOfConversation(facts.Turns, book),
 		StartedAt:       isoOfMs(first), EndedAt: isoOfMs(last), FirstSeen: isoMillisOf(open.Turn.StartedAt, first),
 	}
 	if at > 0 {
@@ -186,7 +235,7 @@ func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environme
 	if at >= 0 && at+1 < len(facts.Turns) {
 		out.NextTurnRef = &facts.Turns[at+1].Ref
 	}
-	return out, nil
+	return out
 }
 
 // turnBounds is the first start and the last end among the turns, in milliseconds; nil when none has one.
@@ -323,7 +372,7 @@ func itemViewOf(f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem)
 	v := ContextItemView{
 		Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredSource: row.Declared, HasContentHash: row.ContentHash != nil,
 	}
-	v.Version = versionOf(versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash])))
+	v.Version = versionOf(versionKey(ptrx.NilIfZero(row.Declared[declaredSourceVersion]), ptrx.NilIfZero(row.Declared[declaredSourceHash])))
 	if t, ok := facts.titles[id]; ok && id != "" {
 		v.SourceTitle = &t
 	}
@@ -334,9 +383,8 @@ func itemViewOf(f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem)
 	return v
 }
 
-// itemViews are the items of each call (the first maxItemsPerCall) with their titles, versions, numbers and lineage.
-func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow) (map[string][]ContextItemView, error) {
-	flat := shownItems(calls, items)
+// viewsOfItems are these items with their titles, versions, numbers, lineage and delivery, in the order given.
+func viewsOfItems(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, flat []flatItem, delivery deliveryResult) ([]ContextItemView, error) {
 	facts, err := loadItemFacts(ctx, tx, env, flat)
 	if err != nil {
 		return nil, err
@@ -345,22 +393,16 @@ func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view Tur
 	for i, f := range flat {
 		lineage[i] = shownLineageItem(view, f)
 	}
-	evaluated, err := evaluateItems(ctx, tx, env, lineage)
+	evaluated, err := evaluateWith(ctx, tx, env, lineage, nil)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string][]ContextItemView{}
+	out := make([]ContextItemView, len(flat))
 	for i, f := range flat {
-		out[f.call.ID] = append(out[f.call.ID], itemViewOf(f, facts, lineage[i], evaluated[i]))
+		out[i] = itemViewOf(f, facts, lineage[i], evaluated[i])
+		out[i].Delivery = delivery.of(itemKey{Kind: f.row.Kind, Ref: f.row.ItemRef})
 	}
 	return out, nil
-}
-
-func nonEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }
 
 func uniqueStrings(in []string) []string {
@@ -406,11 +448,11 @@ func itemTime(view TurnView, call ToolCall) *time.Time {
 func lineageTime(view TurnView, call ToolCall) (t, origin *string) {
 	if s := view.Trace.ByID[call.ID]; s != nil && s.StartedAt != nil {
 		o := "tool_call"
-		return isoPtr(s.StartedAt), &o
+		return wire.ISOPtr(s.StartedAt), &o
 	}
 	if view.Turn.StartedAt != nil {
 		o := "turn"
-		return isoPtr(view.Turn.StartedAt), &o
+		return wire.ISOPtr(view.Turn.StartedAt), &o
 	}
 	return nil, nil
 }

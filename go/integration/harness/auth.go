@@ -86,6 +86,41 @@ func (s *Server) LoggedLink(t testing.TB, email, subject string) string {
 	return ""
 }
 
+// loggedLinks returns the first URL of every line the log mail transport wrote for a mail to email whose subject starts
+// with subject, oldest first.
+func (s *Server) loggedLinks(email, subject string) []string {
+	want := "mail: to " + email + ": " + subject
+	var links []string
+	for line := range strings.SplitSeq(s.Output(), "\n") {
+		if strings.Contains(line, want) {
+			if link := linkPattern.FindString(line); link != "" {
+				links = append(links, link)
+			}
+		}
+	}
+	return links
+}
+
+// LoggedMailCount counts the mails to email with a subject that starts with subject that the log mail transport has
+// written so far. It does not wait.
+func (s *Server) LoggedMailCount(email, subject string) int {
+	return len(s.loggedLinks(email, subject))
+}
+
+// LoggedLinks waits until the log mail transport has written at least n mails to email whose subject starts with
+// subject, and returns the first URL of each, oldest first. It fails the test after 4 s.
+func (s *Server) LoggedLinks(t testing.TB, email, subject string, n int) []string {
+	t.Helper()
+	for range 40 {
+		if links := s.loggedLinks(email, subject); len(links) >= n {
+			return links
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("fewer than %d %q mails were logged for %s", n, subject, email)
+	return nil
+}
+
 // SessionBody is the part of GET /api/v1/auth/session that the tests read.
 type SessionBody struct {
 	User struct {

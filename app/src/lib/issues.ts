@@ -69,7 +69,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     icon: SearchSlash,
     tone: "failed",
     unit: ["call", "calls"],
-    info: "A retrieval or rerank call of the turn ended with an error. A search tool the model called is a tool: its failure is a failed tool.",
+    info: "A retrieval, rerank or select call of the turn ended with an error. A search tool the model called is a tool: its failure is a failed tool.",
     needs: "retrieval spans",
   },
 };

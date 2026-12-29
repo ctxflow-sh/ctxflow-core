@@ -1,0 +1,15 @@
+# OpenAPI Overlay: the Go names of the inline schemas of openapi.json. It changes no wire format.
+overlay: 1.0.0
+info:
+  title: Go type names
+  version: "1"
+actions:
+  - target: $.paths['/v1/model-prices'].get.responses['200'].content['application/json'].schema
+    update:
+      x-go-type-name: ModelPriceList
+  - target: $.paths['/v1/model-prices'].get.responses['200'].content['application/json'].schema.properties.prices.items
+    update:
+      x-go-type-name: ModelPrice
+  - target: $.paths['/v1/model-prices'].get.responses['200'].content['application/json'].schema.properties.prices.items.properties.tiers.items
+    update:
+      x-go-type-name: ModelPriceTier

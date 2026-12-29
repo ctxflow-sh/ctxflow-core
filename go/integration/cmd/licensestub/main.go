@@ -1,4 +1,4 @@
-// Command licensestub runs the license-server stub as a process, for the e2e suite. It prints one JSON line
+// Command licensestub runs the license stub as a process, for the e2e suite. It prints one JSON line
 // {"port","controlPort","kid","publicKey"} on stdout when it is ready and stops on SIGINT or SIGTERM.
 //
 // Usage: licensestub [-port 0] [-control-port 0] [-private-key <base64url PKCS#8 DER>]

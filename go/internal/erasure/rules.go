@@ -151,13 +151,15 @@ func (a *turnsAcc) finish() Turns {
 	return a.out
 }
 
-// SearchRow is one environment of the search: the traces found and the user's own counts in them.
+// SearchRow is one environment of the search: the traces found, the user's own counts in them and the scores the user
+// gave.
 type SearchRow struct {
 	Environment   string
 	Traces        int
 	Spans         int
 	Conversations int
 	Turns         int
+	Scores        int
 }
 
 // SharedUser is another end user found in the traces of the user, in one environment.

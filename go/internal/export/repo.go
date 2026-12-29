@@ -1,5 +1,6 @@
-// Package export is the project export: the ledger rows and the text rows of every environment of a project, as
-// NDJSON or CSV, read page by page. The span tables are not exported; the ledger is the source of truth.
+// Package export is the project export: the score fields of a project and the ledger rows, the text rows and the scores
+// of every environment, as NDJSON or CSV, read page by page. The span tables are not exported; the ledger is the source
+// of truth.
 package export
 
 import (
@@ -80,7 +81,7 @@ func readEvents(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	return rows, nil
 }
 
-// readTexts is the next page of span_text rows of an environment after row id `after`, up to `cut`, from the retention floor.
+// readTexts is the next stored values of an environment after row id `after`, up to `cut`, from the retention floor.
 func readTexts(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after, cut int64, from time.Time) ([]TextAfterRow, error) {
 	rows, err := New(db.Q(tx)).TextAfter(ctx, TextAfterParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,
@@ -90,4 +91,49 @@ func readTexts(ctx context.Context, tx db.TenantTx, sc scope, environmentID stri
 		return nil, fmt.Errorf("read texts: %w", err)
 	}
 	return rows, nil
+}
+
+// readValues are the values of these heads with what their contents say of the split ones, in the same order.
+func readValues(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, heads []TextAfterRow) ([]storedValue, error) {
+	var ids []int64
+	for _, h := range heads {
+		if h.Contents > 0 {
+			ids = append(ids, h.ID)
+		}
+	}
+	split := map[int64]splitValue{}
+	if len(ids) > 0 {
+		rows, err := New(db.Q(tx)).TextSizes(ctx, TextSizesParams{
+			TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, Ids: ids,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read text sizes: %w", err)
+		}
+		for _, r := range rows {
+			split[r.ID] = splitValue{size: r.Size, whole: r.Whole, object: r.Object}
+		}
+	}
+	out := make([]storedValue, len(heads))
+	for i, h := range heads {
+		out[i] = storedValue{head: h, split: split[h.ID]}
+	}
+	return out, nil
+}
+
+// readContents is the contents of each of these split values by row id, in order.
+func readContents(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, ids []int64) (map[int64][]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := New(db.Q(tx)).TextContents(ctx, TextContentsParams{
+		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, Ids: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read text contents: %w", err)
+	}
+	out := make(map[int64][]string, len(ids))
+	for _, r := range rows {
+		out[r.ID] = append(out[r.ID], r.Value)
+	}
+	return out, nil
 }

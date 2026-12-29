@@ -29,6 +29,7 @@ func TestProjects(t *testing.T) {
 		t.Run("create -> rename -> settings -> delete -> restore -> delete -> Delete now -> purge sweep", f.lifecycle)
 		t.Run("limits: projects.max counts live and pending projects, retention.max_days caps the text retention", f.limits)
 	})
+	t.Run("deleting a project leaves nothing of its conversation scores and leaves those of another project", f.deleteWithConversationScores)
 	t.Run("projects: roles", f.roles)
 	t.Run("projects: another organization", f.otherOrganization)
 	t.Run("projects: invalid input", f.invalidInput)

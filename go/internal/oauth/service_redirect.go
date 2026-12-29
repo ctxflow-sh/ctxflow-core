@@ -13,6 +13,9 @@ import (
 
 var reverseDomainScheme = regexp.MustCompile(`(?i)^[a-z](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
 
+// dottedLocalhost is localhost written with trailing dots.
+var dottedLocalhost = regexp.MustCompile(`(?i)^localhost\.+$`)
+
 // nonPrivateUseSchemes are the schemes that are never a private-use scheme of a native app (NON_PRIVATE_USE_SCHEMES).
 var nonPrivateUseSchemes = map[string]bool{
 	"http": true, "https": true, "ws": true, "wss": true, "file": true, "ftp": true, "mailto": true, "javascript": true,
@@ -94,7 +97,7 @@ func ValidateNativeRedirect(raw string) error {
 		return errors.New("redirect URI must not include credentials or a fragment: " + raw)
 	}
 	host := u.Hostname()
-	if regexp.MustCompile(`(?i)^localhost\.+$`).MatchString(host) {
+	if dottedLocalhost.MatchString(host) {
 		return errors.New("redirect URI localhost must not include trailing dots: " + raw)
 	}
 	loopback := loopbackAddress(host) || host == "localhost"

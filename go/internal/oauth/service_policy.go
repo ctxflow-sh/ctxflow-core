@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/egress"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // Signed query: the authorization parameters, an expiry, the time it was signed and a mark that the post-login step
@@ -107,8 +109,10 @@ func VerifyQuery(secret, raw string, now time.Time) (SignedQuery, bool) {
 
 // Redirect addresses of the clients.
 
+var loopbackIPv4 = regexp.MustCompile(`^127(\.\d{1,3}){3}$`)
+
 func isLoopbackHost(h string) bool {
-	return h == "localhost" || h == "[::1]" || regexp.MustCompile(`^127(\.\d{1,3}){3}$`).MatchString(h)
+	return h == "localhost" || h == "[::1]" || loopbackIPv4.MatchString(h)
 }
 
 func hostOf(u *url.URL) string {
@@ -145,15 +149,21 @@ const (
 	OriginCIMD Origin = "cimd"
 	OriginCLI  Origin = "cli"
 	OriginDCR  Origin = "dcr"
+	// OriginBuiltin is the client the server creates itself.
+	OriginBuiltin Origin = "builtin"
 )
 
-// OriginOf tells how a stored client registered: by its discovery id, by the CLI mark in its metadata, or itself.
+// OriginOf tells how a stored client registered: by its discovery id, by the CLI or built-in mark in its metadata,
+// or itself.
 func OriginOf(discoveryID *string, metadata []byte) Origin {
 	if discoveryID != nil {
 		return OriginCIMD
 	}
-	if strings.Contains(strings.ReplaceAll(string(metadata), " ", ""), `"registration":"cli"`) {
+	switch mark := strings.ReplaceAll(string(metadata), " ", ""); {
+	case strings.Contains(mark, `"registration":"cli"`):
 		return OriginCLI
+	case strings.Contains(mark, `"registration":"builtin"`):
+		return OriginBuiltin
 	}
 	return OriginDCR
 }
@@ -205,22 +215,6 @@ var dcrTextLimits = map[string]int{
 	"client_uri": maxURILength, "logo_uri": maxURILength, "tos_uri": maxURILength, "policy_uri": maxURILength,
 }
 
-func stringList(v any) ([]string, bool) {
-	items, ok := v.([]any)
-	if !ok {
-		return nil, false
-	}
-	out := make([]string, len(items))
-	for i, item := range items {
-		s, ok := item.(string)
-		if !ok {
-			return nil, false
-		}
-		out[i] = s
-	}
-	return out, true
-}
-
 func allowedDCRRedirect(raw string, httpsHosts []string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || strings.Contains(raw, "#") {
@@ -246,33 +240,6 @@ type NewClient struct {
 	// Jwks is the key set text and JwksURI its address, for a private_key_jwt client (at most one is set).
 	Jwks, JwksURI *string
 }
-
-// PublicAddr reports whether addr is a public, routable address: none of the loopback, private, link-local,
-// shared, documentation, benchmarking, multicast or reserved ranges.
-func PublicAddr(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	if !addr.IsValid() || addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
-		addr.IsInterfaceLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
-		return false
-	}
-	for _, p := range nonPublic {
-		if p.Contains(addr) {
-			return false
-		}
-	}
-	return true
-}
-
-var nonPublic = func() []netip.Prefix {
-	var out []netip.Prefix
-	for _, s := range []string{
-		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
-		"203.0.113.0/24", "240.0.0.0/4", "255.255.255.255/32", "64:ff9b::/96", "100::/64", "2001:db8::/32", "2001::/23", "2002::/16", "fec0::/10",
-	} {
-		out = append(out, netip.MustParsePrefix(s))
-	}
-	return out
-}()
 
 var dotSegment = regexp.MustCompile(`(?i)/(?:\.|%2e)(?:\.|%2e)?(?:/|$|#|\?)`)
 
@@ -331,7 +298,7 @@ func publicHostName(host string) bool {
 		return false
 	}
 	if addr, err := netip.ParseAddr(h); err == nil {
-		return PublicAddr(addr)
+		return egress.PublicAddr(addr)
 	}
 	return true
 }
@@ -357,7 +324,7 @@ func checkDCRMethods(body map[string]any) ([]string, *RefusalError) {
 	if !ok {
 		return []string{"authorization_code"}, nil
 	}
-	list, isList := stringList(g)
+	list, isList := jsonx.StringList(g)
 	if !isList || len(list) == 0 || slices.ContainsFunc(list, func(s string) bool { return s != "authorization_code" && s != "refresh_token" }) {
 		return nil, refuse("invalid_client_metadata", "grant_types may only be authorization_code and refresh_token")
 	}
@@ -366,7 +333,7 @@ func checkDCRMethods(body map[string]any) ([]string, *RefusalError) {
 
 // checkDCRRedirects refuses a redirect list that is empty, long or not allowed.
 func checkDCRRedirects(body map[string]any, httpsHosts []string) ([]string, *RefusalError) {
-	redirects, ok := stringList(body["redirect_uris"])
+	redirects, ok := jsonx.StringList(body["redirect_uris"])
 	if !ok || len(redirects) == 0 || len(redirects) > maxRedirectURIs {
 		return nil, refuse("invalid_redirect_uri", fmt.Sprintf("redirect_uris must list from 1 to %d URIs", maxRedirectURIs))
 	}
@@ -401,7 +368,7 @@ func checkDCRContacts(body map[string]any) ([]string, *RefusalError) {
 	if !ok {
 		return nil, nil
 	}
-	list, isList := stringList(c)
+	list, isList := jsonx.StringList(c)
 	if !isList || len(list) > maxContacts || slices.ContainsFunc(list, func(s string) bool { return len(s) > maxContactLen }) {
 		return nil, refuse("invalid_client_metadata", fmt.Sprintf("contacts lists at most %d values of %d characters", maxContacts, maxContactLen))
 	}
@@ -625,7 +592,7 @@ func ParseCIMDDocument(clientID, trustedOrigin string, body map[string]any) (CIM
 		return CIMDDocument{}, err
 	}
 	const redirectsMessage = "redirect_uris must be a non-empty array of absolute HTTP(S) or private-use URIs"
-	redirects, ok := stringList(body["redirect_uris"])
+	redirects, ok := jsonx.StringList(body["redirect_uris"])
 	if !ok || len(redirects) == 0 || slices.ContainsFunc(redirects, func(r string) bool { return !IsAbsoluteRedirectURI(r) }) {
 		return CIMDDocument{}, errors.New(redirectsMessage)
 	}
@@ -639,10 +606,10 @@ func ParseCIMDDocument(clientID, trustedOrigin string, body map[string]any) (CIM
 		}
 	}
 	grants := []string{"authorization_code"}
-	if g, found := stringList(body["grant_types"]); found && len(g) > 0 {
+	if g, found := jsonx.StringList(body["grant_types"]); found && len(g) > 0 {
 		grants = g
 	}
-	contacts, _ := stringList(body["contacts"])
+	contacts, _ := jsonx.StringList(body["contacts"])
 	return CIMDDocument{
 		Name: &name, URI: links["client_uri"], Icon: links["logo_uri"], TOS: links["tos_uri"], Policy: links["policy_uri"],
 		Contacts: contacts, RedirectURIs: redirects, GrantTypes: grants, ResponseTypes: []string{"code"}, Scopes: cimdScopes(body), AuthMethod: method, Jwks: jwks, JwksURI: jwksURI,

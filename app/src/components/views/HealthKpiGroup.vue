@@ -27,24 +27,29 @@ defineProps<{ group: KpiGroup }>();
       >
         <RouterLink
           :to="k.to"
-          class="flex items-center gap-2.5 px-3.5 py-1.5 text-[13px] transition-colors hover:bg-accent/30"
-          :data-testid="`kpi-${k.id}`"
+          class="flex items-center gap-x-2.5 px-3.5 py-1.5 text-[13px] transition-colors hover:bg-accent/30"
+          :data-testid="k.testids?.row ?? `kpi-${k.id}`"
           :data-status="k.why ? 'unavailable' : 'available'"
         >
-          <span class="min-w-0 flex-1 truncate text-muted-foreground">{{
-            k.label
-          }}</span>
+          <span
+            class="flex-1 whitespace-nowrap text-muted-foreground"
+            :data-testid="k.testids?.label"
+            >{{ k.label }}</span
+          >
+          <!-- Next to a sub-line the value stays whole; alone (a date) it may take two lines. -->
           <span
             :class="[
               'font-mono font-medium tabular-nums',
+              k.sub && 'shrink-0 whitespace-nowrap',
               k.tone !== 'neutral' && TONE_TEXT[k.tone],
             ]"
-            data-testid="kpi-value"
+            :data-testid="k.testids?.value ?? 'kpi-value'"
             >{{ k.value }}</span
           >
           <span
             v-if="k.sub"
-            class="truncate text-xs text-muted-foreground tabular-nums"
+            class="min-w-0 truncate text-xs text-muted-foreground tabular-nums"
+            :title="k.sub"
             data-testid="kpi-sub"
             >{{ k.sub }}</span
           >

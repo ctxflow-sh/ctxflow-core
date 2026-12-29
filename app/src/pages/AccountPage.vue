@@ -95,6 +95,7 @@ async function requestDelete(): Promise<void> {
     v-model:open="confirmOpen"
     :password-version="passwordVersion"
     :email="email"
+    :email-unverified="session?.user.emailVerified === false"
     :impact="data.impact"
     :now="now"
     :blocked-by="data.blockedBy"

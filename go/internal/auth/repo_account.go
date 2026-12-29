@@ -2,12 +2,14 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 func userByEmail(ctx context.Context, tx db.Unscoped, email string) (User, error) {
@@ -121,18 +123,70 @@ func lockSetup(ctx context.Context, tx db.Unscoped) error {
 	return nil
 }
 
-// promoteUnproven drops what an account that was never verified collected (links of every provider,
-// password included, and sessions) and marks it verified: control of the mailbox is now proven.
-func promoteUnproven(ctx context.Context, tx db.Unscoped, userID string, now time.Time) error {
+// lockUserRow reads a user and holds the row alone until the transaction ends; errGone when there is none.
+func lockUserRow(ctx context.Context, tx db.Unscoped, id string) (User, error) {
+	row, err := New(db.Q(tx)).LockUser(ctx, id)
+	return lookup.Or(row, err, "lock user", errGone)
+}
+
+// holdPassword holds the user until the transaction ends and returns it, so that what follows a password check does not
+// run beside a proof of the mailbox. It is errGone when hash, the one that was checked, is no longer the password.
+func holdPassword(ctx context.Context, tx db.Unscoped, userID, hash string) (User, error) {
+	row, err := New(db.Q(tx)).HoldUser(ctx, userID)
+	user, err := lookup.Or(row, err, "hold user", errGone)
+	if err != nil {
+		return User{}, err
+	}
+	cred, err := credentialOf(ctx, tx, userID)
+	if err != nil {
+		return User{}, err
+	}
+	if cred.Password == nil || *cred.Password != hash {
+		return User{}, errGone
+	}
+	return user, nil
+}
+
+// promoteUnproven is for a caller that has proof of control of the mailbox of the user. It holds the user until the
+// transaction ends and returns it verified. An account that was not verified first loses everything that gives access
+// to it, because whoever made it never proved the email. A verified account loses nothing.
+func promoteUnproven(ctx context.Context, tx db.Unscoped, userID string, now time.Time) (User, error) {
+	user, err := lockUserRow(ctx, tx, userID)
+	if err != nil || user.EmailVerified {
+		return user, err
+	}
+	if err := dropAccess(ctx, tx, userID); err != nil {
+		return User{}, err
+	}
+	user.EmailVerified = true
+	return user, markVerified(ctx, tx, userID, now)
+}
+
+// dropAccess deletes every way into the account of a user: passwords and linked providers, sessions, personal tokens,
+// handed-over reset links and OAuth grants (consents first, then the tokens: the lock order of whoever deletes grants).
+func dropAccess(ctx context.Context, tx db.Unscoped, userID string) error {
+	// A reset link that was handed over may be in the hands of whoever made the account. A mailed one is not.
+	handedOver, err := json.Marshal(resetRecord{UserID: userID, Channel: ResetChannelOperator})
+	if err != nil {
+		return fmt.Errorf("encode reset: %w", err)
+	}
 	q := New(db.Q(tx))
-	if err := q.DeleteAccountsOfUser(ctx, userID); err != nil {
-		return fmt.Errorf("delete accounts of user: %w", err)
-	}
-	if err := q.DeleteSessionsOfUser(ctx, userID); err != nil {
-		return fmt.Errorf("delete sessions of user: %w", err)
-	}
-	if err := q.MarkUserVerified(ctx, MarkUserVerifiedParams{ID: userID, Now: now}); err != nil {
-		return fmt.Errorf("mark user verified: %w", err)
+	for _, drop := range []func() error{
+		func() error { return q.DeleteConsentsOfUser(ctx, userID) },
+		func() error { return q.DeleteRefreshTokensOfUser(ctx, userID) },
+		func() error { return q.DeleteAccessTokensOfUser(ctx, userID) },
+		func() error {
+			return q.DeleteKeysOfReference(ctx, DeleteKeysOfReferenceParams{ConfigID: string(KeyPersonal), ReferenceID: userID})
+		},
+		func() error {
+			return q.DeleteVerificationsOfValue(ctx, DeleteVerificationsOfValueParams{Prefix: resetIdentifier, Value: string(handedOver)})
+		},
+		func() error { return q.DeleteAccountsOfUser(ctx, userID) },
+		func() error { return q.DeleteSessionsOfUser(ctx, userID) },
+	} {
+		if err := drop(); err != nil {
+			return fmt.Errorf("drop the access of a user: %w", err)
+		}
 	}
 	return nil
 }
@@ -217,9 +271,15 @@ func organizationsOf(ctx context.Context, tx db.Unscoped, userID string) ([]owne
 	if err != nil {
 		return nil, fmt.Errorf("list organizations of user: %w", err)
 	}
-	out := make([]ownedOrganization, len(rows))
-	for i, r := range rows {
-		out[i] = ownedOrganization{Name: r.Name, Members: r.Members, Owner: r.Owners, IsOwner: r.IsOwner}
+	return slicesx.Map(rows, func(r AccountOrganizationsRow) ownedOrganization {
+		return ownedOrganization{Name: r.Name, Members: r.Members, Owner: r.Owners, IsOwner: r.IsOwner}
+	}), nil
+}
+
+// markVerified marks the email of a user as proven, and nothing else.
+func markVerified(ctx context.Context, tx db.Unscoped, userID string, now time.Time) error {
+	if err := New(db.Q(tx)).MarkUserVerified(ctx, MarkUserVerifiedParams{ID: userID, Now: now}); err != nil {
+		return fmt.Errorf("mark user verified: %w", err)
 	}
-	return out, nil
+	return nil
 }

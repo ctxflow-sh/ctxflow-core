@@ -189,6 +189,14 @@ func DecodeRPCStatus(t testing.TB, r Resp, format WireFormat) RPCStatus {
 	return st
 }
 
+// AssertLeftOut checks the JSON answer to an accepted export that left something out: 200 and the partial success with
+// message as its errorMessage and nothing rejected.
+func AssertLeftOut(t testing.TB, r Resp, message string) {
+	t.Helper()
+	r.RequireStatus(t, http.StatusOK)
+	Equal(t, "body", string(r.Body), `{"partialSuccess":{"errorMessage":"`+message+`"}}`)
+}
+
 // AssertPartialSuccess checks the answer to an accepted export: 200, the Content-Type of the format and the empty
 // partial success (`{"partialSuccess":{}}` in JSON, the bytes 0a00 in protobuf).
 func AssertPartialSuccess(t testing.TB, r Resp, format WireFormat) {

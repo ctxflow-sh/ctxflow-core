@@ -5,50 +5,35 @@
 package testbuild
 
 import (
+	"context"
 	"net/http"
-	"strconv"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
-// registerEntitlementRoutes adds the paid route and the count-limit route of the test build (enterprise code).
-func registerEntitlementRoutes(a *api.API, ent Entitler) {
-	// A paid route: it answers only while the paid feature of the test build is on.
-	api.Raw(a, http.MethodGet, "/api/_test/paid-feature", guard.OptionalTenant(),
-		func(w http.ResponseWriter, r *http.Request, s guard.SessionTenant) {
-			granted, err := ent.Entitlements(r.Context(), s.TenantID)
-			if err != nil {
-				a.WriteError(w, err)
-				return
-			}
-			if !granted.HasFeature(license.TestFeature) {
-				a.WriteError(w, apierr.Of(apierr.LicenseRequired, "", apierr.FeatureData{Code: "feature_not_licensed", Feature: license.TestFeature}))
-				return
-			}
-			writeOK(w)
-		})
+// paidOperationOutput is the answer of the paid operation.
+type paidOperationOutput struct {
+	Body struct {
+		OK bool `json:"ok"`
+	}
+}
 
-	// A count-limit route: `?limit=<name>&current=<n>` checks the limit with n items that already exist.
-	api.Raw(a, http.MethodGet, "/api/_test/limit", guard.OptionalTenant(),
-		func(w http.ResponseWriter, r *http.Request, s guard.SessionTenant) {
-			current, err := strconv.ParseInt(r.URL.Query().Get("current"), 10, 64)
-			name, known := limits.ParseName(r.URL.Query().Get("limit"))
-			if err != nil || !known {
-				http.Error(w, "Bad query", http.StatusBadRequest)
-				return
-			}
-			granted, err := ent.Entitlements(r.Context(), s.TenantID)
-			if err == nil {
-				err = granted.CheckLimit(name, current)
-			}
-			if err != nil {
-				a.WriteError(w, err)
-				return
-			}
+// registerPaidRoute adds the paid routes of the test build: a raw route and a contract operation (enterprise code). The license check is the wrapper's: this
+// file never reads the entitlements.
+func registerPaidRoute(a *api.API, gate license.Gate) {
+	license.FeatureRoute(a, gate, license.TestFeature, http.MethodGet, "/api/_test/paid-feature", guard.OptionalTenant(),
+		func(w http.ResponseWriter, _ *http.Request, _ guard.SessionTenant) {
 			writeOK(w)
 		})
+	license.FeatureOperation(a, gate, license.TestFeature, api.Operation{
+		ID: "getTestPaidOperation", Method: http.MethodGet, Path: "/_test/paid-operation", Tags: []string{"Test"},
+		Summary:  "Paid operation of the test build",
+		Audience: api.AudienceInternal, Status: api.StatusDone,
+	}, guard.OptionalTenant(), func(context.Context, guard.SessionTenant, *struct{}) (*paidOperationOutput, error) {
+		out := &paidOperationOutput{}
+		out.Body.OK = true
+		return out, nil
+	})
 }

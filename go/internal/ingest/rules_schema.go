@@ -54,9 +54,6 @@ func (o object) field(name string) (any, bool) {
 	return v, ok
 }
 
-// isInteger is Number.isSafeInteger.
-func isInteger(f float64) bool { return math.Abs(f) <= jsnum.MaxSafeInteger && f == math.Trunc(f) }
-
 const maxUint32 = 0xffffffff
 
 // uint32Field reads an optional uint32 member (default 0).
@@ -66,7 +63,7 @@ func (o object) uint32Field(name string) (uint32, *issue) {
 		return 0, nil
 	}
 	f, isNum := v.(float64)
-	if !isNum || !isInteger(f) || f < 0 || f > maxUint32 {
+	if !isNum || !jsnum.IsSafeInteger(f) || f < 0 || f > maxUint32 {
 		return 0, bad("expected uint32").under(name)
 	}
 	return uint32(f), nil
@@ -79,7 +76,7 @@ func (o object) intField(name string) (float64, *issue) {
 		return 0, nil
 	}
 	f, isNum := v.(float64)
-	if !isNum || !isInteger(f) {
+	if !isNum || !jsnum.IsSafeInteger(f) {
 		return 0, bad("expected int").under(name)
 	}
 	return f, nil
@@ -115,7 +112,7 @@ func (o object) unixNanoField(name string) (string, *issue) {
 		}
 		text = t
 	case float64:
-		if !isInteger(t) || t < 0 {
+		if !jsnum.IsSafeInteger(t) || t < 0 {
 			return "", bad("invalid input").under(name)
 		}
 		text = numberText(t)
@@ -449,7 +446,7 @@ func setInt(o object, name string, dst **big.Int) *issue {
 		*dst = n
 		return nil
 	case float64:
-		if isInteger(t) {
+		if jsnum.IsSafeInteger(t) {
 			n, _ := new(big.Float).SetFloat64(t).Int(nil)
 			*dst = n
 			return nil

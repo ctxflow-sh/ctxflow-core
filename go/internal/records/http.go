@@ -15,10 +15,10 @@ import (
 type detailInput struct {
 	EnvironmentID string `path:"environmentId" minLength:"1"`
 	// Source is the declared data source, empty when the record has none; it may hold a slash.
-	Source string `query:"source" required:"true" maxLength:"4096"`
-	ID     string `query:"id" required:"true" minLength:"1" maxLength:"4096"`
-	Cursor string `query:"cursor" minLength:"1" maxLength:"200"`
-	Limit  int32  `query:"limit" default:"50" minimum:"1" maximum:"100"`
+	Source string `query:"source" required:"true" maxLength:"4096" doc:"Data source of the record (source of listRecordVersions); empty when it has none."`
+	ID     string `query:"id" required:"true" minLength:"1" maxLength:"4096" doc:"Id of the record (id of listRecordVersions)."`
+	Cursor string `query:"cursor" minLength:"1" maxLength:"200" doc:"The versions.nextCursor of the previous page."`
+	Limit  int32  `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Writes per page."`
 }
 
 // OperationView is the nearest HTTP, database or MCP call above a write. It is always null for now: it needs the

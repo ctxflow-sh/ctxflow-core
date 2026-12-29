@@ -1,0 +1,4 @@
+# The app is not search content: every response carries X-Robots-Tag: noindex.
+# Crawling stays allowed so that crawlers can read that header.
+User-agent: *
+Allow: /

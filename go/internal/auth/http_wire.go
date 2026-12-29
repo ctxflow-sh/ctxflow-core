@@ -28,6 +28,14 @@ type magicLinkBody struct {
 	CallbackURL        string  `json:"callbackURL,omitempty"`
 	NewUserCallbackURL string  `json:"newUserCallbackURL,omitempty"`
 	ErrorCallbackURL   string  `json:"errorCallbackURL,omitempty"`
+	// Intent is "signin" (default: an email with no account gets a notice, not an account) or "signup".
+	Intent string `json:"intent,omitempty" enum:"signin,signup"`
+}
+
+type signUpBody struct {
+	Name     *string `json:"name" required:"true"`
+	Email    *string `json:"email" required:"true"`
+	Password *string `json:"password" required:"true"`
 }
 
 type deleteUserBody struct {
@@ -40,6 +48,8 @@ type signInSocialBody struct {
 	NewUserCallbackURL string  `json:"newUserCallbackURL,omitempty"`
 	ErrorCallbackURL   string  `json:"errorCallbackURL,omitempty"`
 	DisableRedirect    bool    `json:"disableRedirect,omitempty"`
+	// Intent is "signin" (default: an email with no account is refused as no_account) or "signup".
+	Intent string `json:"intent,omitempty" enum:"signin,signup"`
 }
 
 type sessionBody struct {
@@ -81,6 +91,7 @@ type socialStartBody struct {
 type (
 	noBody           struct{}
 	signInEmailIn    struct{ Body signInEmailBody }
+	signUpIn         struct{ Body signUpBody }
 	changePasswordIn struct{ Body changePasswordBody }
 	magicLinkIn      struct{ Body magicLinkBody }
 	deleteUserIn     struct{ Body deleteUserBody }

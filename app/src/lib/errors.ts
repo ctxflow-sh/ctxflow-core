@@ -156,6 +156,13 @@ export function errorStatus(error: unknown): number | null {
   return typeof status === "number" ? status : null;
 }
 
+/** The `code` of the error envelope of a failed call (`INVALID_TOKEN`, `VALIDATION_ERROR`, ...), when it has one. */
+export function errorEnvelopeCode(error: unknown): string | null {
+  if (error instanceof ApiError) return error.code;
+  const { code } = asRecord(error);
+  return typeof code === "string" ? code : null;
+}
+
 /** A string field of the `data` of an API error envelope (`code`, `reason`, ...), or null. */
 function errorData(error: unknown, key: string): string | null {
   if (!(error instanceof ApiError)) return null;
@@ -171,6 +178,14 @@ export function errorReason(error: unknown): string | null {
 /** The `data.code` a declared error carries (`limit_reached`, `feature_not_licensed`, ...), when it has one. */
 export function errorCode(error: unknown): string | null {
   return errorData(error, "code");
+}
+
+/** The `data.max` of a `limit_reached` error: how many there can be; null for any other failure. */
+export function limitMax(error: unknown): number | null {
+  if (errorCode(error) !== "limit_reached" || !(error instanceof ApiError))
+    return null;
+  const { max } = asRecord(error.data);
+  return typeof max === "number" ? max : null;
 }
 
 /** True for a call that does not exist or is malformed (404, 400): a page of it is "not found", not a retry. */

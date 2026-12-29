@@ -13,12 +13,29 @@ import (
 type Verifications struct {
 	svc    *Service
 	runner *runs.Runner
-	kind   *runs.Registered[struct{}, verifyCursor, VerifyResult]
+	kind   *runs.Registered[verificationInput, verifyCursor, VerifyResult]
 }
 
-// NewVerifications registers the kind of the background verification on runner.
-func NewVerifications(s *Service, runner *runs.Runner) (*Verifications, error) {
-	kind, err := runs.Register(runner, s.VerifyKindDef())
+// FailedVerification is a verification that found the chain of an environment broken.
+type FailedVerification struct {
+	Environment db.Environment
+	// UserID is the user who started it, empty when a key did.
+	UserID string
+	// Seq and Reason are the first thing it found wrong.
+	Seq    int64
+	Reason string
+}
+
+// FailureRecorder keeps what a failed verification found, in the transaction that ends it; the notifications module
+// implements it.
+type FailureRecorder interface {
+	VerificationFailed(ctx context.Context, tx db.TenantTx, f FailedVerification) error
+}
+
+// NewVerifications registers the kind of the background verification on runner. failures is told of every
+// verification that ends with a broken chain.
+func NewVerifications(s *Service, runner *runs.Runner, failures FailureRecorder) (*Verifications, error) {
+	kind, err := runs.Register(runner, s.VerifyKindDef(failures))
 	if err != nil {
 		return nil, err
 	}
@@ -37,11 +54,17 @@ func (v *Verifications) scopeOf(ctx context.Context, tenantID, limitProjectID, e
 	return scope, err
 }
 
+// Requester is who asks for a verification: ActorID is the id of the user or of the key, UserID that of the user and
+// empty for a key.
+type Requester struct {
+	ActorID, UserID string
+}
+
 // Start starts a verification of the environment and returns it. When one is already queued or running it returns that
 // one (started false) and takes no unit of the limit. Otherwise admit runs in the transaction that creates the run
 // (it takes the unit of the daily limit, and may refuse): the unit is spent only if the run exists, so two starts at
 // once make one run and one unit, and started tells which start made it.
-func (v *Verifications) Start(ctx context.Context, tenantID, limitProjectID, environmentID, requestedBy string, admit runs.AdmitFunc) (ex runs.Execution, started bool, err error) {
+func (v *Verifications) Start(ctx context.Context, tenantID, limitProjectID, environmentID string, by Requester, admit runs.AdmitFunc) (ex runs.Execution, started bool, err error) {
 	scope, err := v.scopeOf(ctx, tenantID, limitProjectID, environmentID)
 	if err != nil {
 		return runs.Execution{}, false, err
@@ -53,7 +76,7 @@ func (v *Verifications) Start(ctx context.Context, tenantID, limitProjectID, env
 	if len(latest) > 0 && (latest[0].Status == runs.Queued || latest[0].Status == runs.Running) {
 		return latest[0], false, nil
 	}
-	return v.kind.StartAdmitted(ctx, scope, struct{}{}, requestedBy, admit)
+	return v.kind.StartAdmitted(ctx, scope, verificationInput{UserID: by.UserID}, by.ActorID, admit)
 }
 
 // Get is one verification of the environment.

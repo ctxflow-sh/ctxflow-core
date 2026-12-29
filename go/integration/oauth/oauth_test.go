@@ -1,10 +1,10 @@
 //go:build integration
 
-// Package oauth tests OAuth for MCP: the metadata documents (RFC 8414, RFC 9728), dynamic client registration
+// Package oauth tests OAuth for MCP and for the REST API: the metadata documents (RFC 8414, RFC 9728), dynamic client registration
 // (RFC 7591), authorize, consent with the organization choice, the token, refresh and revoke endpoints, CIMD clients,
 // the consent screens (GET /api/v1/oauth/consent-client and the connected apps), the grant wipes on leaving an
-// organization, the auth:sweep job, and the use of the access token on the MCP endpoint. Written from the API spec
-// (go/openapi.json) and the RFCs.
+// organization, the auth:sweep job, and the use of the access token on the MCP endpoint and on the REST API (the
+// built-in client of the command line). Written from the API spec (go/openapi.json) and the RFCs.
 package oauth
 
 import (
@@ -59,10 +59,11 @@ func TestOAuth(t *testing.T) {
 		t.Run("joining an organization again starts with no OAuth grant there: accepting an invitation wipes the old ones and leaves other organizations alone", o.rejoinWipes)
 	})
 	t.Run("auth:sweep", func(t *testing.T) {
-		t.Run("deletes expired codes, refresh tokens expired over 7 days ago and idle self-registered clients, and keeps the rest", o.sweep)
+		t.Run("deletes expired codes, refresh tokens expired over 7 days ago and idle self-registered clients, and keeps the rest, the idle built-in client included", o.sweep)
 	})
 	t.Run("tokens of other organizations", func(t *testing.T) {
 		t.Run("a token carries one organization: the same user's token for org A never reads org B", o.tokenOrganization)
 	})
 	t.Run("MCP endpoint with an OAuth access token", o.endpoint)
+	t.Run("REST API with an OAuth access token", o.restAPI)
 }

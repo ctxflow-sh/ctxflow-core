@@ -28,15 +28,15 @@ type EnvironmentPath struct {
 // RangeQuery is the window of a view: `from` inclusive, `to` exclusive. A missing bound is filled by Service.orderedRange
 // or Service.cappedRange, before the checks: see rangeOf.
 type RangeQuery struct {
-	From      time.Time `query:"from"`
-	To        time.Time `query:"to"`
+	From      time.Time `query:"from" doc:"Start of the time window, inclusive; by default 24 hours before to."`
+	To        time.Time `query:"to" doc:"End of the time window, exclusive; by default now."`
 	defaulted bool
 }
 
 // PageQuery is the paging of a list: an opaque cursor from the previous page's `nextCursor`, and the page size.
 type PageQuery struct {
-	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
-	Cursor string `query:"cursor" minLength:"1" maxLength:"232"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50" doc:"Items per page."`
+	Cursor string `query:"cursor" minLength:"1" maxLength:"232" doc:"The nextCursor of the previous page."`
 }
 
 func (p PageQuery) page() Page { return Page(p) }
@@ -56,14 +56,14 @@ type neverRetrievedInput struct {
 	EnvironmentPath
 	RangeQuery
 	PageQuery
-	Level string `query:"level" enum:"documents,chunks" default:"documents"`
+	Level string `query:"level" enum:"documents,chunks" default:"documents" doc:"One row per document or per chunk."`
 }
 
 type recordVersionsInput struct {
 	EnvironmentPath
 	RangeQuery
 	PageQuery
-	Source string `query:"source" minLength:"1" maxLength:"4096"`
+	Source string `query:"source" minLength:"1" maxLength:"4096" doc:"Only records of this data source."`
 }
 
 type (
@@ -168,17 +168,23 @@ func (q RangeQuery) checkWindow() error {
 
 // registerRead declares a read of an environment under a tag: public, project scope, the permission to read it.
 func registerRead[I, O any](a *api.API, tag, id, path, summary, description string, mcp bool, h func(context.Context, guard.Tenant, *I) (*O, error)) {
-	api.Register(a, api.Operation{
+	api.Register(a, readOperation(tag, id, path, summary, description, mcp), guard.Permission(readEnvironment), h)
+}
+
+// readOperation is the declaration of a read of an environment, for one that adds to it before it is registered.
+func readOperation(tag, id, path, summary, description string, mcp bool) api.Operation {
+	return api.Operation{
 		ID: id, Method: http.MethodGet, Path: "/environments/{environmentId}/" + path, Tags: []string{tag},
 		Summary: summary, Description: description,
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: mcp},
 		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
-	}, guard.Permission(readEnvironment), h)
+	}
 }
 
 // Register declares the operations of the analytics module on a.
 func Register(a *api.API, svc *Service) {
 	registerDataViews(a, svc)
+	registerSelections(a, svc)
 	registerCapabilities(a, svc)
 	registerMetrics(a, svc)
 	registerOmissions(a, svc)
@@ -186,6 +192,7 @@ func Register(a *api.API, svc *Service) {
 	registerPipelines(a, svc)
 	registerProvenance(a, svc)
 	registerTurns(a, svc)
+	registerChat(a, svc)
 	registerAppCalls(a, svc)
 	registerCatalog(a, svc)
 	registerActions(a, svc)
@@ -210,7 +217,8 @@ func registerCapabilities(a *api.API, svc *Service) {
 
 func registerDataViews(a *api.API, svc *Service) {
 	registerRead(a, dataTag, "getIndexHealth", "data/index-health", "Health of the index of an environment",
-		"Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). "+
+		"Declared-source coverage of the live chunks, ID stability, changes per day and the index lag (from the source change and from the pipeline read, measured apart), over `from` (inclusive) and `to` (exclusive). "+
+			"A write belongs to the range by the end of its span and a parse by its start. The lag median and p95 interpolate linearly between the two nearest changes; ID stability compares two writes only when both carry the text hash of every chunk. "+
 			"A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*indexHealthOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
@@ -256,8 +264,8 @@ func registerDataViews(a *api.API, svc *Service) {
 			return &recordVersionsOutput{Body: out}, err
 		})
 	registerRead(a, dataTag, "getDeliveredContext", "data/delivered", "Chunks given to the model in a range",
-		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
-			"Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.", false,
+		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. A chunk that a selection step left out, as the step declared it or as it is inferred from what the step kept, is not counted unless the turn got it again: the same rule as the delivered items of a turn. A chunk counts once per turn, with the document that any call of the turn declares for it, and a chunk with neither an id nor a text hash is not counted. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
+			"Ids and counts only, never content. The range uses the time each call was received. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*deliveredOutput, error) {
 			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err

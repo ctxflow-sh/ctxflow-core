@@ -24,7 +24,6 @@ import {
   Split,
   Trash2,
 } from "@lucide/vue";
-import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
 import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
@@ -34,18 +33,19 @@ import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { useMovedLayout } from "@/composables/useMovedLayout";
-import { CANVAS_INSETS } from "@/lib/graph-canvas";
+import { usePhoneGraph } from "@/composables/usePhoneGraph";
+import { plural } from "@/lib/format";
+import { CANVAS_INSETS, type FlowCanvasHandle } from "@/lib/graph-canvas";
 import { moveNodes } from "@/lib/graph-layout";
 import {
   buildLineageGraph,
-  COLUMN_PITCH,
-  layoutGraph,
   lineagePath,
   nodeOf,
   type GraphEdge,
   type GraphNode,
   type NodeState,
 } from "@/lib/lineage-graph";
+import { COLUMN_PITCH, layoutGraph } from "@/lib/lineage-layout";
 import {
   EDGE_LABEL_ATTENTION,
   EDGE_STROKE,
@@ -54,7 +54,8 @@ import {
   type NodeLook,
 } from "@/lib/graph-style";
 import type { StateTone } from "@/lib/state-tone";
-import { RETRIEVAL_NOT_MEASURED, type CallRow } from "@/lib/turn-view";
+import { RETRIEVAL_NOT_MEASURED } from "@/lib/turn-summary";
+import type { CallRow } from "@/lib/turn-rows";
 
 const props = defineProps<{
   turn: TurnDetail;
@@ -68,13 +69,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ pick: [ref: string]; clear: [] }>();
 
-/**
- * Phone width (Tailwind `sm`): the graph turns vertical and groups the chunks by document. It
- * only counts once mounted, so the first render equals the one before mount.
- */
-const mounted = useMounted();
-const phoneQuery = useMediaQuery("(max-width: 639px)");
-const phone = computed(() => mounted.value && phoneQuery.value);
+/** On a phone the graph turns vertical and groups the chunks by document. */
+const { phone, orientation } = usePhoneGraph();
 const expanded = ref<ReadonlySet<string>>(new Set());
 const graph = computed(() =>
   buildLineageGraph(props.turn, props.calls, {
@@ -83,8 +79,7 @@ const graph = computed(() =>
   }),
 );
 
-const orientation = computed(() => (phone.value ? "vertical" : "horizontal"));
-const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
+const canvas = ref<FlowCanvasHandle | null>(null);
 
 /** Smallest zoom of the first view and the height the canvas takes: its content, between the least and a share of the window. */
 const FIT_MIN_ZOOM = 0.7;
@@ -109,6 +104,21 @@ const {
   (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
   [graph, orientation],
 );
+
+/**
+ * The words for what the node budget left out: the noun of it ("chunks", or "items" when records are among them)
+ * and how many documents (or sources) hold it.
+ */
+const hiddenText = computed(() => {
+  const g = graph.value;
+  if (g === null) return null;
+  const records = g.hiddenRecords > 0;
+  const item = records ? "item" : "chunk";
+  return {
+    noun: g.hiddenChunks === 1 ? item : `${item}s`,
+    heldBy: plural(g.hiddenDocuments, records ? "source" : "document"),
+  };
+});
 
 const section = ref<HTMLElement | null>(null);
 defineExpose({
@@ -315,27 +325,8 @@ onBeforeUnmount(() => clearTimeout(timer));
         class="mt-2 text-sm text-muted-foreground"
         data-testid="graph-more"
       >
-        +{{ graph.hiddenChunks }} more
-        {{
-          graph.hiddenRecords > 0
-            ? graph.hiddenChunks === 1
-              ? "item"
-              : "items"
-            : graph.hiddenChunks === 1
-              ? "chunk"
-              : "chunks"
-        }}
-        in {{ graph.hiddenDocuments }}
-        {{
-          graph.hiddenRecords > 0
-            ? graph.hiddenDocuments === 1
-              ? "source"
-              : "sources"
-            : graph.hiddenDocuments === 1
-              ? "document"
-              : "documents"
-        }}
-        ·
+        +{{ graph.hiddenChunks }} more {{ hiddenText?.noun }} in
+        {{ hiddenText?.heldBy }} ·
         <a
           :href="listHref"
           class="text-primary underline-offset-2 hover:underline"

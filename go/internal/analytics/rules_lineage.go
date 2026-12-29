@@ -2,12 +2,11 @@ package analytics
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"slices"
-	"strings"
 	"time"
-	"unicode/utf16"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The lineage engine: the verdict of a retrieved item over the events of its chunk and of its source. Pure: the events come from the repo, read from `span` and its child tables.
@@ -113,19 +112,7 @@ const (
 	declaredVersionKey = "ctxflow.source_version"
 	declaredHashKey    = "ctxflow.source_hash"
 	noVersion          = "unversioned"
-	maxKeyLength       = 256
-	hashedKeyPrefix    = "sha256:"
 )
-
-// boundKey bounds a natural key: a longer value (in UTF-16 code units), or any value that starts with `sha256:`, is
-// `sha256:<hex of its UTF-8>`, as the ledger stores it.
-func boundKey(value string) string {
-	if len(utf16.Encode([]rune(value))) <= maxKeyLength && !strings.HasPrefix(value, hashedKeyPrefix) {
-		return value
-	}
-	sum := sha256.Sum256([]byte(value))
-	return hashedKeyPrefix + hex.EncodeToString(sum[:])
-}
 
 // declaredValue is the value of a declared source attribute; nil when absent or empty.
 func declaredValue(declared map[string]string, key string) *string {
@@ -215,14 +202,14 @@ func indexEventsOf(writes []chunkWrite) map[string][]indexEvt {
 		}
 		at := epochMicros(w.At)
 		e := indexEvt{
-			seq: w.Seq, extraSeqs: []int64{}, indexName: deref(w.ServiceName), chunkID: w.ChunkID, op: op,
+			seq: w.Seq, extraSeqs: []int64{}, indexName: ptrx.Or(w.ServiceName), chunkID: w.ChunkID, op: op,
 			observedAt: at, windowStart: at, version: w.SourceVersion, sourceHash: w.SourceHash,
 		}
 		if w.KeySeq != nil {
 			e.extraSeqs = []int64{*w.KeySeq}
 		}
 		if w.SourceID != nil {
-			key := boundKey(*w.SourceID)
+			key := wire.BoundKey(*w.SourceID)
 			e.sourceID = &key
 		}
 		out[w.ChunkID] = append(out[w.ChunkID], e)
@@ -232,13 +219,6 @@ func indexEventsOf(writes []chunkWrite) map[string][]indexEvt {
 
 // epochMicros is a time of the read in microseconds.
 func epochMicros(at float64) int64 { return int64(at + 0.5) }
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
 
 // sourceGroups are the events of one source, by source name, in the order the names first appear.
 type sourceGroups struct {
@@ -275,7 +255,7 @@ func documentEventsOf(reads []documentRead) map[string]*sourceGroups {
 		}
 		at := epochMicros(r.At)
 		e := sourceEvt{
-			seq: r.Seq, sourceName: deref(r.ServiceName), sourceID: boundKey(r.SourceID), kind: "document", op: "update",
+			seq: r.Seq, sourceName: ptrx.Or(r.ServiceName), sourceID: wire.BoundKey(r.SourceID), kind: "document", op: "update",
 			origin: "pipeline", level: levelVersionsOnly, observedAt: at, windowStart: at,
 		}
 		if deleted {
@@ -297,7 +277,7 @@ func recordEventsOf(writes []lineageRecordWrite) map[string]*sourceGroups {
 	for _, w := range writes {
 		at := epochMicros(w.At)
 		pushSource(out, sourceEvt{
-			seq: w.Seq, sourceName: deref(w.ServiceName), sourceID: w.Ref, kind: "record", op: "update", origin: "pipeline",
+			seq: w.Seq, sourceName: ptrx.Or(w.ServiceName), sourceID: w.Ref, kind: "record", op: "update", origin: "pipeline",
 			level: levelVersionsOnly, observedAt: at, windowStart: at, version: w.Version,
 		}, "")
 	}

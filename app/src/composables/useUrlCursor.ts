@@ -1,6 +1,25 @@
 import { useQueryParam } from "@/composables/useQueryParam";
+import { omitParams } from "@/lib/route-query";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
+
+/** The trail param with the cursor being left added (`undefined`: the newest page, an empty item). */
+export function pushTrail(
+  trail: string | undefined,
+  cursor: string | undefined,
+): string[] {
+  return [...(trail ? trail.split(",") : []), cursor ?? ""];
+}
+
+/** The cursor of the page before (`undefined`: the newest page) and the trail that leads to it. */
+export function popTrail(trail: string | undefined): {
+  previous: string | undefined;
+  rest: string[];
+} {
+  const rest = trail ? trail.split(",") : [];
+  const previous = rest.pop() || undefined;
+  return { previous, rest };
+}
 
 /**
  * Keyset cursor of one list held in the URL query (`name`), so Back / Forward and reloads keep the
@@ -18,10 +37,9 @@ export function useUrlCursor(name: string) {
 
   /** The current query with this list's cursor and trail replaced (`undefined` cursor: newest page). */
   function queryWith(next: string | undefined, trail: string[]) {
-    const rest = Object.fromEntries(
-      Object.entries(route.query).filter(
-        ([key]) => key !== name && key !== trailName,
-      ),
+    const rest = omitParams(
+      route.query,
+      (key) => key === name || key === trailName,
     );
     return {
       ...rest,
@@ -29,20 +47,14 @@ export function useUrlCursor(name: string) {
       ...(trail.length === 0 ? {} : { [trailName]: trail.join(",") }),
     };
   }
-  const trail = (): string[] => {
-    const raw = param(trailName);
-    return raw === "" ? [] : raw.split(",");
-  };
-
   async function older(next: string): Promise<void> {
     await router.push({
-      query: queryWith(next, [...trail(), cursor.value ?? ""]),
+      query: queryWith(next, pushTrail(param(trailName), cursor.value)),
     });
   }
   async function newer(): Promise<void> {
-    const before = trail();
-    const previous = before.pop();
-    await router.push({ query: queryWith(previous || undefined, before) });
+    const { previous, rest } = popTrail(param(trailName));
+    await router.push({ query: queryWith(previous, rest) });
   }
   return {
     cursor,

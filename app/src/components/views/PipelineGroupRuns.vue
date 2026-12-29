@@ -46,11 +46,18 @@ const runsOf = (page: typeof first.value): PipelineRunPage | null =>
 /** Runs of the later pages, and the cursor that leads to the next one. */
 const more = ref<PipelineRunSummary[]>([]);
 const cursor = ref<string | null>(null);
+const loading = ref(false);
+const moreError = ref(false);
+/** Number of the first page on screen: an answer asked for another one is dropped. */
+let asked = 0;
 watch(
   first,
   (page) => {
+    asked++;
     more.value = [];
     cursor.value = runsOf(page)?.nextCursor ?? null;
+    loading.value = false;
+    moreError.value = false;
   },
   { immediate: true },
 );
@@ -60,11 +67,10 @@ const rows = computed(() => [
   ...(runsOf(first.value)?.items ?? []),
   ...more.value,
 ]);
-const loading = ref(false);
 const loadingMore = useAfterDelay(() => loading.value);
-const moreError = ref(false);
 async function loadMore(): Promise<void> {
   if (cursor.value === null || loading.value) return;
+  const turn = asked;
   loading.value = true;
   moreError.value = false;
   try {
@@ -76,14 +82,14 @@ async function loadMore(): Promise<void> {
       staleTime: 0,
     });
     const next = runsOf(page);
-    if (next !== null) {
+    if (turn === asked && next !== null) {
       more.value = [...more.value, ...next.items];
       cursor.value = next.nextCursor;
     }
   } catch {
-    moreError.value = true;
+    if (turn === asked) moreError.value = true;
   } finally {
-    loading.value = false;
+    if (turn === asked) loading.value = false;
   }
 }
 </script>

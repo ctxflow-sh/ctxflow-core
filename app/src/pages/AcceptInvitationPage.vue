@@ -4,23 +4,22 @@
  * from the session. A new person creates their account here (password sign-in); someone with an
  * account signs in as the invited email; the invited user accepts or declines.
  */
-import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import InvitationJoinForm from "@/components/auth/InvitationJoinForm.vue";
 import { Button } from "@/components/ui/button";
-import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
+import { useResendVerification } from "@/composables/useResendVerification";
 import {
   getInvitationPreview,
   joinWithInvitation,
-  signOut as signOutRequest,
 } from "@/generated/api/sdk.gen";
 import { useAnswerInvitation } from "@/composables/useAnswerInvitation";
 import { loadSession, useSession } from "@/composables/useSession";
+import { useSignOut } from "@/composables/useSignOut";
 import { useTerms } from "@/composables/useTerms";
-import { abortWindowReads } from "@/composables/useWindowRead";
 import LoginPage from "@/pages/LoginPage.vue";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
@@ -31,9 +30,7 @@ const MISSING_TEXT =
   "This invitation is invalid, expired or was sent to another email.";
 
 const router = useRouter();
-const queryClient = useQueryClient();
 const session = useSession();
-const { clear: forgetEnvironment } = useActiveEnvironment();
 const invitationId = String(useRoute().params.id);
 
 const {
@@ -56,6 +53,7 @@ const { data: providers, isPending: providersPending } = useQuery(
 const terms = reactive(useTerms());
 
 const { busy, answer } = useAnswerInvitation();
+const resendVerification = useResendVerification();
 
 /** The invitation does not exist (any miss is a 404); another failure is not "invalid". */
 const missing = computed(
@@ -100,6 +98,12 @@ async function create(name: string, password: string): Promise<void> {
     joining.value = false;
     return;
   }
+  // With mail configured the new account is not verified: the server refuses the answer until the email is confirmed.
+  const created = await loadSession();
+  if (created !== null && !created.user.emailVerified) {
+    joining.value = false;
+    return;
+  }
   const result = await answer(invitationId, true, current.organizationName, {
     quiet: true,
   });
@@ -118,14 +122,7 @@ async function respond(accept: boolean): Promise<void> {
   }
 }
 
-async function signOut(): Promise<void> {
-  const { error } = await signOutRequest();
-  if (error) return;
-  forgetEnvironment();
-  abortWindowReads();
-  queryClient.clear();
-  session.value = null;
-}
+const signOut = useSignOut();
 </script>
 
 <template>
@@ -193,7 +190,38 @@ async function signOut(): Promise<void> {
       <span class="text-foreground">{{ invitation.organizationName }}</span>
       as <span class="font-mono">{{ invitation.role }}</span>.
     </p>
-    <div class="flex gap-3">
+    <div v-if="session?.user.emailVerified === false" class="space-y-3">
+      <p
+        role="status"
+        class="text-center text-sm"
+        data-testid="invitation-verify-required"
+      >
+        Confirm your email to accept this invitation.
+      </p>
+      <div class="flex items-center justify-center gap-3">
+        <span
+          v-if="resendVerification.state.value === 'sent'"
+          class="text-xs text-muted-foreground"
+          data-testid="verify-sent"
+          >Sent.</span
+        >
+        <span
+          v-else-if="resendVerification.state.value === 'failed'"
+          class="text-xs text-destructive"
+          data-testid="verify-failed"
+          >Could not send it. Try again in a minute.</span
+        >
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="verify-resend"
+          :disabled="resendVerification.pending.value"
+          @click="resendVerification.resend()"
+          >Resend</Button
+        >
+      </div>
+    </div>
+    <div v-else class="flex gap-3">
       <Button
         class="flex-1"
         data-testid="invitation-accept"

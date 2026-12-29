@@ -37,8 +37,8 @@ const (
 // kindLimits are the most of each kind in one request: what a request inside the limits of rules_config.go can hold.
 func kindLimits(l Limits) [kindTotal]int {
 	return [kindTotal]int{
-		maxResourceScopes, maxSpans, l.MaxEvents, l.MaxLinks, maxAttributes,
-		maxResourceScopes, maxAttributes, maxAttributes, maxSpans, 10_000,
+		maxResourceScopes, l.MaxElements, l.MaxEvents, l.MaxLinks, maxAttributes,
+		maxResourceScopes, maxAttributes, maxAttributes, l.MaxElements, 10_000,
 	}
 }
 

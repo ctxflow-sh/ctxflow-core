@@ -15,7 +15,6 @@ import {
   Plus,
   Settings,
 } from "@lucide/vue";
-import { toast } from "vue-sonner";
 import IngestStatus from "@/components/app/IngestStatus.vue";
 import PendingDeletion from "@/components/app/PendingDeletion.vue";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +49,7 @@ import type {
   EnvironmentsRowBody as EnvironmentRow,
   PurgePendingDeletionBody as PendingItem,
 } from "@/generated/api/types.gen";
+import { copyText } from "@/lib/clipboard";
 
 defineProps<{
   projectId: string;
@@ -86,13 +86,11 @@ function submit(): void {
   name.value = "";
   adding.value = false;
 }
-async function copyId(id: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(id);
-    toast.success("Environment id copied.");
-  } catch {
-    toast.error("Could not copy. Select the id and copy it by hand.");
-  }
+function copyId(id: string): Promise<void> {
+  return copyText(id, {
+    done: "Environment id copied.",
+    failed: "Could not copy. Select the id and copy it by hand.",
+  });
 }
 </script>
 

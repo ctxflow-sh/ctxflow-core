@@ -1,6 +1,9 @@
 package analytics
 
-import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+)
 
 // The bodies of the responses: the wire shape of the figures and of the objects that may be null. The domain types
 // hold plain pointers; the contract needs api.Nullable for an object, so a body copies a domain value into it.
@@ -46,15 +49,29 @@ type IDStabilityRowBody struct {
 	Stability FigureBody[Ratio] `json:"stability"`
 }
 
+// IndexLagBody is the index lag: the two measures, never mixed.
+type IndexLagBody struct {
+	FromChange  FigureBody[LagStats] `json:"fromChange" doc:"From when the source changed (ctxflow.source_modified_at on its parse) to the first index write of the version. A change belongs to the range by the end of the span of its first write."`
+	FromRead    FigureBody[LagStats] `json:"fromRead" doc:"Pipeline time, from the first parse of the version to its first index write, for changes without a source change time. The parse is one of the pipeline that wrote (the same service.name) when it reported one, else of any pipeline. It does not say how long the source was out of date. A change belongs to the range by the end of the span of its first write."`
+	InitialLoad int                  `json:"initialLoad" doc:"Changes made before the first write of their index; not in fromChange."`
+	Pending     LagPending           `json:"pending" doc:"Versions read in the range (a parse belongs to it by its start) and not written."`
+}
+
+func indexLagBody(f Figure[IndexLag]) FigureBody[IndexLagBody] {
+	return figureBody(mapFigure(f, func(v IndexLag) IndexLagBody {
+		return IndexLagBody{FromChange: figureBody(v.FromChange), FromRead: figureBody(v.FromRead), InitialLoad: v.InitialLoad, Pending: v.Pending}
+	}))
+}
+
 // IndexHealthBody is the response of the index health view.
 type IndexHealthBody struct {
 	EnvironmentID string                           `json:"environmentId"`
 	AsOf          string                           `json:"asOf"`
 	Range         AppliedRange                     `json:"range"`
 	Coverage      CoverageSectionBody              `json:"coverage"`
-	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability"`
+	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability" doc:"Chunks that kept their id when a source version was re-ingested unchanged. A comparison needs the text hash of every chunk in both writes."`
 	Daily         FigureBody[DailyChanges]         `json:"daily"`
-	Lag           FigureBody[LagStats]             `json:"lag"`
+	Lag           FigureBody[IndexLagBody]         `json:"lag"`
 }
 
 func indexHealthBody(h IndexHealth) IndexHealthBody {
@@ -65,20 +82,16 @@ func indexHealthBody(h IndexHealth) IndexHealthBody {
 	return IndexHealthBody{
 		EnvironmentID: h.EnvironmentID, AsOf: h.AsOf, Range: h.Range,
 		Coverage:    CoverageSectionBody{Indexes: idx, Total: figureBody(h.Coverage.Total)},
-		IDStability: idStabilityBody(h.IDStability), Daily: figureBody(h.Daily), Lag: figureBody(h.Lag),
+		IDStability: idStabilityBody(h.IDStability), Daily: figureBody(h.Daily), Lag: indexLagBody(h.Lag),
 	}
 }
 
 func idStabilityBody(f Figure[[]IDStabilityRow]) FigureBody[[]IDStabilityRowBody] {
-	out := FigureBody[[]IDStabilityRowBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
-	if f.Value != nil {
-		rows := make([]IDStabilityRowBody, len(*f.Value))
-		for i, r := range *f.Value {
-			rows[i] = IDStabilityRowBody{IDMode: r.IDMode, Stability: figureBody(r.Stability)}
-		}
-		out.Value = nullableOf(&rows)
-	}
-	return out
+	return figureBody(mapFigure(f, func(rows []IDStabilityRow) []IDStabilityRowBody {
+		return slicesx.Map(rows, func(r IDStabilityRow) IDStabilityRowBody {
+			return IDStabilityRowBody{IDMode: r.IDMode, Stability: figureBody(r.Stability)}
+		})
+	}))
 }
 
 // SourceRowBody is one source with its last version.
@@ -180,22 +193,19 @@ type NeverRetrievedBody struct {
 }
 
 func neverRetrievedBody(n NeverRetrieved) NeverRetrievedBody {
-	out := NeverRetrievedBody{EnvironmentID: n.EnvironmentID, Range: n.Range}
-	f := n.Result
-	out.Result = FigureBody[NeverRetrievedContentBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
-	if f.Value != nil {
-		c, p := f.Value, f.Value.Page
-		items := NeverItemsBody{A: &p.Documents}
-		if p.Level == "chunks" {
-			items = NeverItemsBody{B: &p.Chunks}
-		}
-		body := NeverRetrievedContentBody{
-			Guard: MatchGuardBody{MatchRate: nullableOf(c.Guard.MatchRate), RetrievalIDCoverage: nullableOf(c.Guard.RetrievalIDCoverage), Complete: c.Guard.Complete},
-			Total: c.Total, Page: NeverRetrievedPageBody{Level: p.Level, Items: items, NextCursor: p.NextCursor},
-		}
-		out.Result.Value = nullableOf(&body)
+	return NeverRetrievedBody{EnvironmentID: n.EnvironmentID, Range: n.Range, Result: figureBody(mapFigure(n.Result, neverContentBody))}
+}
+
+func neverContentBody(c NeverRetrievedContent) NeverRetrievedContentBody {
+	p := c.Page
+	items := NeverItemsBody{A: &p.Documents}
+	if p.Level == "chunks" {
+		items = NeverItemsBody{B: &p.Chunks}
 	}
-	return out
+	return NeverRetrievedContentBody{
+		Guard: MatchGuardBody{MatchRate: nullableOf(c.Guard.MatchRate), RetrievalIDCoverage: nullableOf(c.Guard.RetrievalIDCoverage), Complete: c.Guard.Complete},
+		Total: c.Total, Page: NeverRetrievedPageBody{Level: p.Level, Items: items, NextCursor: p.NextCursor},
+	}
 }
 
 // SignalCapabilityBody is one signal of an environment.

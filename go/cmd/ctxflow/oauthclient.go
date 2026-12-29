@@ -22,11 +22,14 @@ const oauthClientUsage = `usage: ctxflow oauth-client <command> [options]
       prints a client secret, once, for a client that keeps one (a web connector). A loopback
       redirect (http://127.0.0.1/callback) accepts any port.
   list
-      every client: id, how it registered (cimd, cli, dcr), state and name.
+      every client: id, how it registered (cimd, cli, dcr, builtin), state and name.
   disable <client_id>
       the client can no longer authorize or refresh; its existing access tokens stop at the next request.
   remove <client_id>
-      deletes the client, its consents and its tokens.`
+      deletes the client, its consents and its tokens.
+
+The builtin client (ctxflow-cli) is created by the server when it starts with OAuth on. disable cuts it at once
+for the whole instance, and a restart keeps it disabled; after remove, the next start creates it again.`
 
 // stringList is a flag that can be given more than once.
 type stringList []string

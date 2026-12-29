@@ -34,6 +34,7 @@ type spanTextTable struct {
 	OmittedKeys   postgres.ColumnStringArray
 	ReceivedAt    postgres.ColumnTimestampz
 	ExpiredAt     postgres.ColumnTimestampz
+	ContentHashes postgres.ColumnByteaArray
 
 	AllColumns     postgres.ColumnList
 	MutableColumns postgres.ColumnList
@@ -92,8 +93,9 @@ func newSpanTextTableImpl(schemaName, tableName, alias string) spanTextTable {
 		OmittedKeysColumn   = postgres.StringArrayColumn("omitted_keys")
 		ReceivedAtColumn    = postgres.TimestampzColumn("received_at")
 		ExpiredAtColumn     = postgres.TimestampzColumn("expired_at")
-		allColumns          = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn}
-		mutableColumns      = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn}
+		ContentHashesColumn = postgres.ByteaArrayColumn("content_hashes")
+		allColumns          = postgres.ColumnList{IDColumn, TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn, ContentHashesColumn}
+		mutableColumns      = postgres.ColumnList{TenantIDColumn, ProjectIDColumn, EnvironmentIDColumn, SeqColumn, TraceIDColumn, SpanIDColumn, StartedAtColumn, LocationColumn, PositionColumn, KeyColumn, ValueColumn, BytesColumn, TruncatedColumn, OmittedKeysColumn, ReceivedAtColumn, ExpiredAtColumn, ContentHashesColumn}
 		defaultColumns      = postgres.ColumnList{TruncatedColumn, ReceivedAtColumn}
 	)
 
@@ -118,6 +120,7 @@ func newSpanTextTableImpl(schemaName, tableName, alias string) spanTextTable {
 		OmittedKeys:   OmittedKeysColumn,
 		ReceivedAt:    ReceivedAtColumn,
 		ExpiredAt:     ExpiredAtColumn,
+		ContentHashes: ContentHashesColumn,
 
 		AllColumns:     allColumns,
 		MutableColumns: mutableColumns,

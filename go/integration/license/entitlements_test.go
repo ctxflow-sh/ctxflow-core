@@ -16,10 +16,12 @@ import (
 
 const (
 	// feature and the two routes are of the test build (go/internal/testbuild).
-	feature    = "ctxflow_test_paid_feature"
-	paidRoute  = "/api/_test/paid-feature"
-	limitRoute = "/api/_test/limit"
-	day        = 86_400 * time.Second
+	feature   = "ctxflow_test_paid_feature"
+	paidRoute = "/api/_test/paid-feature"
+	// paidOperation is a huma operation gated on the same feature.
+	paidOperation = "/api/v1/_test/paid-operation"
+	limitRoute    = "/api/_test/limit"
+	day           = 86_400 * time.Second
 	// instanceAdminEmail is the verified email of the user of tenant A, listed as the instance admin of the server.
 	instanceAdminEmail = "ent-instance-admin@example.test"
 	notAMember         = "Not a member of the active organization"
@@ -31,9 +33,8 @@ type entitlementsBody struct {
 	Plan     string
 	Features []featureBody
 	// Limits are the named limits that have a value; one that is absent has no limit.
-	Limits        map[string]float64
-	License       *licenseBody
-	LicenseSource bool
+	Limits  map[string]float64
+	License *licenseBody
 }
 
 type featureBody struct{ Name, Label string }
@@ -59,8 +60,9 @@ func (e entitlementsBody) withoutDates(t *testing.T) entitlementsBody {
 }
 
 // freeNoLimits is what an instance with no named limit configured and no cert answers: only the limits that have a
-// default (verify.per_day) appear, with their effective value.
-var freeNoLimits = entitlementsBody{Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"verify.per_day": 20}}
+// default (verify.per_day, score_fields.max, model_tests.per_day, model_lists.per_day, eval_run_turns.max,
+// annotation_queues.max, annotation_queues_total.max, annotation_queue_items.max, model_prices.max, spans.warn_percent) appear, with their effective value.
+var freeNoLimits = entitlementsBody{Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}}
 
 // entSuite is what the cases of TestEntitlements share.
 type entSuite struct {
@@ -68,7 +70,7 @@ type entSuite struct {
 	plain, limited *harness.Server
 	// plainCookie and limitedCookie are sessions of one tenant, on each of the two.
 	plainCookie, limitedCookie harness.Credential
-	// licensed has a license server stub and the test keyring (the license cases).
+	// licensed has a license stub and the test keyring (the license cases).
 	licensed *harness.Server
 	stub     *harness.LicenseStub
 	key      harness.CertKey
@@ -86,7 +88,11 @@ func TestEntitlements(t *testing.T) {
 	t.Run("license limits replace the configured ones, name by name", es.licenseLimits)
 	t.Run("named limits at boot", func(t *testing.T) {
 		t.Run("Node does not boot with an invalid named-limit value", es.invalidLimitAtBoot)
+		t.Run("Node does not boot with a spans.warn_percent outside 1..100", es.warnPercentAtBoot)
+		t.Run("spans.warn_percent from the environment sets warnAt", es.warnPercentFromEnv)
 	})
+	t.Run("metered-plan signal on GET /usage", es.meteredSignal)
+	t.Run("MCP getUsage returns metered and warnAt", es.mcpGetUsage)
 	t.Run("entitlements read by role (contract getEntitlements)", es.byRole)
 }
 
@@ -107,7 +113,7 @@ func (es *entSuite) setUp(t *testing.T) {
 	es.stub = harness.StartLicenseStub(t)
 	es.licensed = harness.StartServer(t, harness.WithEnvMap(map[string]string{
 		"CTXFLOW_LICENSE_CACHE_SECONDS":      "0",
-		"CTXFLOW_LICENSE_SERVER_URL":         es.stub.BaseURL,
+		"CTXFLOW_HUB_URL":                    es.stub.BaseURL,
 		"CTXFLOW_ENTITLEMENTS_CACHE_SECONDS": "0",
 		"CTXFLOW_INSTANCE_ADMINS":            instanceAdminEmail,
 		// The free plan takes its limits from the named-limit env vars; the cert replaces them.
@@ -150,11 +156,12 @@ func (es *entSuite) overHTTP(t *testing.T) {
 	t.Run("free plan: limits come from the named-limit env vars, a limit with a default always, the others only when set", func(t *testing.T) {
 		harness.Equal(t, "plain", entitlements(t, es.plain, es.plainCookie), freeNoLimits)
 		limited := freeNoLimits
-		limited.Limits = map[string]float64{"spans.per_month": 1000, "spans.hard_cap_factor": 1.5, "export.per_day": 3, "verify.per_day": 20}
+		limited.Limits = map[string]float64{"spans.per_month": 1000, "spans.hard_cap_factor": 1.5, "export.per_day": 3, "verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}
 		harness.Equal(t, "limited", entitlements(t, es.limited, es.limitedCookie), limited)
 	})
 	t.Run("requireFeature fails closed: 403 feature_not_licensed on the free plan", func(t *testing.T) {
 		assertRefusal(t, harness.Get(t, es.plain, es.plainCookie, paidRoute), http.StatusForbidden, notLicensed)
+		assertRefusal(t, harness.Get(t, es.plain, es.plainCookie, paidOperation), http.StatusForbidden, notLicensed)
 	})
 	t.Run("checkLimit: 409 limit_reached from the limit on, through the test-build route", func(t *testing.T) {
 		at := func(s *harness.Server, cred harness.Credential, current int) harness.Resp {

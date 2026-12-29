@@ -31,11 +31,17 @@ type Purger interface {
 	DeleteImpact(ctx context.Context, c tenant.Context, scope purge.Scope, t purge.Target) (purge.Impact, error)
 }
 
+// ScoreFields gives a new project its default score fields, in the transaction that creates it.
+type ScoreFields interface {
+	CreateDefaultFields(ctx context.Context, tx db.TenantTx, tenantID, projectID string) error
+}
+
 // Service holds the use cases of the projects module.
 type Service struct {
 	pool   *db.Pool
 	ent    Entitler
 	purger Purger
+	fields ScoreFields
 	// ledgerRetentionDays is the default ledger retention of a new environment; nil keeps the ledger forever.
 	ledgerRetentionDays *int
 	now                 func() time.Time
@@ -43,8 +49,8 @@ type Service struct {
 
 // NewService returns a Service that works on pool. ledgerRetentionDays is the default ledger retention of the
 // environments it creates (nil: forever).
-func NewService(pool *db.Pool, ent Entitler, purger Purger, ledgerRetentionDays *int) *Service {
-	return &Service{pool: pool, ent: ent, purger: purger, ledgerRetentionDays: ledgerRetentionDays, now: time.Now}
+func NewService(pool *db.Pool, ent Entitler, purger Purger, fields ScoreFields, ledgerRetentionDays *int) *Service {
+	return &Service{pool: pool, ent: ent, purger: purger, fields: fields, ledgerRetentionDays: ledgerRetentionDays, now: time.Now}
 }
 
 // options is the transaction of a caller: read-only, and limited to the caller's project when it has one.
@@ -76,7 +82,7 @@ func (s *Service) Get(ctx context.Context, c tenant.Context, projectID string) (
 	return out, err
 }
 
-// Create makes a project with its default environments, in one transaction. Existing projects stay when the limit is
+// Create makes a project with its default environments and score fields, in one transaction. Existing projects stay when the limit is
 // lowered; only a new one is refused. Concurrent creations are serialized so that they cannot all read the same count.
 func (s *Service) Create(ctx context.Context, c tenant.Context, name, kind string) (out Project, err error) {
 	// A key limited to a project cannot make another one.
@@ -134,6 +140,9 @@ func (s *Service) createIn(ctx context.Context, tx db.TenantTx, tenantID string,
 	}
 	retention := effective.CapNullable(limits.RetentionMaxDays, s.ledgerRetentionDays)
 	if err := insertEnvironments(ctx, tx, tenantID, inserted.ID, retention, environmentsOf(s.now()), uuid.NewString); err != nil {
+		return Project{}, err
+	}
+	if err := s.fields.CreateDefaultFields(ctx, tx, tenantID, inserted.ID); err != nil {
 		return Project{}, err
 	}
 	return inserted, nil

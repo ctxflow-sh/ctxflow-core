@@ -27,7 +27,11 @@ import {
   plural,
   versionLabel,
 } from "@/lib/format";
-import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
+import {
+  docKey,
+  documentConversationsTo,
+  type CatalogDoc,
+} from "@/lib/catalog-doc";
 import UnattributedNote from "@/components/views/UnattributedNote.vue";
 import {
   CARD_BODY,
@@ -45,6 +49,8 @@ const props = defineProps<{
   selected: string | null;
   /** Conversations list of the environment: the counts open it as `?document=`. */
   conversationsPath: string;
+  /** The range params of the URL: the list opens on the same range. */
+  range: Record<string, string>;
 }>();
 
 defineEmits<{
@@ -64,7 +70,7 @@ const nameOf = (d: CatalogDoc) => documentName(d.sourceTitle, d.sourceId);
 function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
   return d.sourceId === null
     ? null
-    : { path: props.conversationsPath, query: { document: d.sourceId } };
+    : documentConversationsTo(props.conversationsPath, d.sourceId, props.range);
 }
 </script>
 
@@ -89,7 +95,7 @@ function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
             <TableHead class="w-8" />
             <TableHead>Document</TableHead>
             <TableHead class="text-right">Chunks</TableHead>
-            <TableHead class="text-right">Chunks delivered</TableHead>
+            <TableHead class="text-right">Chunks retrieved</TableHead>
             <TableHead>Versions</TableHead>
             <TableHead>Last retrieved</TableHead>
           </TableRow>
@@ -165,7 +171,7 @@ function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
               <TableCell
                 :class="[CARD_CELL, CARD_LABELLED]"
                 class="text-right tabular-nums max-md:col-start-2 max-md:text-sm"
-                data-label="Chunks delivered"
+                data-label="Chunks retrieved"
                 data-testid="cell-retrieved"
               >
                 <RouterLink
@@ -224,7 +230,7 @@ function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
       </Table>
     </div>
     <p class="px-3 py-2 text-xs text-muted-foreground">
-      Chunks delivered opens the conversations that retrieved the document. A
+      Chunks retrieved opens the conversations that retrieved the document. A
       chunk counts once per turn.
     </p>
   </div>

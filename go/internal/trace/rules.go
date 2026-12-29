@@ -1,7 +1,6 @@
 package trace
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -9,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -72,6 +73,8 @@ type Query struct {
 	Limit   int32
 	// Which of the optional parameters were present: an empty value is a value (it changes the filter digest).
 	HasQ, HasService, HasStatus, HasTraceID, HasSpanID bool
+	// Score keeps the traces with a matching score (traces only).
+	Score scoring.Filter
 }
 
 // Filters are the optional filters of a query as the SQL takes them; nil means no filter (an empty value is none).
@@ -240,35 +243,11 @@ type Plan struct {
 
 func bad() error { return ErrInvalidQuery }
 
-// jsString quotes s as JSON.stringify does (no HTML escaping, U+2028 and U+2029 kept). Go's encoder always escapes
-// those two, and replacing the escape in its output would also hit a literal backslash before "u2028", so they are cut
-// out of the text and written as they are.
+// jsString quotes s as JSON.stringify does (no HTML escaping, U+2028 and U+2029 kept).
 func jsString(s string) string {
 	var b strings.Builder
-	b.WriteByte('"')
-	start := 0
-	for i, r := range s {
-		if r == '\u2028' || r == '\u2029' {
-			b.WriteString(quoteBody(s[start:i]))
-			b.WriteRune(r)
-			start = i + utf8.RuneLen(r)
-		}
-	}
-	b.WriteString(quoteBody(s[start:]))
-	b.WriteByte('"')
+	jsonx.WriteQuoted(&b, s)
 	return b.String()
-}
-
-// quoteBody is s as the inside of a JSON string, without HTML escaping.
-func quoteBody(s string) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
-		return ""
-	}
-	out := strings.TrimSuffix(b.String(), "\n")
-	return out[1 : len(out)-1]
 }
 
 func jsOptional(present bool, s string) string {
@@ -278,12 +257,22 @@ func jsOptional(present bool, s string) string {
 	return jsString(s)
 }
 
+func jsBound(v *float64) string {
+	if v == nil {
+		return "null"
+	}
+	return strconv.FormatFloat(*v, 'g', -1, 64)
+}
+
 // Digest is the hash of the filters of a query (the cursor is bound to it).
 func Digest(q Query) string {
 	text := "[" + jsString(string(q.Type)) + "," + jsOptional(q.HasQ, q.Q) + "," + jsOptional(q.HasService, q.Service) +
 		"," + jsOptional(q.HasStatus, q.Status) + "," + jsOptional(q.HasTraceID, q.TraceID) + "," +
-		jsOptional(q.Type == TypeSpan && q.HasSpanID, q.SpanID) + "]"
-	return sha256Hex(text)
+		jsOptional(q.Type == TypeSpan && q.HasSpanID, q.SpanID)
+	if q.Score.Set() {
+		text += "," + jsString(q.Score.FieldID) + "," + jsString(q.Score.Source) + "," + jsBound(q.Score.Min) + "," + jsBound(q.Score.Max)
+	}
+	return sha256Hex(text + "]")
 }
 
 func sha256Hex(s string) string {
@@ -438,16 +427,13 @@ func (k Key) json() string {
 	return `{"kind":"number","value":` + jsNumber(k.Number) + `}`
 }
 
-// exponentPadding is the zero Go puts before a one-digit exponent (1e-07), which JavaScript does not write (1e-7).
-var exponentPadding = regexp.MustCompile(`e([+-])0(\d)$`)
-
 // jsNumber is a number as JavaScript's Number#toString writes it.
 func jsNumber(f float64) string {
 	out, err := json.Marshal(f)
 	if err != nil { // NaN and the infinities are no JSON numbers
 		return ""
 	}
-	return exponentPadding.ReplaceAllString(string(out), "e$1$2")
+	return string(out)
 }
 
 // SortValue is the sort value of the last row of a page, as the read returns it.

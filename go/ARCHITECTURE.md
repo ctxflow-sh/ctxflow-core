@@ -5,7 +5,9 @@ This file covers how the Go code is laid out and which rules the linters enforce
 ## Structure
 
 ```
-cmd/ctxflow/                 the binary (subcommands `serve`, `migrate`, `sweep`, `span rebuild`, `oauth-client`, `openapi`)
+cmd/ctxflow/                 the binary (subcommands `serve`, `openapi`, `migrate`, `sweep`, `span rebuild`, `oauth-client`, `setup`,
+                             `reset-password`, `bootstrap-roles`, `help`, `version`) and the API client
+internal/cli/                the API client: commands built at start from the embedded public OpenAPI document
 internal/<module>/           one package per domain module
     service.go               use case: business rules, unit of work
     repo.go                  all database I/O of the module
@@ -48,8 +50,32 @@ The layer of a file is its name. The `layers` analyzer enforces it (see [Enforce
 | Logging                    | `log/slog` (JSON handler)                  |
 | OAuth client               | `golang.org/x/oauth2`                      |
 | HTTP contract              | `danielgtaylor/huma` v2 on `go-chi/chi` v5 |
+| Command line of the client | `spf13/cobra`                              |
+| Client of the ctxflow hub  | `oapi-codegen` (`make hub-gen`)            |
 
 Only the libraries the code uses are in `go.mod`; the rest arrive with the work that needs them.
+
+## The ctxflow hub (`internal/platform/hub`)
+
+The generated client of the ctxflow hub, used for the model prices; `license` and `versioncheck` call the hub with their
+own HTTP clients. The contract is the hub's OpenAPI document: `openapi.json` is a copy of it cut to
+the operations the core calls and the schemas they use, and `hubapi/gen.go` (the types and the request of each operation)
+is generated from that copy by [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen), pinned in `tools.mod`. The
+only library it adds to the binary is `oapi-codegen/runtime`.
+
+- **Update the contract.** `make hub-gen HUB_OPENAPI=<the hub's full document>` writes the reduced copy and the client;
+  `make hub-gen` alone generates again from the committed copy. Never edit either file by hand. A new operation goes in
+  `operations` of `tools/hubgen`.
+- **Gate.** `make hub-check`, part of `make check`, fails when the copy is not in the form `hub-gen` writes or the client is stale.
+- **Linted like any code.** The linters accept a generated-code header only in sqlc and jet output, so `hubgen` rewrites it,
+  rewords four lines of the client template (`lintFixes`), leaves out the `ClientWithResponses` template
+  (`oapi-codegen.yaml`) and formats the result. `type-names.yaml` names the inline schemas of the answer.
+- **Transport.** No credential but the one written in `CTXFLOW_HUB_URL`, no redirect, 30 seconds per call, at most 5 MB (a longer answer is an error). The message of an
+  error names the kind of failure (name lookup, connection, TLS, timeout, status), never the URL nor its host. A failure is a `*hub.Error` with the status and the `Retry-After` of the answer.
+- **List prices** (`internal/modelprices`, `Catalog`). The one caller. Each process holds the list in memory behind an
+  atomic pointer, indexed by model, and keeps a copy of the download in `TMPDIR`. The hub validates nothing for us:
+  `ParsePriceList` takes a list as a whole or not at all. `go run ./tools/pricelist -out <file>` downloads and checks the
+  list a release carries. The refresh is not a claimed job: see [Background work](#background-work-without-crons).
 
 ## The HTTP contract layer
 
@@ -63,13 +89,15 @@ api.Register(a, api.Operation{
 }, guard.None(), handler) // handler: func(ctx, principal, *Input) (*Output, error)
 ```
 
-- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and four constructors: `None`, `Session`, `InstanceAdmin`, `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the account tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
+- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.SessionTenant`, `guard.Tenant`, `guard.Caller`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and these constructors: `None`, `Session`, `InstanceAdmin`, `OptionalTenant` (a session and, when it has one, the active organization), `Permission(perms)` and `PermissionCaller(perms)` (the same checks as `Permission`; the handler receives the `guard.Caller`, which also names the credential). The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the account tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
 - **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
 - **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
+- **Destructive operations and readable output.** `Destructive` (`x-destructive`) marks an operation that removes something or cannot be undone: the command line asks before it sends it, and the MCP tool has `destructiveHint` (a GET has `readOnlyHint`). A public `DELETE` without it panics at boot. `Text` (`x-cli-fields`, `x-cli-layout: blocks`) declares what the command line shows of each item of the list of the answer, as a table or as one block per item; a field that is not in the answer type panics at boot. Without it the command line picks the columns.
+- **Descriptions.** In a public operation every path and query parameter and every top-level field of the JSON body has one, from the `doc` tag of its field (`Register` panics otherwise). `projectId` and `environmentId` take theirs from one table in `describe.go`. The public document, the help of the command line and the MCP tools show it, so it is one short sentence, true for that operation, that does not repeat what the schema says (default, bounds, allowed values).
 - **Errors.** `internal/platform/apierr` is the catalogue of error codes (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
 - **Input.** Huma validates the input against the schema of the operation; the layer changes only what the contract needs. Extra body fields are stripped, not rejected; a repeated JSON key takes the last value. A query parameter with an empty value is a value and is validated (`?limit=` is a 400); a scalar given twice is a 400; a boolean is `true`, `false`, `1` or `0`. A failed schema is a 400 `VALIDATION` with `data.issues`, one issue per failed rule, in huma's order and wording; a missing required property is reported at the property (`path` ends with its name), so a form can show it on its field. A body that is empty (when required) or not JSON is a 400 `BAD_REQUEST` with huma's message, and an oversized one a 413. A project-scoped operation may not take `projectId` in the body (`Register` panics): the key rule reads the path and the query.
 - **Output check.** `go build -tags testbuild` validates what each handler returns against its response schema and answers a logged 500 on a mismatch; `LargeRead` operations are checked too. A normal build checks nothing. A handler returns non-nil slices (`[]`, not `null`).
-- **OpenAPI 3.1.** Built from the same declarations: `API.Spec(view)` returns the `internal` view (every operation) or the `public` one (audience public and status done), and `GET /api/v1/openapi.json` serves the public view. Schema names are the Go type names, prefixed with the package for types of a domain module. Errors are components (`<Code>Error`, `UndefinedError`).
+- **OpenAPI 3.1.** Built from the same declarations: `API.Spec(view)` returns the `internal` view (every operation) or the `public` one (audience public and status done), and `GET /api/v1/openapi.json` serves the public view. Only the public view declares how to authenticate: the `bearer` security scheme, required by every operation but those with no guard (the web app uses a cookie, so the internal view declares nothing). Schema names are the Go type names, prefixed with the package for types of a domain module. Errors are components (`<Code>Error`, `UndefinedError`).
 - **Safety nets.** `Register` records every route in a private registry. `API.Handler()` walks every route of the router (`chi.Walk`) and refuses to build when one is not in the registry: a hidden operation, a HEAD or OPTIONS route, a route added straight on chi, a second huma API. A route that is not a contract operation (a stream, a protocol of its own) goes through `api.Raw`, which also needs a guard.
 - **Registration rule.** `huma.Register`, `huma.Get`/`Post`/`Put`/`Patch`/`Delete`, `humachi.New` and any route registration on a chi router (`Get`, `Post`, `Method`, `Handle`, `Mount`, `Route`, ...) are allowed only in `internal/platform/api`. The boot check catches a violation at start.
 - **Globals.** huma has process-wide settings (`huma.NewError`, `huma.DefaultArrayNullable`). They are set once, in `api.installGlobals`, and nowhere else.
@@ -82,10 +110,10 @@ Known limits: numbers in a query follow Go's parsing (`1e3` is not an integer); 
 
 Requests are checked against the account tables and their stored formats. Points to know:
 
-- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, off the MCP path (OAuth is on unless `CTXFLOW_OAUTH=off`, read in `internal/oauth/rules.go`). Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
+- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token (OAuth is on unless `CTXFLOW_OAUTH=off`, read in `internal/oauth/rules.go`). It is issued for one protected resource (RFC 8707): the MCP endpoint (`<base>/api/v1/mcp`, scope `mcp`) or the API (`<base>/api/v1`, scope `api`), and it is refused on the other one. On the API it acts as the user, with the current role in the organization of the consent, on the operations a personal token reaches; a refused token is a 401 with `error="invalid_token"` in the challenge. Every 401 that the guard of a contract operation or of the export answers has `WWW-Authenticate: Bearer`, written by the contract layer (`api.Config.Challenge`); with OAuth on it names `resource_metadata="<base>/.well-known/oauth-protected-resource/api/v1"`, and `error="invalid_token"` only when an access token was sent and refused. An operation that takes only a session reads the bearer only when there is no valid session cookie: a usable key or access token is then a 403 `FORBIDDEN`, anything else a 401. The scope `api` and the API resource belong to the built-in client `ctxflow-cli` (`oauth.Service.Prepare`) alone, and a request for that scope always shows the consent page. No grant outlives its consent: the code exchange and the refresh lock the consent row (`FOR SHARE`) in the transaction that stores the refresh token, and refuse with `invalid_grant` when it is gone or does not cover the scope of the resource. The locks follow the order of whoever deletes grants (the user, organization and client rows the token refers to, then the consent, then refresh tokens), so neither deadlocks the other. Codes and access tokens name their consent, so a later approval does not revive them. API requests are limited per user and client with the same sliding window as a key, in memory per process (`internal/platform/ratewindow`): 429 with `Retry-After`. MCP requests with a token are not limited. Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
 - A key is read in short read-only transactions; one UPDATE counts the rate window and records the use of the key (`last_request`, `updated_at`). A request refused by the rate limit does not record a use A database failure on any path is a 500.
 - When a session is renewed on read, the server writes the session cookie again (`Set-Cookie`, same attributes as at sign-in, `Max-Age` 7 days): see `setSessionCookie` in `internal/auth/http.go`.
-- `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After`, `WWW-Authenticate` and `Set-Cookie`; without it those headers are not sent.
+- `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After` and `Set-Cookie`; without it those headers are not sent.
 
 ## The web app (`internal/spa`)
 
@@ -105,21 +133,27 @@ sweeps) runs as named jobs of the process (`internal/platform/jobs`), started by
 Correctness never depends on a job: what a job does late, or not at all, only delays the removal of data that is
 already hidden from every read.
 
+- **The list prices are refreshed per replica**, so the claim below (one replica runs a job) does not fit: each process
+  has its own copy. The activity that kicks the jobs also calls `Catalog.Activity`: one comparison with the date the
+  next refresh is due, then at most one refresh at a time in the background group, under the context of the process,
+  so a stop aborts it. `CTXFLOW_JOBS` does not apply to it; `CTXFLOW_PRICE_LIST_REFRESH_DAYS=0` turns it off.
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
   build route answers with). A module registers its jobs on the runner when it is built:
 
-  | Job            | Module       | Interval  | Does                                                                                                                                              |
-  | -------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `purge:sweep`  | `purge`      | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
-  | `text:sweep`   | `retention`  | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
-  | `ledger:sweep` | `retention`  | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
-  | `auth:sweep`   | `oauth`      | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
-  | `span:rebuild` | `projection` | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
+  | Job                   | Module          | Interval  | Does                                                                                                                                              |
+  | --------------------- | --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `purge:sweep`         | `purge`         | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`          | `retention`     | 1 hour    | Expires the text past its project's retention (the row stays, `value` null) and deletes unused contents.                                          |
+  | `ledger:sweep`        | `retention`     | 1 hour    | Deletes `span_text`, its unused contents, `span` and ledger rows below each environment's retention cut.                                          |
+  | `auth:sweep`          | `oauth`         | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `version:check`       | `versioncheck`  | 1 hour    | Asks the ctxflow hub about the running version, at most once a day. Not registered when the check is off.                                         |
+  | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
+  | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
 - **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
-  so the first activity runs each of them (four rows, the claimed jobs; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  so the first activity runs each of them (five rows: the four sweeps and `version:check`, whose row stays unused when the check is off or the build has no version; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
   read and update it. The trigger rule: `Trigger.Kick` is called when (1) a request carries a session cookie that opens
   (any `/api` route, `/api/v1/auth/session` included, but not a request without a valid cookie), (2) a key, personal
   token or OAuth bearer resolves on a contract route, and (3) an OTLP ingest request's key resolves. Static files, the
@@ -177,6 +211,17 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   All in the same transaction, so a process that dies loses nothing and repeats nothing. `platform/db` makes that possible:
   `Pool.SQL` is a `database/sql` view of the pool for gue, and `Capture` gives the tenant handles on the transaction gue
   began (`db/queue.go`).
+- **A step that waits on an external service** declares `External` (prepare, work, save) in place of `Step`, so that no
+  transaction or connection is held while it waits: gue's own transaction would otherwise stay idle for the whole call.
+  `prepare` commits with a _claim_: the current queue row is replaced by one due at the step timeout plus ten seconds,
+  and `heartbeat_at` identifies the claim. `work` runs after that commit and renews `heartbeat_at` while it runs. `save`
+  is one transaction that deletes the claim row, locks the execution and writes only when both are still the claim's
+  (`heartbeat_at` as this process wrote it, a commit that reported an error included); otherwise it rolls back. A process
+  that stops in between leaves the row, and the step runs again from the same cursor (an orderly shutdown makes it due at
+  once). While a claim row is pending, a process that looked at the queue keeps a timer for its expiry, so the step needs
+  no activity to come back. The claim row counts one failure outside the step, so work that never reaches its save
+  stops after eight tries. What `prepare` wrote stays committed, and external calls may be repeated. One worker takes the
+  steps of every kind, so a step stays short, external work included.
 - **Work runs on demand, never in the background by itself.** `Start` queues and kicks; `Runner.Boot` (server start)
   queues the first execution of each periodic kind and works the queue once; `Runner.Activity` is called with
   `trigger.Kick` on request activity and makes no query: it looks at an in-memory "a step may be due at T" mark that
@@ -202,6 +247,15 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   (default 90), 1000 per step, never an active one and never the latest finished one (succeeded or failed) of each
   kind and scope. It reads the oldest finished rows by their own index. The purge of an environment, a project
   or an organization deletes its executions (`ctxflow_purge_step`).
+- **Notifications retention.** The periodic kind `notifications.purge` of `internal/notifications` calls
+  `ctxflow_notification_purge` (a definer function of the purger role, the only way the rows are deleted on their own),
+  1000 rows per step: first every expired event, then, of the live ones, the oldest above the count of their scope (500
+  per organization, 200 for the instance, 100 personal ones per user), then the receipts of conditions not changed for
+  180 days. The receipts of a deleted event go with it. There is no counter: a step skips through the index from one
+  organization or user to the next, reads and orders the events of each on its own, and ranks against each other only
+  those past the count. Its cost grows with the events kept, not only with those to delete. An expired event is hidden from every read
+  before any purge. The events of an organization, a project, an environment or a user are also deleted with it, by
+  their foreign keys. `runs.history` and this kind share `runs.RegisterCleanup` (a daily clean-up in batches).
 - **Chain verification (`ledger.verify`, kind of `internal/ledger`).** An environment kind with three phases: `floor` (the
   first step reads the retention floor and the head: the walk ends at that head), `chain` (each step checks 50,000 events
   from the cursor with the rules of the synchronous check, `VerifyState`, reading the range `(cursor, head]` by the
@@ -235,8 +289,8 @@ physical clean-up later.
     (`ledger_retention_days` of `environment`, the same `date_trunc('day', now() at time zone 'UTC' - make_interval(...))`)
     and put one range per environment.
   - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
-- **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
-project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
+- **Text retention.** `span_text` text is live when it has its value (inline, or a `span_text_content` row for every hash of `content_hashes`) and
+  `received_at >= now() - make_interval(days => project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
   `expired_at` set) even before `text:sweep` runs: take the retention from the same `project` row the reader already
   reads. The export of text hides it the same way (`TextAfter` marks the row `expiring`; the line shows no value and `expired_at` as of the read).
 - **Erasure.** A request deletes the `span` rows of the traces in its own transaction and the projection skips the
@@ -246,11 +300,35 @@ project.text_retention_days)`. A reader shows a row past it as expired (the stat
 - **Deleted environments, projects and organizations** are hidden by the row policies (RLS hides the `environment` row,
   not the rows under it: a read that spans a whole project joins `environment` with `deleted_at IS NULL`).
 
+## Lock order
+
+Saving on an annotation queue locks the items first and then writes the scores of their traces. Everything that changes
+or deletes them in one transaction locks in that order: **annotation queues (by id), then queue items (by id when more
+than one is locked), then scores, then the turns of the evaluator runs** (a judge step writes its scores before it
+stores its turns).
+
+- A deletion that reaches several queues (ledger retention, erasure, purge) locks the queues first (`FOR KEY SHARE`, or
+  `FOR UPDATE` in a purge), then deletes the items, then the scores, in separate statements: two data-modifying
+  statements in one `WITH` have no defined order.
+- A change of several items of a queue (a whole conversation) locks the queue `FOR UPDATE`, then its items by id. It
+  waits for a deletion, a deletion waits for it, and two people never reserve the same turn.
+- A change of one item locks only that item: it takes nothing that comes before it in the order.
+- The requests, cancellations and closings of the end-user erasures of one project take an advisory lock of the project
+  before any row lock, so they go one after the other. It blocks neither the ingest nor the writers of scores.
+- The text contents (`span_text_content`) are locked in hash order by whoever deletes or touches them. A delete of the
+  contents that deleted rows leave unused locks them before it looks for other rows. That look runs in a `SECURITY DEFINER`
+  function (`ctxflow_release_contents`, `ctxflow_trim_release_contents` for the ledger trim): under RLS the array operator is
+  not leakproof, so the app role cannot use the GIN index of `content_hashes`.
+
 ## Account flows (`internal/auth`, `/api/v1/auth/*` and `/api/auth/*`)
 
-The routes the app calls are operations of the API contract under `/api/v1/auth/` (`getSession` on `session`, `sign-in/email`, `sign-out`, `change-password`, `sign-in/magic-link`, `delete-user`, `sign-in/social`, and the `organization/*` operations of the organizations module); they are declared with `api.RegisterWire`, which documents the request and the answer in `openapi.json` while the handler writes the cookies and redirects itself. The routes a browser or a provider follows stay under `/api/auth/`: `magic-link/verify`, `delete-user/callback`, `callback/{provider}` and `error`, and the OAuth server. These routes answer failures with the error envelope of the API (`{ defined: false, code, status, message, data? }`, written by `api.WriteError`): the code of the rule, or the code of the status when the rule has none; each operation lists the statuses it answers (`Operation.Statuses`) as the undefined error of the document. The routes that stay under `/api/auth/` keep their own shapes. The session cookies are `ctxflow.session_token` and `ctxflow.dont_remember` (with `__Secure-` over https). The account entry points of the contract are `getAuthProviders`, `createFirstAdmin`, `joinWithInvitation` and `getPasswordStatus`. Every other account route is not served: the sign-up, reset and verification routes stay closed (404).
+The routes the app calls are operations of the API contract under `/api/v1/auth/` (`getSession` on `session`, `sign-in/email`, `sign-up`, `sign-out`, `change-password`, `sign-in/magic-link`, `delete-user`, `sign-in/social`, `request-password-reset`, `reset-password`, `send-verification-email`, and the `organization/*` operations of the organizations module); they are declared with `api.RegisterWire`, which documents the request and the answer in `openapi.json` while the handler writes the cookies and redirects itself. The routes a browser or a provider follows stay under `/api/auth/`: `magic-link/verify`, `delete-user/callback`, `verify-email`, `callback/{provider}` and `error`, and the OAuth server. These routes answer failures with the error envelope of the API (`{ defined: false, code, status, message, data? }`, written by `api.WriteError`): the code of the rule, or the code of the status when the rule has none; each operation lists the statuses it answers (`Operation.Statuses`) as the undefined error of the document. The routes that stay under `/api/auth/` keep their own shapes. The session cookies are `ctxflow.session_token` and `ctxflow.dont_remember` (with `__Secure-` over https). The account entry points of the contract are `getAuthProviders`, `createFirstAdmin`, `joinWithInvitation`, `signUp` (only with `CTXFLOW_SIGNUP=open`, mail and password sign-in) and `getPasswordStatus`. Every other account route is not served: the sign-up routes (`/sign-up/email`, `/verify-password`) stay closed (404), and the raw `/api/auth/` paths of the reset and verification operations too.
 
-- **Edge.** `auth.Middleware` rate-limits `/api/auth/*` and `/api/v1/auth/*` in memory (per process: with N replicas the limits are N times higher, and a restart resets them) per client address and path with these rules (3 requests per 10 s for sign-in and password change, 5 per minute for the magic link, 100 per 10 s otherwise, except `session`, which has no limit; 429 with `Retry-After` and `X-Retry-After`), and requires a trusted `Origin` or `Referer` on a mutating request that has a cookie.
+**Sign-in and sign-up are separate.** `sign-in/magic-link` and `sign-in/social` take an `intent` (`signin` by default, or `signup`). A sign-in never creates an account: for a magic link of an email with no account the server stores no token and mails a notice that links to `/register?email=`; a provider whose email has no account is sent back with `error=no_account&email=`. A link asked for with `signup` creates the account when `CTXFLOW_SIGNUP` allows it (open, invited, instance admin, first user). The mail of a magic link is sent after the answer (a failed send is logged). While the instance has no user, `sign-up` answers 404 and a `signup` link or provider creates nothing when password sign-in is on: the first account is made at `/setup`. `sign-up` (`Accounts.Register`) creates an unverified user with a password and mails the confirmation link, in the background; it answers the same 200 for an email that has an account (and mails that account a notice), and signs nobody in. `getAuthProviders` tells the app `signupOpen` and `passwordSignup`.
+
+**Password reset and email verification.** Both keep their single-use token in the `verification` table, stored as a hash (`reset-password:<hash>`, `verify-email:<hash>`), and send mail through the `Mailer`. `Accounts.issuePasswordReset(userID, channel)` stores a 30 minute reset token and returns the link `<base>/reset-password?token=`; the email flow (`request-password-reset`, same 200 for any address, mail only for a user with a password) uses it and mails the link in the background group after the answer (the response time does not reveal which emails have an account), and the other channels go through `IssueOperatorReset(email)` (CLI) and `CreateResetLink(userID)` (admin link), which call it with the `operator` channel. The admin link is the contract operation `createPasswordResetLink` (`POST /api/v1/users/{userId}/password-reset-link`, `guard.InstanceAdmin()`, channel `operator`): it answers `{ url, expiresAt }`; 404 when password sign-in is off or the user does not exist, 409 `CREDENTIAL_ACCOUNT_NOT_FOUND` for a user with no password. It ends no session and does not invalidate earlier links. Only a link issued through the `email` channel marks the email verified. `reset-password` consumes the token, sets the password, ends every session of the user and starts a new one. With a mail transport, `join` creates the user unverified and mails a 24 hour confirmation link (`GET /api/auth/verify-email`); `send-verification-email` sends a new one. The link only confirms: it does not sign in, and it redirects to `/?emailVerified=1&email=<email of the account>` (an invalid token: `/login?error=INVALID_TOKEN`); the app shows the confirmation (a bar with a session, a block on `/login` with the email filled in without one).
+
+- **Edge.** `auth.Middleware` rate-limits `/api/auth/*` and `/api/v1/auth/*` in memory (per process: with N replicas the limits are N times higher, and a restart resets them) per client address and path with these rules (3 requests per 10 s for sign-in, sign-up and password change, 3 per minute for the reset and verification mails, 5 per minute for the magic link, 100 per 10 s otherwise, except `session`, which has no limit; 429 with `Retry-After` and `X-Retry-After`), and requires a trusted `Origin` or `Referer` on a mutating request that has a cookie.
 - **Mail.** `internal/platform/mail`: SMTP (go-mail) or the `log` transport, which writes `mail: to <address>: <subject>` and the text to the server log (the integration tests read the link there).
 - **Social sign-in.** `golang.org/x/oauth2` with PKCE (S256), for Google and GitHub. The state is a `verification` row plus a signed cookie; the provider must vouch for the email.
 - **Limits.** The rate-limit store is per process (N replicas allow N times the requests). `delete-user` answers 501 while no deleter is wired, and mails nothing. The `password` field of `delete-user` and `sign-in/social` with an ID token are not supported. The delete-by-link needs the purge module (it marks the organizations the user is alone in); the server wires it. Without a deleter `delete-user/callback` answers 501 and keeps the token.
@@ -259,14 +337,14 @@ The routes the app calls are operations of the API contract under `/api/v1/auth/
 
 Stateless Streamable HTTP (go-sdk), POST only (GET and DELETE are 405), mounted with `api.Raw` and `guard.Bearer()`: the credential is read from `Authorization: Bearer` alone, never from the cookie. Tools are derived at runtime from the public operations that declare `mcp.expose` (`API.Tools()`): the input schema is flat (path, query and body fields in one object). A tool call runs the operation in process through the router (`API.Invoke`) with the Authorization header of the request and no cookie, so the guard and the input validation of the operation apply on every call. A result is the response body as text; a defined error is `{code, message, data?}` as a tool error, any other error is `INTERNAL`.
 
-An OAuth access token is accepted only when `guard.IsMCP(ctx)`: `Authenticator.Caller` resolves it with the function set by `SetBearerResolver` (`oauth.Service.ResolveOAuthBearer`). On a contract route it stays a 401. The 401 challenge of the endpoint is `oauth.Challenge`.
+`Authenticator.Caller` resolves an OAuth access token with the function set by `SetBearerResolver` (`oauth.Service.ResolveOAuthBearer`), and tells it whether `guard.IsMCP(ctx)`: the endpoint takes only a token issued for the MCP resource with the scope `mcp`, never one for the API (see [Credential checks](#credential-checks-internalauth)). The 401 challenge of the endpoint is `oauth.Challenge`.
 
 Points to know:
 
 - The SDK's DNS-rebinding check (403 for a non-localhost `Host` on a loopback connection) is off: the endpoint takes only a bearer, never the cookie, and a reverse proxy on the same host would be refused by it.
 - A call to an unknown tool is a tool error `NOT_FOUND`. A request over the size limit of the operation is `PAYLOAD_TOO_LARGE`. The outer MCP request has no size cap of its own.
 - A body field with the name of a path or query parameter makes the boot fail: the flat input could not tell them apart.
-- **401 in a tool call:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response.
+- **401 in a tool call:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the header stays on the sub-request, whose status and body are all the tool answer takes); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response.
 
 ## Schema changes
 
@@ -290,7 +368,7 @@ Run from `go/` with `make check` (CI runs the same):
 `tools/layers` is a `go/analysis` analyzer (its own module, type-aware) that golangci-lint runs as a module plugin. It covers every package of the module. The role of a file is its name: `repo*.go`, `service*.go`, `rules*.go`, `http*.go`, and the sqlc output `*_sqlc.go`. Test files are not analyzed. `tools/layers/testdata` has one case per bypass that the rules close; `go test` there runs in `make lint`.
 
 - **SQL doors.**
-  - `db.Q`, `db.Collect` and `db.CollectOne` (and the `db.Queryer` type) only in `repo*.go` and `*_sqlc.go`.
+  - `db.Q` and `db.Collect` (and the `db.Queryer` type) only in `repo*.go` and `*_sqlc.go`.
   - Every selector that resolves to a method `Exec`, `Query` or `QueryRow` shaped `(context.Context, string, ...)` (`db.Queryer`, sqlc's `DBTX`, the pgx types, a type parameter constrained by such an interface) is checked: calls, method values (`f := q.Exec`) and method expressions alike. Only `*_sqlc.go` may use one, and only as a call whose query is a package-level constant (the shape sqlc emits), so a repo never writes a SQL string. `platform/db` and `platform/migrate` are the low-level exceptions.
   - The statement of `Collect` must be jet's own `SelectStatement`, and no struct outside `platform/db` may embed a jet type: embedding it and overriding `Sql()` would pass the sealed interface with free text.
 - **Sqlc output.** A `*_sqlc.go` file gets the same checks as any file, and may import only `context`, `time` and `pgx`. `tools/quality` accepts a `*_sqlc.go` file only in an output directory listed in `sqlc.yaml`, and only as db, models or one file per listed query file. `make sqlc-check` (`tools/sqlccheck`) regenerates into a scratch directory and compares the full file set: a stale, missing or extra file fails. A generated-code header is valid only there and in the jet output; it exempts nothing.
@@ -306,7 +384,14 @@ Run from `go/` with `make check` (CI runs the same):
   - `repo*.go`, `service*.go` and `rules*.go` may not import `net/http` or `internal/platform/api`.
   - In a domain module (`internal/<module>`), a file that is not `repo*.go` uses only `db.WithTenant`, `WithEnvironment`, `WithoutTenant`, `Options`, `EnvironmentOptions`, `Environment`, `TenantTx`, `Unscoped`, `Handle`, `Pool`, the errors, `UniqueViolation` and the planner settings from `platform/db`.
 - **Imports.** `pgx`, `database/sql` and `lib/pq` only in `internal/platform/db`, `internal/platform/migrate` and sqlc output. `unsafe` only in `internal/platform/db`; `reflect` also in the contract layer (`internal/platform/api`, `apierr`), which builds schemas from Go types, but `reflect` `Method`, `MethodByName`, `Call` and `CallSlice` only in `internal/platform/db`. Dot imports nowhere. `huma` and `chi` only in `internal/platform/api`. `db.WithTenantSwitch` only from `internal/purge`. cgo (`import "C"`) nowhere.
-- **Enterprise code.** The root `LICENSE` puts under `ee/LICENSE` the content under any `ee/` directory and every file whose name contains `.ee.`; the rest is under the Elastic License 2.0. In Go, enterprise code goes in `*.ee.go` files inside the package of its module, or in an `ee/` subpackage. Such a file must start with `// SPDX-License-Identifier: LicenseRef-ctxflow-SUL`, and that header is not allowed in any other file. Today the only enterprise code is the paid and count-limit routes of the test build (`internal/testbuild/routes.ee.go`).
+- **Enterprise code.** The root `LICENSE` puts under `ee/LICENSE` the content under any `ee/` directory and every file whose name contains `.ee.`; the rest is under the Elastic License 2.0. In Go, enterprise code goes in `*.ee.go` files inside the package of its module, or in an `ee/` subpackage. Such a file must start with `// SPDX-License-Identifier: LicenseRef-ctxflow-SUL`, and that header is not allowed in any other file. The web app has the same rule (`eslint-rules/enterprise-header.mjs`): files under `app/**/ee/` or named `*.ee.ts` / `*.ee.vue` need the header, and no other file may have it. Paid code never decides its own license:
+  - **The checks live in the core.** A paid route is registered only through `license.FeatureRoute` (a raw route) or `license.FeatureOperation` (a contract operation, also when it is exposed on MCP: the tool call runs the registered operation). The wrapper takes a `license.Gate`, not a reader the caller picks: the Gate has unexported fields and the core makes it from the license service (`(*license.Service).Gate()`, wired in `cmd/ctxflow` and handed to the enterprise registration function), so enterprise code cannot build one that grants a feature. The zero `Gate` has no service and refuses every paid request (fail closed, 403 `feature_not_licensed`). Feature names are constants of the type `license.Feature`. The wrapper reads the entitlements of the organization of the request (instance cert or org cert) on every request, after the guard and before the handler, on the server. When the feature is off it answers `LICENSE_REQUIRED` (403) with `{code: "feature_not_licensed", feature}`, and a read error is an error, never a pass. It panics at registration for a feature that is not in `license.ActiveFeatures()`.
+  - **The linter enforces it.** In an enterprise file, `layers` reports a direct `api.Register`, `api.RegisterWire` or `api.Raw`; a direct job registration (`Register*` of `platform/jobs` or `platform/runs`); and any use of the `license` package other than an allowlist (`FeatureRoute`, `FeatureOperation`, `Gate`, `Feature`, `TenantPrincipal` and any constant of the `Feature` type, so a new feature needs no change to the linter), any use of the `limits` package, a method named `Entitlements`, `HasFeature` or `Limits` on any receiver, and the declaration of such a method (in a type, a generic type or an interface), which closes the forged reader. Core code is free to do all of it.
+  - **The scope is per file.** The lint looks only at the enterprise files themselves (`*.ee.go`, `ee/` packages). A core helper that takes a handler and registers it (a function around `api.Raw` or `api.Register` that a paid file could call) would be a bypass, because the registration would happen in a file the rule does not read. Such helpers must not exist outside the license wrapper.
+  - **Deleting `ee/` removes features, never unlocks them.** The core has no paid route of its own, and enterprise code has no way to answer without the wrapper's check.
+  - **Jobs and MCP.** No wrapper exists for paid jobs: no paid job exists yet, and the linter refuses a direct registration until one does. A paid MCP tool is a paid operation, so `FeatureOperation` covers it.
+  - **Keyring.** Only a build with `-tags testbuild` can read public keys from the environment (`keyring_testbuild.go`); the production keyring has the release slots only. `pnpm check:release-build` fails when the `Dockerfile`, the release workflow or `scripts/release-dist.sh` names the `testbuild` tag.
+  - Today the only enterprise code is the paid route of the test build (`internal/testbuild/routes.ee.go`). The count-limit route of the test build (`routes_limit.go`) is not enterprise code: a limit is not a paid feature.
 - **General utilities live in `internal/platform`.** A top-level generic function declared outside `internal/platform` whose parameters, results and type-parameter constraints mention only type parameters, predeclared types and standard-library types is a general utility, and the analyzer reports it: move it to `internal/platform`. Methods, functions without type parameters and generic functions that use a type of this module or of a third-party package (`*api.API`, `db.TenantTx`, a domain type) are allowed. The rule is the narrow, checkable part of a wider one: a helper that does not know the domain belongs in `internal/platform`, written general (`encrypt(value, key)`, not `encryptPhone(value)`), in a package of its own concern (`slicesx` for slices and maps, `jsonx` for bulk JSON, `ptrx`, `lookup` for single-row results), and reused by every module. A non-generic helper copied across modules is the same smell, even though the analyzer cannot see it; the `dupl` ratchet is what notices it.
 - **Files the linter cannot see.** `tools/quality` fails on a build constraint other than `testbuild`, a GOOS or GOARCH file name, and cgo; `make lint` runs golangci-lint a second time with `--build-tags testbuild`, so the `testbuild` files are analyzed too.
 - **No suppression.**

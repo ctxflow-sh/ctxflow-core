@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -58,6 +59,20 @@ func run[T any](ctx context.Context, s *Service, mode txmode.Mode, fn func(ctx c
 		out, err = fn(ctx, tx)
 		return err
 	})
+	return out, err
+}
+
+// runRefusable is run for a use case whose refusal must commit the change it made (the active organization of a user who
+// is not a member is cleared): the refusal comes back as the error after the commit.
+func runRefusable[T any](ctx context.Context, s *Service, fn func(ctx context.Context, tx db.Unscoped) (value T, refusal, err error)) (T, error) {
+	var refusal error
+	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (value T, err error) {
+		value, refusal, err = fn(ctx, tx)
+		return value, err
+	})
+	if err == nil {
+		err = refusal
+	}
 	return out, err
 }
 
@@ -121,10 +136,7 @@ func (s *Service) AssertMemberChange(ctx context.Context, c Caller, ch MemberCha
 		if err != nil {
 			return struct{}{}, err
 		}
-		members := make([]memberRow, len(list))
-		for i, m := range list {
-			members[i] = memberRow{ID: m.ID, UserID: m.UserID, Role: m.Role}
-		}
+		members := slicesx.Map(list, func(m MemberUser) memberRow { return memberRow{ID: m.ID, UserID: m.UserID, Role: m.Role} })
 		target, err := findTarget(ctx, tx, members, ch.Target)
 		if err != nil {
 			return struct{}{}, err
@@ -197,6 +209,9 @@ type Created struct {
 
 // Create makes an organization with the caller as its owner and makes it the active one of the session.
 func (s *Service) Create(ctx context.Context, c Caller, in CreateOrganizationInput) (Created, error) {
+	if err := auth.RequireConfirmedEmail(s.mailer.Configured(), c.EmailVerified); err != nil {
+		return Created{}, err
+	}
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Created, error) {
 		if err := s.assertMayCreate(ctx, tx, c, in); err != nil {
 			return Created{}, err
@@ -334,53 +349,43 @@ type OrgRef struct {
 // SetActive makes an organization the active one of the session; drop clears it. It answers the organization, or nil
 // for none. A user who is not a member of it gets a 403 and their active organization is cleared.
 func (s *Service) SetActive(ctx context.Context, c Caller, ref OrgRef, drop bool) (*Organization, error) {
-	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (setActiveResult, error) {
+	return runRefusable(ctx, s, func(ctx context.Context, tx db.Unscoped) (*Organization, error, error) {
 		return s.setActive(ctx, tx, c, ref, drop)
 	})
-	if err == nil && out.refusal != nil {
-		err = out.refusal
-	}
-	return out.org, err
 }
 
-// setActiveResult is what a switch of organization did: the organization, or a refusal that must still commit the
-// change it made (the active organization of a user who is not a member is cleared).
-type setActiveResult struct {
-	org     *Organization
-	refusal error
-}
-
-func (s *Service) setActive(ctx context.Context, tx db.Handle, c Caller, ref OrgRef, drop bool) (setActiveResult, error) {
+// setActive switches the organization of a session: the organization, or the refusal of runRefusable.
+func (s *Service) setActive(ctx context.Context, tx db.Handle, c Caller, ref OrgRef, drop bool) (*Organization, error, error) {
 	id := ref.ID
 	switch {
 	case drop:
 		if c.ActiveOrganizationID == "" {
-			return setActiveResult{}, nil
+			return nil, nil, nil
 		}
-		return setActiveResult{}, setActive(ctx, tx, c.SessionID, "")
+		return nil, nil, setActive(ctx, tx, c.SessionID, "")
 	case id == "" && ref.Slug == "":
 		if c.ActiveOrganizationID == "" {
-			return setActiveResult{}, nil
+			return nil, nil, nil
 		}
 		id = c.ActiveOrganizationID
 	case id == "":
 		o, err := lookup.Need[Organization](errOrgNotFound)(orgBySlug(ctx, tx, ref.Slug))
 		if err != nil {
-			return setActiveResult{}, err
+			return nil, nil, err
 		}
 		id = o.ID
 	}
 	if _, ok, err := memberOf(ctx, tx, c.UserID, id); err != nil || !ok {
 		if err != nil {
-			return setActiveResult{}, err
+			return nil, nil, err
 		}
-		return setActiveResult{refusal: errNotMember}, setActive(ctx, tx, c.SessionID, "")
+		return nil, errNotMember, setActive(ctx, tx, c.SessionID, "")
 	}
 	o, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, id))
 	if err != nil {
-		return setActiveResult{}, err
+		return nil, nil, err
 	}
-	return setActiveResult{org: &o}, setActive(ctx, tx, c.SessionID, o.ID)
+	return &o, nil, setActive(ctx, tx, c.SessionID, o.ID)
 }
 
 // Full is an organization with its members and invitations.
@@ -393,27 +398,18 @@ type Full struct {
 // GetFull returns an organization of the caller with its members and the invitations the caller may see; nil when
 // no organization is named and none is active.
 func (s *Service) GetFull(ctx context.Context, c Caller, ref OrgRef, membersLimit int32) (*Full, error) {
-	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (fullResult, error) {
+	return runRefusable(ctx, s, func(ctx context.Context, tx db.Unscoped) (*Full, error, error) {
 		o, found, err := s.pick(ctx, tx, c, ref)
 		if err != nil || !found {
-			return fullResult{}, err
+			return nil, nil, err
 		}
 		m, ok, err := memberOf(ctx, tx, c.UserID, o.ID)
 		if err != nil || !ok {
-			return fullResult{refusal: errNotMember}, s.clearIfNotMember(ctx, tx, c, err)
+			return nil, errNotMember, s.clearIfNotMember(ctx, tx, c, err)
 		}
 		full, err := s.loadFull(ctx, tx, o, m, membersLimit)
-		return fullResult{full: &full}, err
+		return &full, nil, err
 	})
-	if err == nil && out.refusal != nil {
-		err = out.refusal
-	}
-	return out.full, err
-}
-
-type fullResult struct {
-	full    *Full
-	refusal error
 }
 
 // clearIfNotMember clears the active organization of a session whose user is not a member of it, and passes err on.
@@ -447,24 +443,16 @@ func (s *Service) loadFull(ctx context.Context, tx db.Handle, o Organization, m 
 
 // GetOrganization returns an organization the caller belongs to; nil when none is named and none is active.
 func (s *Service) GetOrganization(ctx context.Context, c Caller, ref OrgRef) (*Organization, error) {
-	type result struct {
-		org     *Organization
-		refusal error
-	}
-	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (result, error) {
+	return runRefusable(ctx, s, func(ctx context.Context, tx db.Unscoped) (*Organization, error, error) {
 		o, found, err := s.pick(ctx, tx, c, ref)
 		if err != nil || !found {
-			return result{}, err
+			return nil, nil, err
 		}
 		if _, ok, err := memberOf(ctx, tx, c.UserID, o.ID); err != nil || !ok {
-			return result{refusal: errNotMember}, s.clearIfNotMember(ctx, tx, c, err)
+			return nil, errNotMember, s.clearIfNotMember(ctx, tx, c, err)
 		}
-		return result{org: &o}, nil
+		return &o, nil, nil
 	})
-	if err == nil && out.refusal != nil {
-		err = out.refusal
-	}
-	return out.org, err
 }
 
 // pick finds the organization a request names, else the active one; false when there is none to look for.

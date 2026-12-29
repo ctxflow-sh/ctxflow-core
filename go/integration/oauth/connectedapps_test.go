@@ -61,7 +61,7 @@ func (o *oauthSuite) connectedApps(t *testing.T) {
 			})
 		}
 	})
-	t.Run("is session only: service keys and personal tokens get 401 on list and revoke", o.appsSessionOnly)
+	t.Run("is session only: service keys and personal tokens get 403 FORBIDDEN on list and revoke", o.appsSessionOnly)
 }
 
 func (o *oauthSuite) appsLifecycle(t *testing.T, clientID string) {
@@ -187,8 +187,7 @@ func (o *oauthSuite) appsSessionOnly(t *testing.T) {
 			if route.method == http.MethodPost {
 				body = map[string]any{}
 			}
-			r := harness.API(t, o.s, c.Credential, route.method, route.path, body)
-			harness.Equal(t, c.Name+" "+route.method+" "+route.path, r.Status, http.StatusUnauthorized)
+			harness.AssertKeyNotAccepted(t, harness.API(t, o.s, c.Credential, route.method, route.path, body))
 		}
 	}
 }

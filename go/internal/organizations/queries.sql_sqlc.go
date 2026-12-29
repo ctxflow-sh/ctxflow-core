@@ -725,21 +725,20 @@ func (q *Queries) OrganizationIDsBySlug(ctx context.Context, slugs []string) ([]
 	return items, nil
 }
 
-const setInvitationStatus = `-- name: SetInvitationStatus :one
+const setPendingInvitationStatus = `-- name: SetPendingInvitationStatus :one
 UPDATE invitation SET status = $1
-WHERE id = $2 AND ($3::text IS NULL OR status = $3::text)
+WHERE id = $2 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, expires_at, created_at, inviter_id
 `
 
-type SetInvitationStatusParams struct {
-	Status     string
-	ID         string
-	FromStatus *string
+type SetPendingInvitationStatusParams struct {
+	Status string
+	ID     string
 }
 
-// Sets the status; with from_status it only changes an invitation that has it. No row when nothing changed.
-func (q *Queries) SetInvitationStatus(ctx context.Context, arg SetInvitationStatusParams) (Invitation, error) {
-	row := q.db.QueryRow(ctx, setInvitationStatus, arg.Status, arg.ID, arg.FromStatus)
+// Sets the status of a pending invitation. No row when it is not pending.
+func (q *Queries) SetPendingInvitationStatus(ctx context.Context, arg SetPendingInvitationStatusParams) (Invitation, error) {
+	row := q.db.QueryRow(ctx, setPendingInvitationStatus, arg.Status, arg.ID)
 	var i Invitation
 	err := row.Scan(
 		&i.ID,

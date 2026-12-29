@@ -20,12 +20,6 @@ const (
 	SignalTargetSystem Signal = "target-system"
 )
 
-// computedSignals are the signals this version computes, in the order the API lists them.
-var computedSignals = []Signal{
-	SignalAgentTurns, SignalIdentity, SignalTools, SignalRetrievalIDs, SignalItemMetadata, SignalItemHash,
-	SignalIndexWrites, SignalSourceReads,
-}
-
 // signalSpec is what a signal is and the integration that unlocks it.
 type signalSpec struct {
 	name       string
@@ -34,7 +28,7 @@ type signalSpec struct {
 
 // signalCatalog is the catalog of the signals the data views name.
 var signalCatalog = map[Signal]signalSpec{
-	SignalAgentTurns:   {"Turn", "Agent spans (OTel GenAI invoke_agent, OpenInference AGENT/CHAIN, ctxflow-otel agent.turn)"},
+	SignalAgentTurns:   {"Turn", "Agent spans (OTel GenAI invoke_agent, OpenInference AGENT, ctxflow-otel agent.turn)"},
 	SignalIdentity:     {"Identity", "session.id / gen_ai.conversation.id and user.id on the spans"},
 	SignalTools:        {"Tools", "Tool spans (execute_tool, OpenInference TOOL, ctxflow-otel tool calls)"},
 	SignalRetrievalIDs: {"Retrieval with IDs", "Retriever spans with document.id and score"},

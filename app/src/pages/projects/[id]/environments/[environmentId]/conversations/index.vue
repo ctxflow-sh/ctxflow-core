@@ -1,15 +1,22 @@
 <script setup lang="ts">
-/** Conversations of an environment: the range of the page and filters (issue, user, agent, document), keyset pagination and per-row issues. */
+/** Conversations of an environment: the range of the page and filters (issue, user, agent, prompt, document), keyset pagination and per-row issues. */
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
-import { useTitle } from "@vueuse/core";
+import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
+import {
+  RANGE_PARAMS,
+  omitParams,
+  pickParams,
+  stringParams,
+} from "@/lib/route-query";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
+import PromptFilter from "@/components/views/PromptFilter.vue";
 import Panel from "@/components/views/Panel.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -34,11 +41,27 @@ import {
   listConversationsOptions,
   listEnvironmentAgentsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import type { AnalyticsConversationSummaryBody as ConversationSummary } from "@/generated/api/types.gen";
+import SendToQueue from "@/components/queues/SendToQueue.vue";
+import type { TurnSelection } from "@/lib/queues";
+import ScoreFilter from "@/components/scores/ScoreFilter.vue";
+import SearchingOlder from "@/components/scores/SearchingOlder.vue";
+import { useContinuedPage } from "@/composables/useContinuedPage";
+import {
+  parseScoreFilter,
+  scoreFilterParams,
+  scoreFilterQuery,
+} from "@/lib/scores";
+import { listConversations } from "@/generated/api/sdk.gen";
+import type {
+  AnalyticsConversationPageBody as ConversationPage,
+  AnalyticsConversationSummaryBody as ConversationSummary,
+} from "@/generated/api/types.gen";
 
 const PAGE_SIZE = 20;
 
 const view = useEnvironmentView();
+/** From the width where the toolbar shows its filters in the row; below it the sheet has the prompt filter. */
+const wide = useMediaQuery("(min-width: 768px)");
 useTitle(() => `Conversations · ${view.environmentName.value} · ctxflow`);
 
 const route = useRoute();
@@ -54,16 +77,20 @@ function fromQuery(): Filters {
     dateMode: param("dateMode") === "active" ? "active" : "started",
     issue: issueSlugOf(param("issue")),
     document: param("document"),
+    score: parseScoreFilter(param),
+    prompt: param("prompt"),
+    promptVersion:
+      param("prompt") === "" ? null : versionOf(param("promptVersion")),
   };
+}
+/** A version of the URL; null for any, and for text that is not a version number. */
+function versionOf(text: string): number | null {
+  const version = /^[1-9]\d*$/.test(text) ? Number(text) : null;
+  return version !== null && version <= 2_147_483_647 ? version : null;
 }
 /** The range params of the URL: a filter change keeps the range of the page. */
 function rangeParams(): Record<string, string> {
-  const q: Record<string, string> = {};
-  for (const key of ["range", "from", "to"]) {
-    const v = param(key);
-    if (v !== "") q[key] = v;
-  }
-  return q;
+  return pickParams(RANGE_PARAMS, (key) => param(key) || undefined);
 }
 /** The URL query of a filter set (empty values left out); no cursor: a filter change starts at the newest page. */
 function toQuery(f: Filters): Record<string, string> {
@@ -73,15 +100,9 @@ function toQuery(f: Filters): Record<string, string> {
   if (f.dateMode !== "started") q.dateMode = f.dateMode;
   if (f.issue !== null) q.issue = f.issue;
   if (f.document !== "") q.document = f.document;
-  return q;
-}
-/** The string params of the URL query: what the way back from a turn restores. */
-function stringParams(): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(route.query).flatMap(([k, v]) =>
-      typeof v === "string" ? [[k, v]] : [],
-    ),
-  );
+  if (f.prompt !== "") q.prompt = f.prompt;
+  if (f.promptVersion !== null) q.promptVersion = String(f.promptVersion);
+  return { ...q, ...scoreFilterQuery(f.score) };
 }
 /** The user filter needs end-user identity: without it the field is disabled, cleared and never sent (known once the environment loaded). */
 const userDisabled = computed(
@@ -95,17 +116,23 @@ const sameFilters = (a: Filters, b: Filters): boolean =>
 watch(
   () => route.query,
   () => {
-    listQuery.value = stringParams();
+    listQuery.value = stringParams(route.query);
     const next = fromQuery();
     if (!sameFilters(next, filters.value)) filters.value = next;
   },
 );
-/** A filter change goes to the URL and drops the cursor (back to the newest page). */
+/**
+ * A filter change goes to the URL and drops the cursor (back to the newest page). A change of the score
+ * filter is a history entry of its own, so Back undoes it.
+ */
 watch(
   filters,
   (f) => {
-    if (sameFilters(f, fromQuery())) return;
-    void router.replace({ query: toQuery(f) });
+    const shown = fromQuery();
+    if (sameFilters(f, shown)) return;
+    const scoreChanged =
+      JSON.stringify(f.score) !== JSON.stringify(shown.score);
+    void router[scoreChanged ? "push" : "replace"]({ query: toQuery(f) });
   },
   { deep: true },
 );
@@ -115,9 +142,7 @@ watch(
   (disabled) => {
     if (disabled && param("user") !== "") {
       void router.replace({
-        query: Object.fromEntries(
-          Object.entries(route.query).filter(([k]) => k !== "user"),
-        ),
+        query: omitParams(route.query, (k) => k === "user"),
       });
     }
   },
@@ -139,7 +164,7 @@ const { data: agents } = useWindowRead(reads, {
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
 const pager = useUrlCursor("cursor");
 const cursor = pager.cursor;
-listQuery.value = stringParams();
+listQuery.value = stringParams(route.query);
 /** The filters the list and the issue counts share (the URL's `issue` is the API's `kind`, so not here). */
 const sliceQuery = computed(() => ({
   user:
@@ -150,26 +175,59 @@ const sliceQuery = computed(() => ({
   ...view.range.value,
   dateMode: filters.value.dateMode,
   document: filters.value.document === "" ? undefined : filters.value.document,
+  ...scoreFilterParams(filters.value.score),
 }));
+/** The list's query: the slice, its page size and the issue. */
+const listParams = computed(() => ({
+  limit: PAGE_SIZE,
+  kind:
+    filters.value.issue === null ? undefined : ISSUES[filters.value.issue].kind,
+  ...sliceQuery.value,
+  // Only the list takes the prompt: the issue counts and the queues have no such filter.
+  promptName: filters.value.prompt === "" ? undefined : filters.value.prompt,
+  promptVersion: filters.value.promptVersion ?? undefined,
+}));
+/** The filters of the list as the queues take them: they have no score filter and no prompt filter. */
+function queueSelection(): TurnSelection {
+  const { user, agent, document, dateMode, from, to } = sliceQuery.value;
+  const { kind } = listParams.value;
+  return {
+    conversations: {
+      from,
+      to,
+      dateMode,
+      ...(user === undefined ? {} : { user }),
+      ...(agent === undefined ? {} : { agent }),
+      ...(document === undefined ? {} : { document }),
+      ...(kind === undefined ? {} : { kind }),
+    },
+  };
+}
 const {
-  data: page,
+  data: firstPage,
   error,
   refresh,
 } = useWindowRead(reads, {
   query: () =>
     listConversationsOptions({
       path: { environmentId: view.environmentId },
-      query: {
-        limit: PAGE_SIZE,
-        cursor: cursor.value,
-        kind:
-          filters.value.issue === null
-            ? undefined
-            : ISSUES[filters.value.issue].kind,
-        ...sliceQuery.value,
-      },
+      query: { ...listParams.value, cursor: cursor.value },
     }),
 });
+/** A filtered page with nothing on it yet is read on until it has some. */
+const continued = useContinuedPage<ConversationPage>(firstPage, {
+  key: () => JSON.stringify([listParams.value, cursor.value]),
+  read: async (next, signal) =>
+    (
+      await listConversations({
+        path: { environmentId: view.environmentId },
+        query: { ...listParams.value, cursor: next },
+        signal,
+        throwOnError: true,
+      })
+    ).data,
+});
+const page = continued.page;
 const {
   data: issueCounts,
   error: countsError,
@@ -190,12 +248,20 @@ async function recheck(): Promise<void> {
   await view.recheck();
 }
 
+/** The filters in use that "Send to queue" cannot take, by name. */
+const unqueueable = computed(() => [
+  ...(filters.value.score === null ? [] : ["score"]),
+  ...(filters.value.prompt === "" ? [] : ["prompt"]),
+]);
+
 /** The filters other than the issue chip: what "Only <issue>" drops. */
 const otherFilters = computed(
   () =>
     filters.value.principalRef !== "" ||
     filters.value.agentId !== null ||
-    filters.value.document !== "",
+    filters.value.document !== "" ||
+    filters.value.prompt !== "" ||
+    filters.value.score !== null,
 );
 const filtered = computed(
   () => otherFilters.value || filters.value.issue !== null,
@@ -231,6 +297,7 @@ const showPagination = computed(
     page.value !== null &&
     page.value !== undefined &&
     !(issueSpec.value && issueUnavailable.value) &&
+    !(continued.pending.value && !pager.hasNewer.value) &&
     (rows.value.length > 0 ||
       ((filtered.value || pager.hasNewer.value) &&
         missingIdentity.value.length === 0)),
@@ -250,7 +317,16 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
         @select="view.setRange"
         @apply="view.setCustomRange"
       />
-      <ViewHeader title="Conversations" />
+      <ViewHeader title="Conversations">
+        <SendToQueue
+          :project-id="view.projectId"
+          :environment-id="view.environmentId"
+          :selection="queueSelection"
+          what="the turns of the conversations that match the range and the filters"
+          :blocked="unqueueable.length > 0"
+          describedby="queue-add-blocked"
+        />
+      </ViewHeader>
       <EnvironmentGate
         :state="view.state.value"
         :loading="loading"
@@ -268,16 +344,37 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
           :missing="missing"
         />
         <Toolbar :active-count="activeFilters">
+          <template #leading>
+            <ScoreFilter v-model="filters.score" :project-id="view.projectId" />
+            <!-- At the start of the row, as the score filter: a chip must show without scrolling. -->
+            <PromptFilter
+              v-if="wide"
+              v-model="filters"
+              :project-id="view.projectId"
+            />
+          </template>
           <template #filters="{ inSheet }">
             <ConversationFilters
               v-model="filters"
               :issue-counts="issueCounts ?? null"
               :agents="agents ?? []"
               :disabled="{ user: userDisabled }"
+              :project-id="view.projectId"
               :in-sheet="inSheet"
             />
           </template>
         </Toolbar>
+        <p
+          v-if="unqueueable.length > 0"
+          id="queue-add-blocked"
+          class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+          data-testid="queue-add-blocked"
+        >
+          "Send to queue" cannot take the {{ unqueueable.join(" or the ") }}
+          filter. Remove
+          {{ unqueueable.length > 1 ? "those filters" : "that filter" }} to send
+          these turns to a queue.
+        </p>
         <ViewError
           v-if="countsError"
           class="mx-3 mt-3"
@@ -313,6 +410,14 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
               :rows="rows"
               :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
             />
+            <SearchingOlder
+              v-else-if="continued.pending.value"
+              noun="conversations"
+              :searching="continued.searching.value"
+              :failed="continued.error.value !== null"
+              @stop="continued.stop()"
+              @resume="continued.resume()"
+            />
             <PlainUnavailable
               v-else-if="missingIdentity.length > 0"
               class="m-3"
@@ -339,7 +444,8 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
                   issueSpec === null
                     ? "matches these filters"
                     : `with ${issueSpec.label.toLowerCase()} for these filters`
-                }}.
+                }}
+                in this range.
               </p>
               <div class="flex flex-wrap justify-center gap-4 text-sm">
                 <RouterLink
@@ -364,7 +470,7 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
             noun="conversations"
             :shown="rows.length"
             :has-newer="pager.hasNewer.value"
-            :has-older="nextCursor !== null"
+            :has-older="!continued.pending.value && nextCursor !== null"
             :busy="loading.busy.value"
             @newer="newerPage"
             @older="older"

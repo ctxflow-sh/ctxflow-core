@@ -34,24 +34,29 @@ const activateMutation = useMutation(activateLicenseMutation());
 const state = ref<ActivationState>("loading");
 const plan = ref<string | null>(null);
 const current = ref<CurrentLicense | null>(null);
+const accountUrl = ref<string | null>(null);
 /** The token waiting for the admin's confirmation (kept in memory only). */
 const pendingToken = ref<string | null>(null);
 
-/** A reload after success has no token: the page shows success when the instance is active. */
-async function showCurrentStatus(): Promise<void> {
+/**
+ * No token to confirm (a reload, a link without its fragment, or one already used): nothing was
+ * activated here, so the page says so and shows the license the instance holds.
+ */
+async function showNoToken(): Promise<void> {
   try {
     const status = await queryClient.query(getLicenseStatusOptions());
-    plan.value = status.plan;
-    state.value = status.state === "active" ? "success" : "invalid";
+    current.value = { state: status.state, plan: status.plan, exp: status.exp };
+    accountUrl.value = status.canManage ? status.accountUrl : null;
   } catch {
-    state.value = "invalid";
+    current.value = null;
   }
+  state.value = "no-token";
 }
 
 onMounted(async () => {
   const token = takeActivationToken();
   if (token === null || token.trim() === "") {
-    await showCurrentStatus();
+    await showNoToken();
     return;
   }
   try {
@@ -60,6 +65,7 @@ onMounted(async () => {
       state.value = "forbidden";
       return;
     }
+    accountUrl.value = status.accountUrl;
     askToConfirm(token, status);
   } catch (e) {
     state.value = activationFailure(e);
@@ -95,6 +101,8 @@ async function confirm(): Promise<void> {
       queryClient.invalidateQueries({
         queryKey: operationKey("getEntitlements"),
       }),
+      // The usage notices depend on the plan.
+      queryClient.invalidateQueries({ queryKey: operationKey("getUsage") }),
     ]);
   } catch (e) {
     if (errorReason(e) === "replace_required") {
@@ -130,6 +138,7 @@ function cancel(): void {
         :state="state"
         :plan="plan"
         :current="current"
+        :account-url="accountUrl"
         @action="router.push('/license')"
         @confirm="confirm"
         @cancel="cancel"

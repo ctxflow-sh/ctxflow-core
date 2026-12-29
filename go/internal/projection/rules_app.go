@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
@@ -50,6 +51,10 @@ type structure struct {
 	serviceName *string
 	// isModelCall says the span is a model call (`ctxflow.llm.operation`): not a call it makes.
 	isModelCall bool
+	// name is the span name.
+	name string
+	// lostAttributes says the span arrived without some of its attributes.
+	lostAttributes bool
 }
 
 const (
@@ -109,7 +114,7 @@ func first(a *Attributes, keys ...string) *string {
 
 // portOf is the call port, when it holds an integer from 0 to 65535.
 func portOf(a *Attributes) *int {
-	if n, ok := a.number(semconv.CallPort); ok && isSafeInteger(n) && n >= 0 && n <= 65535 {
+	if n, ok := a.number(semconv.CallPort); ok && jsnum.IsSafeInteger(n) && n >= 0 && n <= 65535 {
 		return new(int(n))
 	}
 	return nil
@@ -159,13 +164,6 @@ func declaredOf(a *Attributes) (declaredOp, graphqlType string) {
 	return declaredOp, graphqlType
 }
 
-func nilIfEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 func statusOfCall(failed bool) string {
 	if failed {
 		return "error"
@@ -175,7 +173,7 @@ func statusOfCall(failed bool) string {
 
 // integerCode is a status code that is an integer from lo, as a column.
 func integerCode(a *Attributes, lo int) *int {
-	if n, ok := a.number(semconv.CallStatusCode); ok && isSafeInteger(n) && n >= float64(lo) {
+	if n, ok := a.number(semconv.CallStatusCode); ok && jsnum.IsSafeInteger(n) && n >= float64(lo) {
 		return new(int(n))
 	}
 	return nil
@@ -191,9 +189,9 @@ func httpCall(a *Attributes, failed bool) call {
 	var target *string
 	switch {
 	case template != nil:
-		target = nilIfEmpty(operationaccess.SafeTarget(*template))
+		target = ptrx.NilIfZero(operationaccess.SafeTarget(*template))
 	case path != nil:
-		target = nilIfEmpty(operationaccess.SafeTarget(*path))
+		target = ptrx.NilIfZero(operationaccess.SafeTarget(*path))
 	}
 	var derived *string
 	if template == nil && target != nil {
@@ -213,12 +211,12 @@ func httpCall(a *Attributes, failed bool) call {
 		protocol: "http", side: "client", operation: method, scheme: first(a, semconv.CallScheme),
 		host: first(a, semconv.CallHost), port: portOf(a), target: target, targetTemplate: targetTemplate,
 		templateDerived: derivedTemplate, statusCode: integerCode(a, 0), status: statusOfCall(failed),
-		declaredOp: nilIfEmpty(declaredOp), graphqlType: nilIfEmpty(graphqlType), access: access, accessBasis: basis,
+		declaredOp: ptrx.NilIfZero(declaredOp), graphqlType: ptrx.NilIfZero(graphqlType), access: access, accessBasis: basis,
 	}
 }
 
 func dbCall(a *Attributes, failed bool) call {
-	verb := nilIfEmpty(operationaccess.DBVerb(ptrx.Or(first(a, semconv.CallOperation))))
+	verb := ptrx.NilIfZero(operationaccess.DBVerb(ptrx.Or(first(a, semconv.CallOperation))))
 	target := first(a, semconv.CallTarget)
 	declaredOp, graphqlType := declaredOf(a)
 	access, basis := operationaccess.Derive(operationaccess.Input{
@@ -229,7 +227,7 @@ func dbCall(a *Attributes, failed bool) call {
 		port: portOf(a),
 		// A table needs no template: it is its own group key.
 		target: target, targetTemplate: target, status: statusOfCall(failed),
-		declaredOp: nilIfEmpty(declaredOp), graphqlType: nilIfEmpty(graphqlType), access: access, accessBasis: basis,
+		declaredOp: ptrx.NilIfZero(declaredOp), graphqlType: ptrx.NilIfZero(graphqlType), access: access, accessBasis: basis,
 	}
 }
 
@@ -259,7 +257,7 @@ func mcpCall(a *Attributes, s structure, method string, failed bool) call {
 	}
 	var target *string
 	if resource := first(a, semconv.CallTarget); resource != nil {
-		target = nilIfEmpty(operationaccess.SafeTarget(*resource))
+		target = ptrx.NilIfZero(operationaccess.SafeTarget(*resource))
 	}
 	declaredOp, graphqlType := declaredOf(a)
 	access, basis := operationaccess.Derive(operationaccess.Input{
@@ -268,7 +266,7 @@ func mcpCall(a *Attributes, s structure, method string, failed bool) call {
 	return call{
 		protocol: "mcp", side: side, pairID: mcpPairID(a), operation: &method, host: first(a, semconv.CallHost),
 		port: portOf(a), target: target, serverName: serverName, status: statusOfCall(failed),
-		declaredOp: nilIfEmpty(declaredOp), graphqlType: nilIfEmpty(graphqlType), access: access, accessBasis: basis,
+		declaredOp: ptrx.NilIfZero(declaredOp), graphqlType: ptrx.NilIfZero(graphqlType), access: access, accessBasis: basis,
 		protocolCall: operationaccess.IsMCPProtocolMethod(method),
 	}
 }
@@ -343,11 +341,11 @@ func requestOf(kind string, a *Attributes) requestFacts {
 	}
 	facts := requestFacts{protocol: new("http"), operation: new(sliceUTF16(operationaccess.ToUpperJS(*method), 16))}
 	if raw != nil {
-		if target := nilIfEmpty(operationaccess.SafeTarget(*raw)); target != nil {
+		if target := ptrx.NilIfZero(operationaccess.SafeTarget(*raw)); target != nil {
 			facts.target = new(sliceUTF16(*target, maxTarget))
 		}
 	}
-	if n, ok := a.number(semconv.CallStatusCode); ok && isSafeInteger(n) && n >= 100 && n <= 599 {
+	if n, ok := a.number(semconv.CallStatusCode); ok && jsnum.IsSafeInteger(n) && n >= 100 && n <= 599 {
 		facts.statusCode = new(int(n))
 	}
 	return facts
@@ -390,7 +388,7 @@ func appColumnsOf(a *Attributes, s structure) (columns appColumns, pairID *strin
 		}
 	}
 	if columns.AppGraphqlType == nil {
-		columns.AppGraphqlType = nilIfEmpty(operationaccess.ParseGraphQLType(ptrx.Or(first(a, semconv.CallGraphqlType))))
+		columns.AppGraphqlType = ptrx.NilIfZero(operationaccess.ParseGraphQLType(ptrx.Or(first(a, semconv.CallGraphqlType))))
 	}
 	return columns, pairID
 }

@@ -13,9 +13,15 @@ defineProps<{
   state: ActivationState;
   plan?: string | null;
   current?: CurrentLicense | null;
+  /** Account page of the ctxflow hub, where a new activation link is made. */
+  accountUrl?: string | null;
 }>();
 
 const emit = defineEmits<{ action: []; confirm: []; cancel: [] }>();
+
+/** A link that no longer works: the way on is a new one, made on the hub. */
+const NEW_LINK =
+  "The link was already used, has expired or is incomplete. Create a new activation link on the license page of the ctxflow hub.";
 
 const ERRORS: Record<
   Exclude<ActivationState, "loading" | "confirm" | "success">,
@@ -23,7 +29,7 @@ const ERRORS: Record<
 > = {
   invalid: {
     title: "This link is not valid",
-    body: "The token was not accepted. Use the latest email, or enter the key by hand.",
+    body: NEW_LINK,
     action: "Open license page",
   },
   full: {
@@ -41,9 +47,24 @@ const ERRORS: Record<
     body: "Only an instance administrator can activate a license. Sign in with an administrator account, then open the link again.",
     action: "Open license page",
   },
+  "no-token": {
+    title: "Nothing to activate",
+    body: NEW_LINK,
+    action: "Open license page",
+  },
   network: {
-    title: "Cannot reach the license server",
-    body: "Check the connection of this instance. For air-gapped setups, paste a certificate instead.",
+    title: "Cannot reach the ctxflow hub",
+    body: "Check CTXFLOW_HUB_URL and the outbound network of the server. For air-gapped setups, paste a certificate instead.",
+    action: "Try again",
+  },
+  busy: {
+    title: "Another request is in progress",
+    body: "Try again in a moment.",
+    action: "Try again",
+  },
+  failed: {
+    title: "Activation failed",
+    body: "Something went wrong. Try again.",
     action: "Try again",
   },
 };
@@ -66,7 +87,9 @@ const ERRORS: Record<
               ? 'text-muted-foreground'
               : state === 'confirm'
                 ? 'text-warning'
-                : 'text-destructive'
+                : state === 'no-token'
+                  ? 'text-muted-foreground'
+                  : 'text-destructive'
         "
       >
         <Loader v-if="state === 'loading'" class="size-5 animate-spin" />
@@ -88,7 +111,7 @@ const ERRORS: Record<
       <p class="text-sm text-muted-foreground">
         {{
           state === "loading"
-            ? "Contacting the license server."
+            ? "Contacting the ctxflow hub."
             : state === "confirm"
               ? "A link asked to activate a license on this instance. Activate it only if you expect it and trust where the link came from."
               : state === "success"
@@ -98,24 +121,42 @@ const ERRORS: Record<
                 : ERRORS[state].body
         }}
       </p>
+      <a
+        v-if="accountUrl && (state === 'invalid' || state === 'no-token')"
+        :href="accountUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-sm text-primary underline-offset-4 hover:underline"
+        data-testid="activate-hub"
+        >Open the ctxflow hub</a
+      >
     </div>
     <div
-      v-if="state === 'confirm'"
+      v-if="state === 'confirm' || (state === 'no-token' && current)"
       class="flex flex-col gap-3 px-6 pt-4 text-sm"
     >
       <p
         v-if="current && current.state !== 'unlicensed'"
-        class="rounded-md border border-warning p-3 text-left"
-        data-testid="activate-replaces"
+        class="rounded-md border p-3 text-left"
+        :class="state === 'confirm' ? 'border-warning' : 'border-border'"
+        :data-testid="
+          state === 'confirm' ? 'activate-replaces' : 'activate-current'
+        "
       >
-        This instance already has a license: plan
+        {{
+          state === "confirm"
+            ? "This instance already has a license: plan"
+            : "Current license: plan"
+        }}
         <strong data-testid="activate-current-plan">{{
           current.plan ?? "unknown"
         }}</strong>
         ({{ STATE_LABEL[current.state].toLowerCase()
         }}<template v-if="current.exp !== null"
           >, expires {{ formatEpochDay(current.exp) }}</template
-        >). Activating replaces it.
+        >).<template v-if="state === 'confirm'">
+          Activating replaces it.</template
+        >
       </p>
       <p v-else class="text-muted-foreground" data-testid="activate-no-current">
         This instance has no license yet.

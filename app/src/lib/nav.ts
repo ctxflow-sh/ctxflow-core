@@ -8,7 +8,10 @@ import type { Component } from "vue";
 import {
   Activity,
   ArrowLeftRight,
+  Bell,
   BookOpen,
+  CircleDollarSign,
+  ClipboardCheck,
   Database,
   FileText,
   FolderKanban,
@@ -19,6 +22,7 @@ import {
   ListTree,
   MessageCircle,
   MessagesSquare,
+  NotebookPen,
   Radio,
   RefreshCw,
   ShieldCheck,
@@ -30,6 +34,7 @@ import {
   Workflow,
   Wrench,
 } from "@lucide/vue";
+import type { Permissions } from "#shared/access";
 import { DOCS } from "#shared/docs";
 
 interface EnvironmentNavItem {
@@ -53,7 +58,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
   {
     label: null,
     items: [
-      { id: "health", segment: "", label: "Health", icon: HeartPulse },
+      { id: "health", segment: "", label: "Overview", icon: HeartPulse },
       {
         id: "data-received",
         segment: "data-received",
@@ -87,6 +92,13 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         label: "Context quality",
         icon: Gauge,
       },
+      { id: "evals", segment: "evals", label: "Evals", icon: ClipboardCheck },
+      {
+        id: "prompts",
+        segment: "prompts",
+        label: "Prompts",
+        icon: NotebookPen,
+      },
     ],
   },
   {
@@ -111,7 +123,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
 export const ENVIRONMENT_SETTINGS_NAV: EnvironmentNavItem = {
   id: "settings",
   segment: "settings",
-  label: "Environment settings",
+  label: "Environment",
   icon: SlidersHorizontal,
 };
 
@@ -127,16 +139,49 @@ interface ProjectNavItem {
   segment: string;
   label: string;
   icon: Component;
+  /** Listed only for a role that allows this. */
+  permission: Permissions;
 }
 
-/** Pages of a project that are not an environment view (owner and admin only). */
+/** Pages of a project that are not an environment view, listed in the sidebar. */
 export const PROJECT_NAV: readonly ProjectNavItem[] = [
   {
     id: "end-users",
     segment: "end-users",
     label: "End-user data",
     icon: UserX,
+    permission: { project: ["erase"] },
   },
+];
+
+/** Evaluation settings of the project: listed in the user menu, next to the environment settings. */
+export const EVALS_SETTINGS_NAV: ProjectNavItem = {
+  id: "evals-settings",
+  segment: "settings/evals",
+  label: "Evals",
+  icon: ClipboardCheck,
+  permission: { llmConnection: ["read"] },
+};
+
+/** Model prices of the project: listed in the user menu, after the evals settings. */
+export const MODEL_PRICES_SETTINGS_NAV: ProjectNavItem = {
+  id: "model-prices-settings",
+  segment: "settings/model-prices",
+  label: "Model prices",
+  icon: CircleDollarSign,
+  permission: { modelPrice: ["read"] },
+};
+
+/** The settings of a project, in the order of the user menu. */
+export const PROJECT_SETTINGS_NAV: readonly ProjectNavItem[] = [
+  EVALS_SETTINGS_NAV,
+  MODEL_PRICES_SETTINGS_NAV,
+];
+
+/** Every page of a project that the sidebar can mark. */
+const PROJECT_PAGES: readonly ProjectNavItem[] = [
+  ...PROJECT_NAV,
+  ...PROJECT_SETTINGS_NAV,
 ];
 
 /** Path of a project page. */
@@ -144,10 +189,8 @@ export function projectPath(projectId: string, segment: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${segment}`;
 }
 
-interface LinkNavItem {
+export interface LinkNavItem {
   id: string;
-  /** Listed only when the server reports a license source (`licenseSource` of `GET /api/v1/entitlements`). */
-  licenseOnly?: boolean;
   href: string;
   label: string;
   icon: Component;
@@ -179,7 +222,6 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
     href: "/license",
     label: "License",
     icon: ShieldCheck,
-    licenseOnly: true,
   },
 ];
 
@@ -191,9 +233,15 @@ export const DEMO_NAV: LinkNavItem = {
   icon: MessageCircle,
 };
 
-/** Account links, in the user menu of the sidebar footer. */
+/** Account links, in the user menus. */
 export const ACCOUNT_NAV: readonly LinkNavItem[] = [
   { id: "account", href: "/account", label: "Account", icon: UserRound },
+  {
+    id: "notifications",
+    href: "/notifications",
+    label: "Notifications",
+    icon: Bell,
+  },
   { id: "docs", href: DOCS.home, label: "Docs", icon: BookOpen },
 ];
 
@@ -217,7 +265,7 @@ export function environmentKeysPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the project page (End-user data), else the organization, account or demo page, else "projects"
+ * else the project page (End-user data, settings of the project), else the organization, account or demo page, else "projects"
  * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
@@ -233,8 +281,12 @@ export function activeNavId(
     if (segment === "turns") return override ?? "conversations";
     return ENVIRONMENT_NAV.find((i) => i.segment === segment)?.id ?? null;
   }
-  const projectPage = /^\/projects\/[^/]+\/([^/]+)/.exec(path);
-  const projectItem = PROJECT_NAV.find((i) => i.segment === projectPage?.[1]);
+  const projectPage = /^\/projects\/[^/]+\/(.+?)\/?$/.exec(path)?.[1];
+  // A page with tabs has an address for each, under its own.
+  const projectItem = PROJECT_PAGES.find(
+    (i) =>
+      projectPage === i.segment || projectPage?.startsWith(`${i.segment}/`),
+  );
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";

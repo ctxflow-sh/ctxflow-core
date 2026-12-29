@@ -1,24 +1,24 @@
 <script setup lang="ts">
-/** Context quality of an environment (route `/usage`): stale and delivered context, issues by kind and trace quality. */
-import EdgePage from "@/components/app/EdgePage.vue";
+/** Context quality of an environment (route `/usage`): stale, delivered and discarded context, issues by kind and trace quality. */
 import { useTitle } from "@vueuse/core";
-import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import { useKeysetPager } from "@/composables/useKeysetPager";
+import { usePagerRange } from "@/composables/usePagerRange";
+import { computed } from "vue";
+import EnvironmentViewPage from "@/components/views/EnvironmentViewPage.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import UsageSkeleton from "@/components/views/skeletons/UsageSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
-import ViewHeader from "@/components/views/ViewHeader.vue";
-import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   getDeliveredContextOptions,
   getEnvironmentMetricsOptions,
   getOmissionSummaryOptions,
+  getSelectionStepsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
@@ -60,6 +60,26 @@ const {
     }),
 });
 
+const stepsPager = useKeysetPager();
+const {
+  data: selections,
+  error: selectionsError,
+  refresh: refreshSelections,
+} = useWindowRead(reads, {
+  query: () =>
+    getSelectionStepsOptions({
+      path: { environmentId: env.environmentId },
+      query: { cursor: stepsPager.cursor.value, ...env.callWindow.value },
+    }),
+});
+// The steps are read over at most 30 days; the other figures of the page cover the whole range.
+const stepsNote = computed(() => env.windowNote("this panel shows"));
+usePagerRange(reads, stepsPager);
+function olderSteps(): void {
+  const next = selections.value?.result.value?.nextCursor;
+  if (next) stepsPager.older(next);
+}
+
 // Conversations with each issue: the bars of the issue rows. A conversation counts when it has
 // activity in the range, the same slice the issue rows open in Conversations.
 const {
@@ -76,6 +96,7 @@ env.refreshWhenReady(
   refreshMetrics,
   refreshOmissions,
   refreshDelivered,
+  refreshSelections,
   refreshCounts,
 );
 async function retry(): Promise<void> {
@@ -83,62 +104,52 @@ async function retry(): Promise<void> {
     refreshMetrics(),
     refreshOmissions(),
     refreshDelivered(),
+    refreshSelections(),
     refreshCounts(),
   ]);
 }
 </script>
 
 <template>
-  <EnvironmentBoundary :env="env">
-    <EdgePage>
-      <RangePicker
-        :preset="env.rangePreset.value"
-        :range="env.range.value"
-        v-bind="loading.picker.value"
-        @select="env.setRange"
-        @apply="env.setCustomRange"
-      />
-      <ViewHeader title="Context quality">
-        <Badge variant="outline" class="max-xl:hidden">All agents</Badge>
-      </ViewHeader>
-      <EnvironmentGate
-        :state="env.state.value"
-        :loading="loading"
+  <EnvironmentViewPage :env="env" :loading="loading" title="Context quality">
+    <template #header>
+      <Badge variant="outline" class="max-xl:hidden">All agents</Badge>
+    </template>
+    <ViewError
+      v-if="metricsError || omissionsError || deliveredError || selectionsError"
+      class="m-4"
+      what="the usage figures"
+      @retry="retry"
+    />
+    <UsageSkeleton
+      v-else-if="
+        loading.skeleton.value &&
+        !(metrics && omissions && delivered && selections)
+      "
+    />
+    <BusyRegion
+      v-else-if="metrics && omissions && delivered && selections"
+      v-bind="loading.region.value"
+      class="flex flex-col"
+    >
+      <UsageOverview
+        :metrics="metrics"
+        :omissions="omissions"
+        :delivered="delivered"
+        :selections="selections"
+        :steps-note="stepsNote"
+        :has-newer-steps="stepsPager.hasNewer.value"
+        :busy="loading.busy.value"
         :caps="env.caps.value"
-        :keys-href="env.keysHref"
-        :keys="env.keys.value"
-        @check="env.recheck"
-      >
-        <ViewError
-          v-if="metricsError || omissionsError || deliveredError"
-          class="m-4"
-          what="the usage figures"
-          @retry="retry"
-        />
-        <UsageSkeleton
-          v-else-if="
-            loading.skeleton.value && !(metrics && omissions && delivered)
-          "
-        />
-        <BusyRegion
-          v-else-if="metrics && omissions && delivered"
-          v-bind="loading.region.value"
-          class="flex flex-col"
-        >
-          <UsageOverview
-            :metrics="metrics"
-            :omissions="omissions"
-            :delivered="delivered"
-            :caps="env.caps.value"
-            :issue-counts="issueCounts ?? null"
-            :counts-failed="countsError !== undefined && countsError !== null"
-            :range="env.range.value"
-            :conversations-path="env.pathOf('conversations')"
-            :documents-path="env.pathOf('documents')"
-            @retry-counts="refreshCounts()"
-          />
-        </BusyRegion>
-      </EnvironmentGate>
-    </EdgePage>
-  </EnvironmentBoundary>
+        :issue-counts="issueCounts ?? null"
+        :counts-failed="countsError !== undefined && countsError !== null"
+        :range="env.range.value"
+        :conversations-path="env.pathOf('conversations')"
+        :documents-path="env.pathOf('documents')"
+        @newer-steps="stepsPager.newer()"
+        @older-steps="olderSteps"
+        @retry-counts="refreshCounts()"
+      />
+    </BusyRegion>
+  </EnvironmentViewPage>
 </template>

@@ -66,13 +66,22 @@ func newServer(a *api.API, version string, tools []api.Tool, r *http.Request) *g
 			Name:        info.ID,
 			Description: describe(info.Summary, info.Description, info.MCP.Description),
 			InputSchema: t.InputSchema,
-			Annotations: &gosdk.ToolAnnotations{ReadOnlyHint: info.Method == http.MethodGet},
+			Annotations: annotations(info),
 		}, func(_ context.Context, req *gosdk.CallToolRequest) (*gosdk.CallToolResult, error) {
 			return call(a, r, info.ID, req.Params.Arguments), nil
 		})
 	}
 	server.AddReceivingMiddleware(unknownTool(known))
 	return server
+}
+
+// annotations tell the client what a tool does: a GET only reads; any other method says whether it is destructive,
+// which the protocol assumes when it is not said.
+func annotations(info api.Info) *gosdk.ToolAnnotations {
+	if info.Method == http.MethodGet {
+		return &gosdk.ToolAnnotations{ReadOnlyHint: true}
+	}
+	return &gosdk.ToolAnnotations{DestructiveHint: &info.Destructive}
 }
 
 // unknownTool answers a call to a tool the server does not have as a NOT_FOUND tool error, instead of the protocol error the SDK would send.

@@ -47,6 +47,16 @@ func (g *Group) Detached(parent context.Context, timeout time.Duration) (context
 	return ctx, func() { stop(); cancel() }
 }
 
+// Spawn runs a best-effort task that outlives the request of parent: Go with the context of Detached. It returns at
+// once.
+func (g *Group) Spawn(parent context.Context, timeout time.Duration, fn func(ctx context.Context)) {
+	ctx, cancel := g.Detached(parent, timeout)
+	g.Go(func() {
+		defer cancel()
+		fn(ctx)
+	})
+}
+
 // Go runs fn in a new goroutine that Wait accounts for.
 func (g *Group) Go(fn func()) {
 	g.mu.Lock()

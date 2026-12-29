@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -50,14 +51,19 @@ type wantedKinds struct {
 	NoRetrieval, Failed, Stale bool
 }
 
-// omissionWindow is the window of a read: from raised to the retention floor, and to.
-type omissionWindow struct {
+// agentWindow is the window and the agent of a read: from raised to the retention floor, and to.
+type agentWindow struct {
 	From, To time.Time
 	Agent    *string
 }
 
+// agentWindowOf is the window of a read of the environment; an empty agent means every agent.
+func agentWindowOf(env db.Environment, from, to time.Time, agent string) agentWindow {
+	return agentWindow{From: env.RaiseToFloor(from), To: to, Agent: ptrx.NilIfZero(agent)}
+}
+
 // loadOmissionCounts is the high-confidence omissions per kind (not stale_context) over the turns of the window.
-func loadOmissionCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow) (map[string]int, error) {
+func loadOmissionCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow) (map[string]int, error) {
 	rows, err := New(db.Q(tx)).OmissionSliceCounts(ctx, OmissionSliceCountsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		FromAt: w.From, ToAt: w.To, Agent: w.Agent, Floor: env.ReceivedFrom(),
@@ -73,7 +79,7 @@ func loadOmissionCounts(ctx context.Context, tx db.TenantTx, env db.Environment,
 }
 
 // loadOmissionCandidates is one batch of candidate turns of a slice of the traces, newest first.
-func loadOmissionCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, traces []string, slice omissionSlice, want wantedKinds, k *omissionKeyset) ([]omissionCandidate, error) {
+func loadOmissionCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, traces []string, slice omissionSlice, want wantedKinds, k *omissionKeyset) ([]omissionCandidate, error) {
 	lo, hi := slice.bounds()
 	// The traces go as one JSON array read through a subquery: the planner then sizes the list as a set to join, not as
 	// a constant, and walks the spans by identity instead of sorting the whole window.
@@ -112,7 +118,7 @@ func loadOmissionCandidates(ctx context.Context, tx db.TenantTx, env db.Environm
 }
 
 // loadOmissionTraces is the traces that have an activity span in the slice, inside the window.
-func loadOmissionTraces(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, slice omissionSlice) ([]string, error) {
+func loadOmissionTraces(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, slice omissionSlice) ([]string, error) {
 	lo, hi := slice.bounds()
 	return db.Queried(ctx, "omission traces", New(db.Q(tx)).OmissionSliceTraces, OmissionSliceTracesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
@@ -121,7 +127,7 @@ func loadOmissionTraces(ctx context.Context, tx db.TenantTx, env db.Environment,
 }
 
 // startBounds is the first and last start time (as text) of the activity spans of the window; ok is false with none.
-func loadStartBounds(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow) (lo, hi string, ok bool, err error) {
+func loadStartBounds(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow) (lo, hi string, ok bool, err error) {
 	r, err := New(db.Q(tx)).OmissionStartBounds(ctx, OmissionStartBoundsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 	})
@@ -163,7 +169,7 @@ func loadSubjectHashes(ctx context.Context, tx db.TenantTx, subjects []string) (
 }
 
 // loadToolStats is the tools of the window and the first destinations of each, with the offset in the tool list.
-func loadToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, offset int) ([]toolRow, []targetRow, error) {
+func loadToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, offset int) ([]toolRow, []targetRow, error) {
 	row, err := New(db.Q(tx)).ToolStats(ctx, ToolStatsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 		Agent: w.Agent, Floor: env.ReceivedFrom(), ToolOffset: wire.Int32(offset), MaxTools: maxTools, MaxTargets: maxTargetsPerTool,

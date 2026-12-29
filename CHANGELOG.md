@@ -4,6 +4,48 @@ Release notes for the product are on the product changelog page of the docs site
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
+### Added
+
+- **Overview.** Health is now Overview, with the tabs Overview, Latency, Context, and Pipelines & data: load, latency (minimum, average, maximum, p95, p99), tokens and failures per UTC day. New reads for turn and model-call metrics.
+- **Cost.** A turn and a conversation show their cost in US dollars and the origin of each price. A project can set its own model prices; the list prices come from the hub in the background (`CTXFLOW_PRICE_LIST_REFRESH_DAYS`, `0` never calls).
+- **Scores.** Scores on answers, steps, items and conversations from people, end users, code (`POST /v1/scores`) and a judge that a person starts, with fields per project, review queues and model connections.
+- **Prompts.** Versions, publication per environment, weighted publication, download with an ingest key, and the prompt and version of each turn.
+- **Between the search and the model.** A turn shows what each step discarded and what was delivered; documents and the index show discards, id stability and lag.
+- **Command line client.** The `ctxflow` binary calls the public API: `login` with the browser, `--json`, `--all`, and one command per public operation. `ctxflow version` prints the version. The public API accepts OAuth access tokens and has `GET /api/v1/whoami`.
+- **Notification centre.** A bell, an inbox and at most one blocking banner replace the separate quota, license, rebuild and email banners.
+- **Version check.** A self-hosted instance asks the hub at most once a day whether its version is outdated, unsupported or affected by an advisory, and tells the instance admins. It sends the version and a random id. `CTXFLOW_VERSION_CHECK=off` turns it off.
+- **Accounts.** Password reset by email, email verification, a separate sign-up page and `ctxflow reset-password`.
+- **Licensing.** Usage notices, metered plans, the License page on every instance, and certificates for instances with no internet.
+- **Dialects.** Direct mapping for more OpenTelemetry LLM libraries, and n8n workflow executions as pipeline runs.
+
+### Changed
+
+- **Turn texts are stored whole**, each message once per environment. The caps of 64 KiB per text and 512 KiB per span are gone.
+- **Ingest limits a request by its size only.** There is no limit on the number of spans, texts, list items, retrieval documents or evaluation results; only guards against a body that decodes to far more than its size stay. A request over 5 MiB, also after decompression (a zip bomb), answers `413` and stores nothing.
+- `CTXFLOW_HUB_URL` replaces `CTXFLOW_LICENSE_SERVER_URL`. Empty means `https://hub.ctxflow.sh`. The old name is ignored, with a warning at start.
+- The operation `listModelPriceList` is now `listModelPriceDefaults`.
+- With mail configured, creating an organization, a personal token or an OAuth consent needs a confirmed email.
+- Every response carries `X-Robots-Tag: noindex, nofollow`.
+
+### Fixed
+
+- The migrations of this release also apply when the database owner is not the role `ctxflow`, as on managed Postgres.
+- A judge no longer skips a turn whose tool call recorded no result.
+- A score on the span of a turn counts as a score of its answer.
+- Approving the same app several times at once no longer answers `500`.
+
+### Removed
+
+- `GET /api/v1/version-check`. The notices about the version are in the notification centre.
+
+### Upgrade
+
+- Rename `CTXFLOW_LICENSE_SERVER_URL` to `CTXFLOW_HUB_URL`.
+- The projection version is 7: the stored spans are projected again in the background after the start. To do it by hand, run `ctxflow span rebuild --all`.
+- The migrations create the extension `btree_gin`. It is a trusted extension: the role that migrates needs `CREATE` on the database.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

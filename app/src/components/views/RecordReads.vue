@@ -7,7 +7,7 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Badge } from "@/components/ui/badge";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { formatDateTime } from "@/lib/format";
-import { writtenVersion } from "@/lib/turn-view";
+import { writtenVersion } from "@/lib/operation-text";
 import type { RecordsRecordRead as RecordRead } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();

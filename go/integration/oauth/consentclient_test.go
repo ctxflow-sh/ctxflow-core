@@ -34,12 +34,12 @@ func (o *oauthSuite) consentClient(t *testing.T) {
 		harness.Equal(t, "organization", [2]string{org.ID, org.Role}, [2]string{o.w.B.Tenant.TenantID, "viewer"})
 	})
 	t.Run("answers an error and changes nothing", func(t *testing.T) { o.consentClientErrors(t, clientID) })
-	t.Run("is session only: service keys and personal tokens get 401", func(t *testing.T) {
+	t.Run("is session only: service keys and personal tokens get 403 FORBIDDEN", func(t *testing.T) {
 		for _, c := range harness.APICredentials(o.w.A) {
 			if c.Credential.Cookie != "" {
 				continue
 			}
-			harness.Equal(t, c.Name, harness.Get(t, o.s, c.Credential, consentClientPath(clientID, "")).Status, http.StatusUnauthorized)
+			harness.AssertKeyNotAccepted(t, harness.Get(t, o.s, c.Credential, consentClientPath(clientID, "")))
 		}
 	})
 	t.Run("answers 404 for a disabled client, while its consents stay listed and its token stops", o.disabledClient)

@@ -39,11 +39,19 @@ func TestIngest(t *testing.T) {
 		t.Run("accepts the span, stores no text, drops the gated keys, keeps the derived attributes; with text on the same span stores both", f.textOff)
 		t.Run("answers 400 to a NUL in content when text is on, accepts it when text is off", f.nulInContent)
 	})
+	t.Run("POST /v1/traces: content gate", func(t *testing.T) {
+		t.Run("takes the content keys of the supported instrumentations off the ledger span: text store with text on, nowhere with text off; bare generic keys stay", f.contentGate)
+		t.Run("keeps the ai.telemetry.metadata. identifier keys on the ledger span and gates any other key under it", f.userMetadata)
+		t.Run("keeps the exact traceloop user_id and session_id keys in the ledger, maps them and gates the other association properties", f.identifierException)
+		t.Run("gates case variants of the identifier keys and the nested form of ai.telemetry.metadata.userId", f.caseVariants)
+		t.Run("rejects the identifier keys in a resource as any content key", f.resourceIdentifiers)
+		t.Run("gates the identifier keys in a span event attribute: text store with text on, dropped with text off", f.eventIdentifiers)
+	})
 	t.Run("POST /v1/traces: duplicate span", func(t *testing.T) {
 		t.Run("appends the span again, keeps both copies, reads the latest, counts both", f.duplicateSpan)
 	})
 	t.Run("POST /v1/traces: attributes left out", func(t *testing.T) {
-		t.Run("drops unknown ctxflow.* keys, over-limit attributes, resource end-user ids; counts them; the request is still 200", f.leftOut)
+		t.Run("drops unknown ctxflow.* keys, over-long keys, resource end-user ids; counts them; the request is still 200", f.leftOut)
 		t.Run("does not count the left-out attributes of a refused request", f.leftOutRefused)
 	})
 	t.Run("POST /v1/traces: empty export", func(t *testing.T) {
@@ -56,6 +64,7 @@ func TestIngest(t *testing.T) {
 	})
 	t.Run("POST /v1/traces: size limits", func(t *testing.T) {
 		t.Run("leaves out an attribute with a very long nested key, fast, and stores none of it", f.longNestedKey)
+		t.Run("stores a request of more than 20,000 spans whole", f.manySpans)
 		t.Run("answers 413 to bodies that decode to millions of objects, with and without gzip, and writes nothing", f.amplification)
 	})
 }

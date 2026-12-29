@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const databaseNow = `-- name: DatabaseNow :one
+SELECT now()::timestamptz AS now
+`
+
+// The clock of the database: the cut of the scores of the export.
+func (q *Queries) DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, databaseNow)
+	var now pgtype.Timestamptz
+	err := row.Scan(&now)
+	return now, err
+}
+
 const eventsAfter = `-- name: EventsAfter :many
 SELECT environment_id, seq, kind, received_at, event_time, trace_id, span_id, payload, hash, prev_hash, content_hash, redacted_at
 FROM evidence_event
@@ -194,6 +206,63 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 	return items, nil
 }
 
+const listScoreFields = `-- name: ListScoreFields :many
+SELECT id, name, value_type, applies_to, description, position, annotatable, created_by, created_at, archived_at
+FROM score_config
+WHERE tenant_id = $1 AND project_id = $2
+ORDER BY position, created_at, id
+`
+
+type ListScoreFieldsParams struct {
+	TenantID  string
+	ProjectID string
+}
+
+type ListScoreFieldsRow struct {
+	ID          string
+	Name        string
+	ValueType   string
+	AppliesTo   string
+	Description string
+	Position    int32
+	Annotatable bool
+	CreatedBy   *string
+	CreatedAt   time.Time
+	ArchivedAt  *time.Time
+}
+
+// The score fields of a project, the archived ones too, in their order.
+func (q *Queries) ListScoreFields(ctx context.Context, arg ListScoreFieldsParams) ([]ListScoreFieldsRow, error) {
+	rows, err := q.db.Query(ctx, listScoreFields, arg.TenantID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScoreFieldsRow
+	for rows.Next() {
+		var i ListScoreFieldsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ValueType,
+			&i.AppliesTo,
+			&i.Description,
+			&i.Position,
+			&i.Annotatable,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const maxSeq = `-- name: MaxSeq :one
 SELECT COALESCE(max(seq), 0)::bigint AS seq FROM evidence_event
 WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
@@ -213,13 +282,137 @@ func (q *Queries) MaxSeq(ctx context.Context, arg MaxSeqParams) (int64, error) {
 	return seq, err
 }
 
+const scoresAfter = `-- name: ScoresAfter :many
+WITH retention AS (
+  SELECT p.text_retention_days FROM project p WHERE p.tenant_id = $1 AND p.id = $2
+), page AS (
+  (SELECT t.id FROM score t
+   WHERE NOT $3::boolean
+     AND t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $4
+     AND t.trace_id >= $5::text
+     AND (t.trace_id > $5::text OR t.created_at > $6
+          OR (t.created_at = $6 AND t.id > ($7::text)::uuid))
+     AND t.created_at >= $8 AND t.created_at <= $9
+   ORDER BY t.trace_id, t.created_at, t.id
+   LIMIT $10)
+  UNION ALL
+  (SELECT c.id FROM score c
+   WHERE $3::boolean
+     AND c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $4
+     AND c.conversation_ref >= $5::text
+     AND (c.conversation_ref > $5::text OR c.created_at > $6
+          OR (c.created_at = $6 AND c.id > ($7::text)::uuid))
+     AND c.created_at <= $9
+   ORDER BY c.conversation_ref, c.created_at, c.id
+   LIMIT $10)
+)
+SELECT s.id::text AS id, s.environment_id, s.config_id, s.trace_id, s.conversation_ref, s.span_id, s.item_ref,
+       s.value_num, s.value_text, s.comment, s.source, s.author_key, s.evaluator_run_id, s.created_at, s.superseded_at,
+       s.text_expired_at,
+       coalesce((s.value_text IS NOT NULL OR s.comment IS NOT NULL)
+                AND s.created_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       now()::timestamptz AS read_at
+FROM page JOIN score s ON s.id = page.id
+ORDER BY s.trace_id, s.conversation_ref, s.created_at, s.id
+`
+
+type ScoresAfterParams struct {
+	TenantID      string
+	ProjectID     string
+	Conversations bool
+	EnvironmentID string
+	AfterRef      string
+	AfterAt       time.Time
+	AfterID       string
+	ReceivedFrom  time.Time
+	Cut           time.Time
+	RowLimit      int32
+}
+
+type ScoresAfterRow struct {
+	ID              string
+	EnvironmentID   string
+	ConfigID        string
+	TraceID         *string
+	ConversationRef *string
+	SpanID          string
+	ItemRef         string
+	ValueNum        *float64
+	ValueText       *string
+	Comment         *string
+	Source          string
+	AuthorKey       string
+	EvaluatorRunID  *string
+	CreatedAt       time.Time
+	SupersededAt    *time.Time
+	TextExpiredAt   *time.Time
+	Expiring        bool
+	ReadAt          pgtype.Timestamptz
+}
+
+// The next scores of an environment after a position (ref, time, id), the replaced versions too, created up to the cut.
+// ref is the trace id, or with @conversations the conversation: those of traces are read first, from the retention floor,
+// and those of conversations, which stay while they have a turn, follow. The branch not asked for is not scanned, and
+// each one reads one page from its own index. expiring marks a text past the text retention of its project, which the
+// sweep has not removed yet: the caller shows it as expired at read_at.
+func (q *Queries) ScoresAfter(ctx context.Context, arg ScoresAfterParams) ([]ScoresAfterRow, error) {
+	rows, err := q.db.Query(ctx, scoresAfter,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Conversations,
+		arg.EnvironmentID,
+		arg.AfterRef,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.ReceivedFrom,
+		arg.Cut,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScoresAfterRow
+	for rows.Next() {
+		var i ScoresAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.ConfigID,
+			&i.TraceID,
+			&i.ConversationRef,
+			&i.SpanID,
+			&i.ItemRef,
+			&i.ValueNum,
+			&i.ValueText,
+			&i.Comment,
+			&i.Source,
+			&i.AuthorKey,
+			&i.EvaluatorRunID,
+			&i.CreatedAt,
+			&i.SupersededAt,
+			&i.TextExpiredAt,
+			&i.Expiring,
+			&i.ReadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const textAfter = `-- name: TextAfter :many
 WITH retention AS (
   SELECT p.text_retention_days FROM project p WHERE p.tenant_id = $1 AND p.id = $2
 )
 SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
-       t.truncated, t.received_at, t.expired_at,
-       coalesce(t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
+       t.truncated, t.received_at, t.expired_at, coalesce(cardinality(t.content_hashes), 0)::int AS contents,
+       coalesce((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND t.expired_at IS NULL))
+                AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
@@ -252,14 +445,16 @@ type TextAfterRow struct {
 	Truncated     bool
 	ReceivedAt    time.Time
 	ExpiredAt     *time.Time
+	Contents      int32
 	Expiring      bool
 	ReadAt        pgtype.Timestamptz
 }
 
-// The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
-// expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
-// caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
-// the coalesce keeps the row and the scan from breaking.
+// The next stored values of an environment after a row id, up to the ledger cut, received at or after the retention
+// floor. contents is how many contents hold a split value (value NULL), 0 for an inline one. expiring marks a value past
+// the text retention of its project (the sweep's rule, by the database clock): the caller shows it as expired at
+// read_at, before the sweep has run. A project with no retention (NULL) never expires: the coalesce keeps the row and the
+// scan from breaking.
 func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAfterRow, error) {
 	rows, err := q.db.Query(ctx, textAfter,
 		arg.TenantID,
@@ -291,8 +486,117 @@ func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAft
 			&i.Truncated,
 			&i.ReceivedAt,
 			&i.ExpiredAt,
+			&i.Contents,
 			&i.Expiring,
 			&i.ReadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textContents = `-- name: TextContents :many
+SELECT t.id, c.value
+FROM span_text t
+CROSS JOIN LATERAL unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+  AND c.hash = h.hash
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
+  AND t.id = ANY ($4::bigint[])
+ORDER BY t.id, h.ord
+`
+
+type TextContentsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Ids           []int64
+}
+
+type TextContentsRow struct {
+	ID    int64
+	Value string
+}
+
+// The contents of each of these split values, in order.
+func (q *Queries) TextContents(ctx context.Context, arg TextContentsParams) ([]TextContentsRow, error) {
+	rows, err := q.db.Query(ctx, textContents,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextContentsRow
+	for rows.Next() {
+		var i TextContentsRow
+		if err := rows.Scan(&i.ID, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textSizes = `-- name: TextSizes :many
+SELECT t.id, p.size::bigint AS size, (p.n = p.found)::bool AS whole, p.object::bool AS object
+FROM span_text t
+CROSS JOIN LATERAL (
+  SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size,
+         coalesce(bool_or(h.ord = 1 AND left(c.value, 1) = '{'), false) AS object
+  FROM unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+  LEFT JOIN span_text_content c ON c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3
+    AND c.hash = h.hash
+) AS p
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
+  AND t.id = ANY ($4::bigint[])
+`
+
+type TextSizesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Ids           []int64
+}
+
+type TextSizesRow struct {
+	ID     int64
+	Size   int64
+	Whole  bool
+	Object bool
+}
+
+// The bytes of the contents of each of these split values, and whether all of them are there.
+func (q *Queries) TextSizes(ctx context.Context, arg TextSizesParams) ([]TextSizesRow, error) {
+	rows, err := q.db.Query(ctx, textSizes,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextSizesRow
+	for rows.Next() {
+		var i TextSizesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Size,
+			&i.Whole,
+			&i.Object,
 		); err != nil {
 			return nil, err
 		}

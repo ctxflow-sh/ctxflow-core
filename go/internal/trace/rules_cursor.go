@@ -36,7 +36,7 @@ func parseCursor(environmentID string, q Query) (*cursorFields, error) {
 	return c, nil
 }
 
-// strictObject decodes obj into fields: exactly the keys of want (the optional ones may be absent).
+// strictKeys reports whether obj has the required keys, the optional ones or not, and no other.
 func strictKeys(obj map[string]json.RawMessage, required []string, optional ...string) bool {
 	seen := 0
 	for _, k := range required {

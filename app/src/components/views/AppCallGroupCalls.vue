@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import OperationLine from "@/components/views/OperationLine.vue";
 import OperationMark from "@/components/views/OperationMark.vue";
-import { formatDateTime, formatMs } from "@/lib/format";
-import { operationText } from "@/lib/turn-view";
+import { formatDateTime, formatMs, plural } from "@/lib/format";
+import { operationText } from "@/lib/operation-text";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import { listAppCallsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type { AnalyticsAppCallGroup as AppCallGroup } from "@/generated/api/types.gen";
@@ -122,8 +122,7 @@ function older(): void {
                   data-testid="operation-transport"
                 >
                   <summary class="cursor-pointer">
-                    transport · {{ c.transport.length }}
-                    {{ c.transport.length === 1 ? "call" : "calls" }}
+                    transport · {{ plural(c.transport.length, "call") }}
                   </summary>
                   <ul class="mt-1 pl-4">
                     <OperationLine

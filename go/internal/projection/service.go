@@ -73,20 +73,7 @@ func projectEvents(ctx context.Context, tx db.TenantTx, c chain, events []eventR
 	if len(live) == 0 {
 		return 0, nil
 	}
-	decoded, err := decodeEvents(live)
-	if err != nil {
-		return 0, err
-	}
-	resourceHashes, scopeHashes := hashesOf(decoded)
-	resources, err := loadStoredContent(ctx, tx, c, "resource", resourceHashes)
-	if err != nil {
-		return 0, err
-	}
-	scopes, err := loadStoredContent(ctx, tx, c, "scope", scopeHashes)
-	if err != nil {
-		return 0, err
-	}
-	entries, err := buildProjected(c, decoded, resources, scopes)
+	entries, err := buildEntries(ctx, tx, c, live)
 	if err != nil {
 		return 0, err
 	}
@@ -101,6 +88,24 @@ func projectEvents(ctx context.Context, tx db.TenantTx, c chain, events []eventR
 		}
 	}
 	return len(entries), nil
+}
+
+// buildEntries unpacks the span events into the rows of the `span` tables, with the resources and scopes they name.
+func buildEntries(ctx context.Context, tx db.TenantTx, c chain, live []eventRecord) ([]projected, error) {
+	decoded, err := decodeEvents(live)
+	if err != nil {
+		return nil, err
+	}
+	resourceHashes, scopeHashes := hashesOf(decoded)
+	resources, err := loadStoredContent(ctx, tx, c, "resource", resourceHashes)
+	if err != nil {
+		return nil, err
+	}
+	scopes, err := loadStoredContent(ctx, tx, c, "scope", scopeHashes)
+	if err != nil {
+		return nil, err
+	}
+	return buildProjected(c, decoded, resources, scopes)
 }
 
 // reprojectChunk is the traces per read of Reproject.

@@ -5,7 +5,8 @@
  * states here; an unavailable figure is the API's answer and renders as "n/a" with its reason.
  */
 
-import { ref, watch } from "vue";
+import { computed, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
 import BusyRegion from "@/components/views/BusyRegion.vue";
@@ -32,7 +33,14 @@ const props = defineProps<{
   restoring: boolean;
 }>();
 
-const level = ref<NeverRetrievedLevel>("documents");
+const route = useRoute();
+const router = useRouter();
+/** The level is in the URL (`level=chunks`); without it, documents. */
+const level = computed<NeverRetrievedLevel>({
+  get: () => (route.query.level === "chunks" ? "chunks" : "documents"),
+  set: (next) =>
+    void router.replace({ query: { ...route.query, level: next } }),
+});
 const pager = useKeysetPager();
 const { data, error, refresh } = useWindowRead(props.reads, {
   query: () =>
@@ -41,13 +49,8 @@ const { data, error, refresh } = useWindowRead(props.reads, {
       query: { level: level.value, cursor: pager.cursor.value, ...props.range },
     }),
 });
-props.reads.restorePoint(
-  () => ({ position: pager.snapshot(), level: level.value }),
-  (state) => {
-    level.value = state.level;
-    pager.restore(state.position);
-  },
-);
+// The level comes back with the URL.
+props.reads.restorePoint(pager.snapshot, pager.restore);
 
 /** A new range or level starts from the first page. */
 watch([() => props.rangeKey, level], () => {

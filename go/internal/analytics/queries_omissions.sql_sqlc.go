@@ -40,17 +40,17 @@ sub_a(id, trace_id, next, state, depth) AS (
 sub_a_roots AS (SELECT DISTINCT id FROM sub_a WHERE state = 1),
 agent_turn AS (
   SELECT a.trace_id, a.span_id AS turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) AS agent,
-         false AS trace_turn, a.span_id AS ref_span, a.agent_name, a.service_name AS agent_service
+         false AS trace_turn, a.span_id AS ref_span, a.agent_name
   FROM act a
   LEFT JOIN act p ON p.trace_id = a.trace_id AND p.span_id = a.parent_span_id
                  AND (p.turn_kind = 'agent' OR p.tool_name IS NOT NULL OR p.tool_kind IS NOT NULL)
   WHERE a.turn_kind = 'agent' AND p.span_id IS NULL AND NOT EXISTS (SELECT 1 FROM sub_a_roots r WHERE r.id = a.id)),
 turns AS MATERIALIZED (
-  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service FROM agent_turn
+  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name FROM agent_turn
   UNION ALL
   SELECT a.trace_id, NULL::text, min(a.started_at), NULL::text, true,
          (array_agg(a.span_id ORDER BY (a.parent_span_id IS NOT NULL), a.started_at NULLS LAST, a.span_id))[1],
-         NULL::text, NULL::text
+         NULL::text
   FROM act a GROUP BY a.trace_id
   HAVING NOT EXISTS (SELECT 1 FROM agent_turn t WHERE t.trace_id = a.trace_id)),
 raw_calls AS (
@@ -108,7 +108,7 @@ trace_facts AS MATERIALIZED (
   SELECT a.trace_id, min(a.conversation_key) AS conv, bool_or(a.end_user_ref IS NOT NULL) AS has_user
   FROM act a GROUP BY a.trace_id),
 tstat AS (
-  SELECT t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+  SELECT t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
          coalesce(bool_or(c.kind = 'retrieval'), false) AS has_retrieval,
          coalesce(bool_or(c.is_tool), false) AS has_action,
          coalesce(bool_or(c.side = 'client'), false) AS has_client,
@@ -119,7 +119,7 @@ tstat AS (
   LEFT JOIN calls c ON c.trace_id = t.trace_id AND c.turn_span IS NOT DISTINCT FROM t.turn_span
   JOIN trace_facts f ON f.trace_id = t.trace_id
   GROUP BY t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           t.agent_service, f.conv, f.has_user)
+           f.conv, f.has_user)
 SELECT t.trace_id::text AS trace_id, coalesce(t.turn_span, '')::text AS turn_span, (t.turn_span IS NOT NULL)::bool AS has_turn_span,
        coalesce(t.started_at::text, '')::text AS at, (t.started_at IS NOT NULL)::bool AS has_start FROM tstat t
 WHERE (($1::bool AND (NOT t.has_retrieval AND NOT t.has_unlinked
@@ -287,17 +287,17 @@ sub_a(id, trace_id, next, state, depth) AS (
 sub_a_roots AS (SELECT DISTINCT id FROM sub_a WHERE state = 1),
 agent_turn AS (
   SELECT a.trace_id, a.span_id AS turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) AS agent,
-         false AS trace_turn, a.span_id AS ref_span, a.agent_name, a.service_name AS agent_service
+         false AS trace_turn, a.span_id AS ref_span, a.agent_name
   FROM act a
   LEFT JOIN act p ON p.trace_id = a.trace_id AND p.span_id = a.parent_span_id
                  AND (p.turn_kind = 'agent' OR p.tool_name IS NOT NULL OR p.tool_kind IS NOT NULL)
   WHERE a.turn_kind = 'agent' AND p.span_id IS NULL AND NOT EXISTS (SELECT 1 FROM sub_a_roots r WHERE r.id = a.id)),
 turns AS MATERIALIZED (
-  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service FROM agent_turn
+  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name FROM agent_turn
   UNION ALL
   SELECT a.trace_id, NULL::text, min(a.started_at), NULL::text, true,
          (array_agg(a.span_id ORDER BY (a.parent_span_id IS NOT NULL), a.started_at NULLS LAST, a.span_id))[1],
-         NULL::text, NULL::text
+         NULL::text
   FROM act a GROUP BY a.trace_id
   HAVING NOT EXISTS (SELECT 1 FROM agent_turn t WHERE t.trace_id = a.trace_id)),
 raw_calls AS (
@@ -355,7 +355,7 @@ trace_facts AS MATERIALIZED (
   SELECT a.trace_id, min(a.conversation_key) AS conv, bool_or(a.end_user_ref IS NOT NULL) AS has_user
   FROM act a GROUP BY a.trace_id),
 tstat AS (
-  SELECT t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+  SELECT t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
          coalesce(bool_or(c.kind = 'retrieval'), false) AS has_retrieval,
          coalesce(bool_or(c.is_tool), false) AS has_action,
          coalesce(bool_or(c.side = 'client'), false) AS has_client,
@@ -366,7 +366,7 @@ tstat AS (
   LEFT JOIN calls c ON c.trace_id = t.trace_id AND c.turn_span IS NOT DISTINCT FROM t.turn_span
   JOIN trace_facts f ON f.trace_id = t.trace_id
   GROUP BY t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           t.agent_service, f.conv, f.has_user),
+           f.conv, f.has_user),
 failed AS (
   SELECT bool_or(c.is_tool) AS tool FROM calls c WHERE (CAST($6 AS text) IS NULL OR c.agent = CAST($6 AS text))
   GROUP BY c.trace_id, c.turn_span, c.lkey HAVING bool_or(c.status = 'error'))
@@ -668,8 +668,8 @@ WITH RECURSIVE tool_rows AS (
              bool_and(access = 'read') AS all_read
       FROM op_call GROUP BY trace_id, call_key),
     agent_all AS (
-      SELECT DISTINCT ON (n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id) n.id, n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id, n.trace_ref, n.span_ref, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status, n.seq, n.conversation_key, n.conversation_title, n.end_user_ref, n.agent_key, n.runtime, n.llm_provider, n.llm_model, n.llm_tokens_in, n.llm_tokens_out, n.llm_tokens_cache_read, n.llm_tokens_cache_write, n.llm_tokens_reasoning, n.tool_name, n.tool_kind, n.tool_side, n.tool_call_id, n.tool_remote, n.tool_server, n.tool_declared_op, n.app_protocol, n.app_operation, n.app_host, n.app_port, n.app_target, n.app_target_template, n.app_system, n.app_status_code, n.app_access, n.step_name, n.step_attempt, n.step_derivation, n.step_status, n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref, n.step_version_label, n.step_version_hash, n.obs_op, n.obs_level, n.obs_event_id, n.obs_observed_at, n.obs_since, n.obs_poll_interval_s, n.obs_config_version, n.obs_resync, n.obs_version, n.obs_index_name, n.obs_chunk_id, n.obs_text_hash, n.obs_source_name, n.obs_source_id, n.obs_source_version, n.obs_source_hash, n.obs_source_kind, n.obs_etag, n.obs_last_modified, n.obs_size, n.obs_id_mode, n.obs_chunker_version, n.obs_embed_model, n.obs_data_source, n.agent_name, n.turn_kind, n.turn_status, n.turn_confidence, n.turn_adapter, n.llm_operation, n.llm_confidence, n.transport_dialect, n.tool_status, n.tool_confidence, n.tool_adapter, n.tool_side_inferred, n.pair_id, n.app_scheme, n.app_side, n.app_template_derived, n.app_server, n.app_declared_op, n.app_access_basis, n.app_protocol_call, n.app_graphql_type, n.app_status, n.app_adapter, n.step_kind, n.step_source_id, n.step_id_mode, n.step_chunker_version, n.step_embed_model, n.step_truncated, n.step_ignored, n.obs_kind, n.conversation_ref
-      FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM span WHERE span.tenant_id = $4 AND span.project_id = $5 AND span.environment_id = $6 AND span.received_at >= $7 AND span.received_at < $8 AND turn_kind = 'agent' AND CAST($9 AS text) IS NOT NULL) n
+      SELECT DISTINCT ON (n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id) n.id, n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id, n.trace_ref, n.span_ref, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status, n.seq, n.conversation_key, n.conversation_title, n.end_user_ref, n.agent_key, n.runtime, n.llm_provider, n.llm_model, n.llm_tokens_in, n.llm_tokens_out, n.llm_tokens_cache_read, n.llm_tokens_cache_write, n.llm_tokens_reasoning, n.tool_name, n.tool_kind, n.tool_side, n.tool_call_id, n.tool_remote, n.tool_server, n.tool_declared_op, n.app_protocol, n.app_operation, n.app_host, n.app_port, n.app_target, n.app_target_template, n.app_system, n.app_status_code, n.app_access, n.step_name, n.step_attempt, n.step_derivation, n.step_status, n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref, n.step_version_label, n.step_version_hash, n.obs_op, n.obs_level, n.obs_event_id, n.obs_observed_at, n.obs_since, n.obs_poll_interval_s, n.obs_config_version, n.obs_resync, n.obs_version, n.obs_index_name, n.obs_chunk_id, n.obs_text_hash, n.obs_source_name, n.obs_source_id, n.obs_source_version, n.obs_source_hash, n.obs_source_kind, n.obs_etag, n.obs_last_modified, n.obs_size, n.obs_id_mode, n.obs_chunker_version, n.obs_embed_model, n.obs_data_source, n.agent_name, n.turn_kind, n.turn_status, n.turn_confidence, n.turn_adapter, n.llm_operation, n.llm_confidence, n.transport_dialect, n.tool_status, n.tool_confidence, n.tool_adapter, n.tool_side_inferred, n.pair_id, n.app_scheme, n.app_side, n.app_template_derived, n.app_server, n.app_declared_op, n.app_access_basis, n.app_protocol_call, n.app_graphql_type, n.app_status, n.app_adapter, n.step_kind, n.step_source_id, n.step_id_mode, n.step_chunker_version, n.step_embed_model, n.step_truncated, n.step_ignored, n.obs_kind, n.conversation_ref, n.selection_name, n.selection_reason, n.selection_received, n.step_source_modified_at, n.prompt_name, n.prompt_version
+      FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref, selection_name, selection_reason, selection_received, step_source_modified_at, prompt_name, prompt_version FROM span WHERE span.tenant_id = $4 AND span.project_id = $5 AND span.environment_id = $6 AND span.received_at >= $7 AND span.received_at < $8 AND turn_kind = 'agent' AND CAST($9 AS text) IS NOT NULL) n
       ORDER BY n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id, n.seq DESC),
     sub_t(id, trace_id, next, state, depth) AS (
   SELECT x.id, x.trace_id, x.parent_span_id, 0, 0 FROM (SELECT id, trace_id, parent_span_id FROM agent_all) x WHERE x.parent_span_id IS NOT NULL

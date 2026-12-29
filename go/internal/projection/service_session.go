@@ -114,12 +114,12 @@ func (s *Service) startRebuild(ctx context.Context, c chain, tag string, seen *s
 		if err := createCursor(ctx, tx, c, 0, nil); err != nil {
 			return err
 		}
-		rowTag, rebuildSeq, _, err := loadCursorLocked(ctx, tx, c)
+		cursor, _, err := loadCursor(ctx, tx, c, true)
 		if err != nil {
 			return err
 		}
-		sameTag := rowTag != nil && *rowTag == tag
-		running := sameTag && rebuildSeq != nil
+		sameTag := cursor.ProjectionTag != nil && *cursor.ProjectionTag == tag
+		running := sameTag && cursor.RebuildSeq != nil
 		// A walk of this code is running: resume it, writing nothing (a planned start only if that is the walk the plan
 		// saw).
 		if seen == nil && running {

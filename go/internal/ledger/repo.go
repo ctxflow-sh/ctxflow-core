@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // lockHead creates the chain head when missing, then locks it until the transaction ends.
@@ -110,7 +111,7 @@ func updateHead(ctx context.Context, tx db.TenantTx, c Context, head Head) error
 
 // countSpans adds count spans received at receivedAt to the month counter of the chain.
 func countSpans(ctx context.Context, tx db.TenantTx, c Context, receivedAt time.Time, count int) error {
-	month := time.Date(receivedAt.UTC().Year(), receivedAt.UTC().Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	month := MonthStart(receivedAt).Format("2006-01-02")
 	if err := New(db.Q(tx)).AddMonthSpans(ctx, AddMonthSpansParams{
 		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Month: month, Spans: int64(count),
 	}); err != nil {
@@ -127,6 +128,16 @@ type endUserJSON struct {
 
 // saveEndUserTraces inserts the end-user trace lookup rows, in batches; a row that exists is left as it is.
 func saveEndUserTraces(ctx context.Context, tx db.TenantTx, c Context, users []EndUserRow) error {
+	if len(users) == 0 {
+		return nil
+	}
+	keys, err := json.Marshal(semconv.EndUserKeys())
+	if err != nil {
+		return fmt.Errorf("ledger: encode end-user keys: %w", err)
+	}
+	if err := tx.SetLocal(ctx, db.EndUserKeys(string(keys))); err != nil {
+		return fmt.Errorf("ledger: set end-user keys: %w", err)
+	}
 	q := New(db.Q(tx))
 	for start := 0; start < len(users); start += InsertBatch {
 		end := min(start+InsertBatch, len(users))

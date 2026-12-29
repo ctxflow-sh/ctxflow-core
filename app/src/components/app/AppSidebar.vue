@@ -3,30 +3,16 @@
  * App navigation: organization switcher (with the organization pages), one project and
  * environment switcher with its status glyph (and the project pages), the views of that
  * environment in two groups, and a one-row user menu in the footer (account, the environment
- * settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
+ * settings, the project settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
  * opened from the context bar.
  */
 import type { Shell } from "@/composables/useShell";
-import { useThemeToggle } from "@/composables/useThemeToggle";
-import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
-import { useSession } from "@/composables/useSession";
-import { abortWindowReads } from "@/composables/useWindowRead";
-import { signOut as signOutRequest } from "@/generated/api/sdk.gen";
-import { useQueryClient } from "@tanstack/vue-query";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { computed, ref, watch } from "vue";
 import { useStorage } from "@vueuse/core";
-import { toast } from "vue-sonner";
-import {
-  Check,
-  ChevronRight,
-  ChevronsUpDown,
-  LogOut,
-  Moon,
-  Sun,
-} from "@lucide/vue";
+import { ChevronRight } from "@lucide/vue";
 import {
   CollapsibleContent,
   CollapsibleRoot,
@@ -38,18 +24,17 @@ import {
   ENVIRONMENT_NAV_GROUPS,
   ENVIRONMENT_SETTINGS_NAV,
   PROJECT_NAV,
+  PROJECT_SETTINGS_NAV,
   environmentPath,
   projectPath,
   type EnvironmentNavGroup,
 } from "@/lib/nav";
 import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import UserIdentity from "@/components/app/UserIdentity.vue";
+import UserMenuContent from "@/components/app/UserMenuContent.vue";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
@@ -73,12 +58,8 @@ const props = defineProps<{
   shell: Shell;
 }>();
 
-const session = useSession();
-const { clear: forgetEnvironment } = useActiveEnvironment();
 const { isMobile, setOpenMobile } = useSidebar();
 const route = useRoute();
-const router = useRouter();
-const queryClient = useQueryClient();
 // The sheet closes when a link is followed.
 watch(
   () => route.fullPath,
@@ -87,8 +68,11 @@ watch(
   },
 );
 
-const { isDark, toggle: toggleTheme } = useThemeToggle();
 const { can } = useOrgRole();
+/** The project pages the role may open. */
+const projectItems = computed(() =>
+  PROJECT_NAV.filter((item) => can(item.permission)),
+);
 const demoStatus = useDemoAgentStatus();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
@@ -142,7 +126,10 @@ function hrefOf(segment: string): string | null {
   return environmentPath(projectId.value, environmentId.value, segment);
 }
 
-/** Entries of the user menu: the settings of the environment (keys included) go after Account, only inside an environment. */
+/**
+ * Entries of the user menu. After Account go the settings: of the environment (keys included), only inside one,
+ * and of the project (evals, model prices), on every page that has a project and for a role that may read them.
+ */
 const userMenuItems = computed(() => {
   const [account, ...rest] = ACCOUNT_NAV;
   const settingsHref = hrefOf(ENVIRONMENT_SETTINGS_NAV.segment);
@@ -151,22 +138,20 @@ const userMenuItems = computed(() => {
     ...(settingsHref === null
       ? []
       : [{ ...ENVIRONMENT_SETTINGS_NAV, href: settingsHref }]),
+    ...PROJECT_SETTINGS_NAV.flatMap((item) =>
+      projectId.value === null || !can(item.permission)
+        ? []
+        : [{ ...item, href: projectPath(projectId.value, item.segment) }],
+    ),
     ...rest,
   ];
 });
-
-async function signOut(): Promise<void> {
-  const { error } = await signOutRequest();
-  if (error) {
-    toast.error("Could not sign out. Please try again.");
-    return;
-  }
-  forgetEnvironment();
-  abortWindowReads();
-  queryClient.clear();
-  session.value = null;
-  await router.push("/login");
-}
+/** The settings entry of the user menu that is the active one, if any: the menu button stands in for it. */
+const activeSettings = computed(() =>
+  [ENVIRONMENT_SETTINGS_NAV, ...PROJECT_SETTINGS_NAV].find(
+    (item) => item.id === props.shell.activeId.value,
+  ),
+);
 </script>
 
 <template>
@@ -176,7 +161,7 @@ async function signOut(): Promise<void> {
     >
       <RouterLink
         to="/"
-        aria-label="ctxflow"
+        aria-label="ctxflow.sh"
         data-testid="sidebar-logo-link"
         class="flex h-8 items-center px-2 transition-opacity hover:opacity-80"
       >
@@ -313,7 +298,7 @@ async function signOut(): Promise<void> {
         </SidebarGroup>
       </template>
       <SidebarGroup
-        v-if="projectId !== null && can({ project: ['erase'] })"
+        v-if="projectId !== null && projectItems.length > 0"
         class="py-0"
       >
         <SidebarGroupLabel
@@ -322,7 +307,7 @@ async function signOut(): Promise<void> {
         >
         <SidebarGroupContent>
           <SidebarMenu class="gap-0.5">
-            <SidebarMenuItem v-for="item in PROJECT_NAV" :key="item.id">
+            <SidebarMenuItem v-for="item in projectItems" :key="item.id">
               <SidebarMenuButton
                 as-child
                 :is-active="item.id === shell.activeId.value"
@@ -353,64 +338,27 @@ async function signOut(): Promise<void> {
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton
                 :tooltip="
-                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
-                    ? ENVIRONMENT_SETTINGS_NAV.label
+                  activeSettings
+                    ? `${activeSettings.label} settings`
                     : 'Account'
                 "
                 data-testid="user-menu"
                 :is-active="
                   shell.activeId.value === 'account' ||
-                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
+                  shell.activeId.value === 'notifications' ||
+                  activeSettings !== undefined
                 "
               >
-                <Avatar class="size-5 shrink-0">
-                  <AvatarFallback class="text-[10px] uppercase">{{
-                    session?.user.email.slice(0, 1)
-                  }}</AvatarFallback>
-                </Avatar>
-                <span
-                  class="min-w-0 flex-1 truncate text-xs"
-                  data-testid="user-email"
-                  >{{ session?.user.email }}</span
-                >
-                <ChevronsUpDown class="ml-auto" />
+                <UserIdentity />
               </SidebarMenuButton>
             </DropdownMenuTrigger>
-            <DropdownMenuContent
+            <UserMenuContent
               side="top"
               align="start"
               class="w-(--reka-dropdown-menu-trigger-width) min-w-56"
-            >
-              <DropdownMenuItem
-                v-for="item in userMenuItems"
-                :key="item.id"
-                as-child
-                :data-testid="`nav-${item.id}`"
-              >
-                <RouterLink
-                  :to="item.href"
-                  :aria-current="
-                    item.id === shell.activeId.value ? 'page' : undefined
-                  "
-                  ><component :is="item.icon" />{{ item.label
-                  }}<Check
-                    v-if="item.id === shell.activeId.value"
-                    class="ml-auto"
-                /></RouterLink>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                data-testid="theme-menu-item"
-                @select="toggleTheme"
-              >
-                <Sun v-if="isDark" /><Moon v-else />{{
-                  isDark ? "Light theme" : "Dark theme"
-                }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem data-testid="sign-out" @select="signOut">
-                <LogOut />Sign out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
+              :items="userMenuItems"
+              :active-id="shell.activeId.value"
+            />
           </DropdownMenu>
         </SidebarMenuItem>
       </SidebarMenu>

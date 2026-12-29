@@ -1,18 +1,23 @@
 <script setup lang="ts">
 /**
  * Filters of the conversations list, for the `filters` slot of a {@link Toolbar}: the Issues chips, then
- * compact User / Agent / Dates buttons (each opens its input) and one removable chip per active filter,
- * document included. The dates of the list are the range of the page (the range picker); Dates here
- * only picks what they bound. In the toolbar's sheet (`inSheet`) the same fields stack as full fields.
+ * compact User / Agent / Dates buttons (each opens its input) and one removable chip per active filter, document
+ * included. The dates of the list are the range of the page (the range picker); Dates here only picks what they bound.
+ * The prompt filter and its chips are a {@link PromptFilter} at the start of the toolbar row. In the toolbar's sheet
+ * (`inSheet`) the same fields stack as full fields, the prompt among them.
  */
 import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
 import { CalendarDays, ChevronDown } from "@lucide/vue";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
+import ScoreFilter from "@/components/scores/ScoreFilter.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
+import PromptFilter from "@/components/views/PromptFilter.vue";
 import {
   activeFilterKeys,
+  promptChips,
+  removePromptChip,
   type ConversationFilters,
 } from "@/components/views/types";
 import { Input } from "@/components/ui/input";
@@ -23,18 +28,31 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import type { AnalyticsIssueCounts as IssueCounts } from "@/generated/api/types.gen";
+import { agentLabel } from "@/lib/format";
+import { FILTER_BUTTON } from "@/lib/chip";
 
 const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
   issueCounts: IssueCounts | null;
-  agents: { id: string; name: string | null; serviceName: string }[];
+  agents: { id: string; name: string | null }[];
   /** Filters that cannot be applied because their signal is absent (e.g. end user without identity). */
   disabled?: { user?: boolean };
+  projectId: string;
   /** Render the stacked fields of the toolbar's sheet instead of the inline row. */
   inSheet?: boolean;
 }>();
 const filters = defineModel<ConversationFilters>({ required: true });
 const route = useRoute();
+
+/** The issue counts cannot take the prompt filter: under it the chips show none rather than wrong ones. */
+const shownCounts = computed(() =>
+  filters.value.prompt === "" ? (props.issueCounts?.byKind ?? null) : null,
+);
+const countsNote = computed(() =>
+  filters.value.prompt === ""
+    ? undefined
+    : "There are no numbers while a prompt filter is on.",
+);
 
 /** What the user field holds while typing; it applies on Enter or blur, not per keystroke. */
 const userDraft = ref(filters.value.principalRef);
@@ -54,7 +72,7 @@ const DATE_MODES = [
 
 const agentName = computed(() => {
   const agent = props.agents.find((x) => x.id === filters.value.agentId);
-  return agent === undefined ? null : (agent.name ?? agent.serviceName);
+  return agent === undefined ? null : agentLabel(agent);
 });
 const dateModeLabel = computed(
   () => DATE_MODES.find((m) => m.value === filters.value.dateMode)?.label ?? "",
@@ -90,7 +108,7 @@ const agentOptions = computed(() => [
   { id: ALL_AGENTS, label: "All agents" },
   ...props.agents.map((agent) => ({
     id: agent.id,
-    label: agent.name ?? agent.serviceName,
+    label: agentLabel(agent),
   })),
 ]);
 function setDateMode(id: string): void {
@@ -98,8 +116,7 @@ function setDateMode(id: string): void {
   if (mode !== undefined) filters.value.dateMode = mode.value;
 }
 
-const BUTTON =
-  "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50";
+const BUTTON = `${FILTER_BUTTON} disabled:opacity-50`;
 </script>
 
 <template>
@@ -108,7 +125,10 @@ const BUTTON =
     class="flex flex-col gap-4"
     data-testid="conversation-filters"
   >
-    <div v-if="chips.length > 0" class="flex flex-wrap gap-2">
+    <div
+      v-if="chips.length > 0 || promptChips(filters).length > 0"
+      class="flex flex-wrap gap-2"
+    >
       <FilterChip
         v-for="c in chips"
         :key="c.key"
@@ -116,13 +136,21 @@ const BUTTON =
         :testid="`filter-chip-${c.key}`"
         @remove="remove(c.key)"
       />
+      <FilterChip
+        v-for="c in promptChips(filters)"
+        :key="c.key"
+        :label="c.label"
+        :testid="`filter-chip-${c.key}`"
+        @remove="removePromptChip(filters, c.key)"
+      />
     </div>
     <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Issues</span>
       <IssueFilter
         wrap
         :active="filters.issue"
-        :counts="issueCounts?.byKind ?? null"
+        :counts="shownCounts"
+        :note="countsNote"
         :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
         :partial="issueCounts?.partial"
         :query="route.query"
@@ -155,6 +183,10 @@ const BUTTON =
       />
     </div>
     <div class="flex flex-col gap-1.5">
+      <span class="text-xs text-muted-foreground">Prompt</span>
+      <PromptFilter v-model="filters" :project-id="projectId" in-sheet />
+    </div>
+    <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Dates</span>
       <ChipGroup
         wrap
@@ -166,6 +198,7 @@ const BUTTON =
         @select="setDateMode"
       />
     </div>
+    <ScoreFilter v-model="filters.score" :project-id="projectId" in-sheet />
   </div>
   <div
     v-else
@@ -174,7 +207,8 @@ const BUTTON =
   >
     <IssueFilter
       :active="filters.issue"
-      :counts="issueCounts?.byKind ?? null"
+      :counts="shownCounts"
+      :note="countsNote"
       :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
       :query="route.query"
     />
@@ -230,7 +264,7 @@ const BUTTON =
           :data-testid="`filter-agent-${agent.id}`"
           @click="filters.agentId = agent.id"
         >
-          {{ agent.name ?? agent.serviceName }}
+          {{ agentLabel(agent) }}
         </button>
       </PopoverContent>
     </Popover>

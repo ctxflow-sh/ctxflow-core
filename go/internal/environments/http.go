@@ -8,6 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
@@ -134,13 +135,12 @@ type SettingsBody struct {
 
 // SettingsPatchBody is the body of the settings route.
 type SettingsPatchBody struct {
-	LedgerRetentionDays *int `json:"ledgerRetentionDays" required:"true" nullable:"true" minimum:"1" maximum:"3650"`
+	LedgerRetentionDays *int `json:"ledgerRetentionDays" required:"true" nullable:"true" minimum:"1" maximum:"3650" doc:"Days the ledger is kept; null keeps it forever."`
 }
 
 // NameBody is the body of the create and rename routes.
 type NameBody struct {
-	// Name is trimmed: 1 to 40 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the environment, 1 to 40 characters after trimming."`
 }
 
 type projectPath struct {
@@ -214,18 +214,15 @@ func registerCrud(a *api.API, s *Service) {
 		}
 		return &statusOutput{Body: toRowBody(row).Status}, nil
 	})
-	list := public("listEnvironments", http.MethodGet, base, "Environments of a project with their ingest status", "", apierr.NotFound)
+	list := public("listEnvironments", http.MethodGet, base, "Environments of a project with their ingest status", "", apierr.NotFound).
+		Columns("id", "name", "slug", "status.state", "status.lastEventAt", "status.activeKeys")
 	list.MCP = &api.MCP{Expose: true, Description: "Takes a project id from listProjects. Returns the environment ids that every environment read needs."}
 	api.Register(a, list, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*listOutput, error) {
 		rows, err := s.List(ctx, tenant.From(t), in.ProjectID)
 		if err != nil {
 			return nil, err
 		}
-		out := make([]RowBody, len(rows))
-		for i, r := range rows {
-			out[i] = toRowBody(r)
-		}
-		return &listOutput{Body: out}, nil
+		return &listOutput{Body: slicesx.Map(rows, toRowBody)}, nil
 	})
 	api.Register(a, public("createEnvironment", http.MethodPost, base, "Creates an environment",
 		"The ledger retention starts at the default, capped by the plan limit. 409 when the name (slug) is in use.",
@@ -260,7 +257,7 @@ func registerSettings(a *api.API, s *Service) {
 		})
 	api.Register(a, public("updateEnvironmentSettings", http.MethodPatch, one+"/settings", "Changes the settings of an environment",
 		"A value above `retention.max_days` (and \"forever\", when that limit is set) is refused with `LIMIT_EXCEEDED`; "+
-			"a retention already stored above a lowered limit stays until it is changed.", apierr.NotFound, apierr.LimitExceeded),
+			"a retention already stored above a lowered limit stays until it is changed.", apierr.NotFound, apierr.LimitExceeded).AsDestructive(),
 		guard.Can("environment", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
 			days, err := s.UpdateSettings(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.Body.LedgerRetentionDays)
 			if err != nil {
@@ -271,33 +268,24 @@ func registerSettings(a *api.API, s *Service) {
 }
 
 func registerLifecycle(a *api.API, s *Service) {
+	remove := func(ctx context.Context, c tenant.Context, in *environmentPath) (purge.MarkedDeleted, error) {
+		return s.Delete(ctx, c, in.ProjectID, in.EnvironmentID)
+	}
+	deleteImpact := func(ctx context.Context, c tenant.Context, in *environmentPath) (purge.Impact, error) {
+		return s.DeleteImpact(ctx, c, in.ProjectID, in.EnvironmentID)
+	}
+	pendingImpact := func(ctx context.Context, c tenant.Context, in *environmentPath) (purge.Impact, error) {
+		return s.PendingImpact(ctx, c, in.ProjectID, in.EnvironmentID)
+	}
 	api.Register(a, internal("deleteEnvironment", http.MethodDelete, one, "Deletes an environment",
 		"It disappears at once and its API keys stop working; its data is purged after the grace period.", apierr.NotFound),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.DeleteOutput, error) {
-			m, err := s.Delete(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
-			if err != nil {
-				return nil, err
-			}
-			return &purge.DeleteOutput{Body: purge.ToDeleteResult(m)}, nil
-		})
+		guard.Can("environment", "delete"), api.Respond(remove, purge.ToDeleteResult))
 	api.Register(a, internal("getEnvironmentDeleteImpact", http.MethodGet, one+"/delete-impact", "What deleting the environment removes", "",
 		apierr.NotFound),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.ImpactOutput, error) {
-			i, err := s.DeleteImpact(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
-			if err != nil {
-				return nil, err
-			}
-			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
-		})
+		guard.Can("environment", "delete"), api.Respond(deleteImpact, purge.ToDeleteImpact))
 	api.Register(a, internal("getEnvironmentPendingImpact", http.MethodGet, one+"/pending-impact",
 		"What \"Delete now\" removes for an environment pending deletion", "", apierr.NotFound),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.ImpactOutput, error) {
-			i, err := s.PendingImpact(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
-			if err != nil {
-				return nil, err
-			}
-			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
-		})
+		guard.Can("environment", "delete"), api.Respond(pendingImpact, purge.ToDeleteImpact))
 	api.Register(a, internal("purgeEnvironment", http.MethodPost, one+"/purge", "Deletes a pending environment now",
 		"Marks it to be purged without waiting for the grace period. It cannot be undone. 404 when it is not marked deleted; "+
 			"409 when its project is deleted too.", apierr.NotFound, apierr.Conflict),

@@ -11,6 +11,10 @@ type FeatureDef struct {
 	Label string
 }
 
+// FeatureSpansMetered marks an organization whose spans are metered: usage above the quota is billed, so no hard cap
+// applies to it.
+const FeatureSpansMetered = "spans_metered"
+
 // alwaysFree are the surfaces that are free in every plan and can never be gated.
 var alwaysFree = []string{
 	"ingest",
@@ -38,7 +42,9 @@ func checkCatalog(defs []FeatureDef) error {
 
 // baseFeatures are the paid features this build ships. A feature is added here by the change that delivers it,
 // never before. Names only: the free plan never grants one.
-var baseFeatures = []FeatureDef{}
+var baseFeatures = []FeatureDef{
+	{Name: FeatureSpansMetered, Label: "Metered span billing"},
+}
 
 // init stops the process at start when the paid catalog holds an always-free feature.
 func init() {

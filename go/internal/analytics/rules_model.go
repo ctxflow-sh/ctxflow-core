@@ -38,20 +38,29 @@ type DailyChanges struct {
 	Days  []DailyChange `json:"days"`
 }
 
-// LagPending is the changes with no matching index event yet.
+// LagPending is the source versions read and not written to any index.
 type LagPending struct {
 	Count      int      `json:"count"`
 	OldestAgeS *float64 `json:"oldestAgeS" nullable:"true"`
 }
 
-// LagStats is the lag from the source to the index.
+// LagStats is one lag measure over the changes it could be measured on.
 type LagStats struct {
-	MedianSeconds *float64   `json:"medianSeconds" nullable:"true"`
-	P95Seconds    *float64   `json:"p95Seconds" nullable:"true"`
-	MaxS          *float64   `json:"maxS" nullable:"true"`
-	Measured      int        `json:"measured"`
-	Pending       LagPending `json:"pending"`
-	UncertaintyS  float64    `json:"uncertaintyS"`
+	MedianSeconds *float64 `json:"medianSeconds" nullable:"true" doc:"Interpolated linearly between the two nearest changes."`
+	P95Seconds    *float64 `json:"p95Seconds" nullable:"true" doc:"Interpolated linearly between the two nearest changes."`
+	MaxS          *float64 `json:"maxS" nullable:"true"`
+	Measured      int      `json:"measured"`
+}
+
+// IndexLag is the time until a new source version is first written to the index. The two measures are never mixed.
+type IndexLag struct {
+	// FromChange runs from when the source changed, as its parse declares it.
+	FromChange Figure[LagStats]
+	// FromRead is pipeline time, from the first parse, for the changes that do not say when the source changed.
+	FromRead Figure[LagStats]
+	// InitialLoad counts the changes made before the first write of their index; they are not in FromChange.
+	InitialLoad int
+	Pending     LagPending
 }
 
 // IndexHealth is the response of the index health view.
@@ -62,7 +71,7 @@ type IndexHealth struct {
 	Coverage      CoverageSection          `json:"coverage"`
 	IDStability   Figure[[]IDStabilityRow] `json:"idStability"`
 	Daily         Figure[DailyChanges]     `json:"daily"`
-	Lag           Figure[LagStats]         `json:"lag"`
+	Lag           Figure[IndexLag]         `json:"lag"`
 }
 
 // SourceRow is one source with its last version and whether the index has it.
@@ -223,6 +232,24 @@ type VersionFacts struct {
 	FirstSeenAt    *string `json:"firstSeenAt" nullable:"true" format:"date-time"`
 }
 
+// hashAlias is a content hash that a version of a source was seen with.
+type hashAlias struct {
+	hash string
+	fact VersionFacts
+}
+
+// addHashAliases makes each hash of a version point at that version (the earliest one when it is under two), unless the
+// hash is itself the key of another one. Both maps are by source id.
+func addHashAliases(versions map[string]map[string]VersionFacts, aliases map[string][]hashAlias) {
+	for id, forSource := range versions {
+		for _, a := range aliases[id] {
+			if _, ok := forSource[a.hash]; !ok {
+				forSource[a.hash] = a.fact
+			}
+		}
+	}
+}
+
 // SignalCoverage is the units that carry a signal over the units that could.
 type SignalCoverage struct {
 	Numerator   int `json:"numerator"`
@@ -266,7 +293,7 @@ type DerivedCapability struct {
 // IgnoredAttributeKey is one of the most frequent ignored keys.
 type IgnoredAttributeKey struct {
 	Key    string `json:"key"`
-	Reason string `json:"reason" enum:"unknown_key,over_limit"`
+	Reason string `json:"reason" enum:"unknown_key,over_limit,unusable_evaluation"`
 	Count  int    `json:"count"`
 }
 
@@ -274,6 +301,8 @@ type IgnoredAttributeKey struct {
 type IgnoredByReason struct {
 	UnknownKey int `json:"unknown_key"`
 	OverLimit  int `json:"over_limit"`
+	// UnusableEvaluation counts the evaluation results that gave no score.
+	UnusableEvaluation int `json:"unusable_evaluation"`
 }
 
 // IgnoredAttributesSummary is what the ingest left out in the last 7 days.

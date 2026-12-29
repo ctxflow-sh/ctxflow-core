@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
@@ -227,7 +228,7 @@ func addNamespaces(out map[string]map[string]bool, w *walkStep) {
 	}
 	for _, list := range [][]stepArtifact{w.artifacts.Outputs, w.artifacts.Inputs} {
 		for _, a := range list {
-			if !hasString(writers[a.Kind], w.step.kind()) {
+			if !slices.Contains(writers[a.Kind], w.step.kind()) {
 				continue
 			}
 			if out[a.artifactKey()] == nil {

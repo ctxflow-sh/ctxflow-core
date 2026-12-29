@@ -10,6 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
@@ -18,7 +21,8 @@ import (
 // and the rows of its child tables. Pure and per span: it never looks at another span, keeps no state and does not
 // depend on arrival order. It reads `ctxflow.*` attributes and the structure of the span (kind, status, service, ids);
 // never the span name. Each family has one discriminator attribute: `ctxflow.agent.operation` (an agent invocation),
-// `ctxflow.llm.operation` (a model call), `ctxflow.tool.kind` (a tool call), `ctxflow.ingest.operation` and
+// `ctxflow.llm.operation` (a model call), `ctxflow.tool.kind` (a tool call, a selection step among them),
+// `ctxflow.ingest.operation` and
 // `ctxflow.data.operation` (lineage), `ctxflow.step.name` (a step). Model, provider and token attributes are read
 // from any span that carries them.
 
@@ -47,11 +51,36 @@ type columns struct {
 	LlmTokensCacheRead  *int64  `json:"llm_tokens_cache_read"`
 	LlmTokensCacheWrite *int64  `json:"llm_tokens_cache_write"`
 	LlmTokensReasoning  *int64  `json:"llm_tokens_reasoning"`
+	promptColumns
 	toolColumns
 	PairID *string `json:"pair_id"`
 	appColumns
 	stepColumns
 	observedColumns
+	selectionColumns
+}
+
+// promptColumns are the `prompt_*` columns: the prompt a model call used; both null on any other span.
+type promptColumns struct {
+	PromptName *string `json:"prompt_name"`
+	// PromptVersion is null when the application used its own fallback text, and always null without a name.
+	PromptVersion *int32 `json:"prompt_version"`
+}
+
+// promptColumnsOf are the prompt a model call names (`ctxflow.prompt.*`). A version without a name, or one that is not
+// a whole number from 1 that fits the column, is left out.
+func promptColumnsOf(a *Attributes, isModelCall bool) promptColumns {
+	if !isModelCall {
+		return promptColumns{}
+	}
+	out := promptColumns{PromptName: a.keyPtr(semconv.PromptName)}
+	if out.PromptName == nil {
+		return out
+	}
+	if version, ok, _ := positiveInt32Of(a, semconv.PromptVersion); ok {
+		out.PromptVersion = &version
+	}
+	return out
 }
 
 // toolColumns are the `tool_*` columns: all null (but the kind) unless the span is a tool call.
@@ -81,6 +110,8 @@ type documentRow struct {
 	Declared    json.RawMessage `json:"declared"`
 	Verifiable  bool            `json:"verifiable"`
 	Identified  bool            `json:"identified"`
+	// Dropped is an item a selection step received and did not pass on.
+	Dropped bool `json:"dropped"`
 }
 
 // chunkRow is a row of `span_chunk`, before the span id is known.
@@ -226,28 +257,64 @@ func itemRefOf(id, textHash *string, spanID string, position int) string {
 	return "unverifiable:" + spanID + ":" + strconv.Itoa(position)
 }
 
-// documentsOf are the items a span returned (`ctxflow.retrieval.item_*`, one member per item in the same order, ""
-// where the item had none) and the records it read (`ctxflow.data.*`, a `record` item per valid id). A record whose
-// rank an item already holds is left out: a rank is one row.
-func documentsOf(a *Attributes, spanID string, isRecordWrite bool) []documentRow {
-	ids, _ := jsonList(a, semconv.RetrievalItemIDs)
-	hashes, _ := jsonList(a, semconv.RetrievalItemHashes)
-	scores, _ := jsonList(a, semconv.RetrievalItemScores)
-	metadata, _ := jsonList(a, semconv.RetrievalItemMetadata)
+// itemLists are the parallel lists that describe the items of one side of a step: one member per item in the same
+// order, "" where the item had none.
+type itemLists struct {
+	ids, hashes, scores, metadata []any
+	// recordSource is the data source the ids are records of; "" when the items are chunks.
+	recordSource string
+}
+
+// itemRow is the row of the item at position j of the lists, with the position as its rank.
+func (l itemLists) itemRow(spanID string, j int) documentRow {
+	id, textHash := textAt(l.ids, j), textAt(l.hashes, j)
+	kind, declared := "chunk", declaredSource(textAt(l.metadata, j))
+	if id != nil && l.recordSource != "" {
+		kind, id = "record", new(l.recordSource+"/"+*id)
+		declared = recordItemSource(declared, l.recordSource, *id)
+	}
+	row := documentRow{
+		Rank: j, ItemRef: wire.BoundKey(itemRefOf(id, textHash, spanID, j)), Kind: kind, TextHash: textHash,
+		Score: numberAt(l.scores, j), Declared: declared, Identified: id != nil,
+		Verifiable: id != nil || textHash != nil,
+	}
+	if textHash != nil && sha256Hex.MatchString(*textHash) {
+		row.ContentHash = textHash
+	}
+	return row
+}
+
+// count is how many positions the lists describe: an item has an id, a text hash or both.
+func (l itemLists) count() int { return max(len(l.ids), len(l.hashes)) }
+
+// returnedLists are the lists of the items a span returned (`ctxflow.retrieval.item_*`).
+func returnedLists(a *Attributes, recordSource string) itemLists {
+	l := itemLists{recordSource: recordSource}
+	l.ids, _ = jsonList(a, semconv.RetrievalItemIDs)
+	l.hashes, _ = jsonList(a, semconv.RetrievalItemHashes)
+	l.scores, _ = jsonList(a, semconv.RetrievalItemScores)
+	l.metadata, _ = jsonList(a, semconv.RetrievalItemMetadata)
+	return l
+}
+
+// documentsOf are the items a span returned (`ctxflow.retrieval.item_*`) and the records it read (`ctxflow.data.*`, a
+// `record` item per valid id). A record whose rank an item already holds is left out: a rank is one row. recordSource
+// is set when the item ids are records of that source. A retrieval returns as many items as it names ids; a selection
+// step also keeps the items it describes by text hash only, as it receives them.
+func documentsOf(a *Attributes, spanID, recordSource string, isSelection, isRecordWrite bool) []documentRow {
+	lists := returnedLists(a, recordSource)
+	count := len(lists.ids)
+	if isSelection {
+		count = lists.count()
+	}
 	verifiable, _ := jsonList(a, semconv.RetrievalItemVerifiable)
-	items := make([]documentRow, 0, len(ids))
+	items := make([]documentRow, 0, count)
 	taken := map[int]struct{}{}
-	for j := range ids {
-		id, textHash := textAt(ids, j), textAt(hashes, j)
-		row := documentRow{
-			Rank: j, ItemRef: boundKey(itemRefOf(id, textHash, spanID, j)), Kind: "chunk", TextHash: textHash,
-			Score: numberAt(scores, j), Declared: declaredSource(textAt(metadata, j)), Identified: id != nil,
+	for j := range count {
+		row := lists.itemRow(spanID, j)
+		if j < len(verifiable) && verifiable[j] == false {
+			row.Verifiable = false
 		}
-		if textHash != nil && sha256Hex.MatchString(*textHash) {
-			row.ContentHash = textHash
-		}
-		explicitlyNot := j < len(verifiable) && verifiable[j] == false
-		row.Verifiable = (id != nil || textHash != nil) && !explicitlyNot
 		items = append(items, row)
 		taken[j] = struct{}{}
 	}
@@ -267,6 +334,19 @@ func documentsOf(a *Attributes, spanID string, isRecordWrite bool) []documentRow
 	return items
 }
 
+// recordItemSource is the declared source of an item that is a record: what its metadata declared, under the identity
+// of the record.
+func recordItemSource(declared json.RawMessage, source, ref string) json.RawMessage {
+	out := map[string]string{}
+	if declared != nil {
+		if err := json.Unmarshal(declared, &out); err != nil {
+			out = map[string]string{}
+		}
+	}
+	out[semconv.SourceID], out[semconv.DataSource] = ref, source
+	return jsonObject(out)
+}
+
 // recordDocument is the `record` item of a declared record.
 func recordDocument(records *declared, r declaredRecord) documentRow {
 	ref := records.source + "/" + r.id
@@ -278,7 +358,7 @@ func recordDocument(records *declared, r declaredRecord) documentRow {
 		declared[semconv.DataKind] = *records.kind
 	}
 	return documentRow{
-		Rank: r.position, ItemRef: boundKey(ref), Kind: "record", Declared: jsonObject(declared), Verifiable: true,
+		Rank: r.position, ItemRef: wire.BoundKey(ref), Kind: "record", Declared: jsonObject(declared), Verifiable: true,
 		Identified: true,
 	}
 }
@@ -294,7 +374,7 @@ func chunksOf(a *Attributes) []chunkRow {
 		if !ok || id == "" {
 			continue
 		}
-		rows = append(rows, chunkRow{Position: position, ChunkID: boundKey(id), TextHash: textAt(hashes, position)})
+		rows = append(rows, chunkRow{Position: position, ChunkID: wire.BoundKey(id), TextHash: textAt(hashes, position)})
 	}
 	return rows
 }
@@ -317,21 +397,17 @@ func declaredStatus(a *Attributes, key string) string {
 	return ""
 }
 
-// agentKeyOf is the agent key: `ctxflow.agent.id`, else on an agent invocation the agent name, else the service
-// (never `unknown_service*`).
-func agentKeyOf(a *Attributes, isInvocation bool, serviceName *string) *string {
+// agentKeyOf is the agent key: `ctxflow.agent.id`, else on an agent invocation the agent name. The service is never an
+// agent: a span that declares neither has no agent.
+func agentKeyOf(a *Attributes, isInvocation bool) *string {
 	if id := a.keyPtr(semconv.AgentID); id != nil || !isInvocation {
 		return id
 	}
-	var service *string
-	if serviceName != nil && *serviceName != "" && !strings.HasPrefix(*serviceName, "unknown_service") {
-		service = serviceName
-	}
-	key := firstOf(a.textPtr(semconv.AgentName), service)
-	if key == nil {
+	name := a.textPtr(semconv.AgentName)
+	if name == nil {
 		return nil
 	}
-	return new(boundKey(*key))
+	return new(wire.BoundKey(*name))
 }
 
 // boundNameOf is a name attribute, bounded like a mark; nil when it is absent or empty.
@@ -367,7 +443,7 @@ func toolColumnsOf(a *Attributes, s structure, kind *string, callID *string, sta
 	return toolColumns{
 		ToolName: boundNameOf(a, semconv.CtxflowToolName), ToolKind: kind, ToolSide: &side, ToolCallID: callID,
 		ToolRemote: new(isRemote(s.kind, a)), ToolServer: mcpToolServer(a, s),
-		ToolDeclaredOp: nilIfEmpty(operationaccess.ParseDeclaredOperation(a.textValue(semconv.DataOperation))),
+		ToolDeclaredOp: ptrx.NilIfZero(operationaccess.ParseDeclaredOperation(a.textValue(semconv.DataOperation))),
 		ToolStatus:     &toolStatus, ToolConfidence: new("declared"), ToolAdapter: new(dialectOf(semconv.ToolKind)),
 	}
 }
@@ -393,13 +469,14 @@ func unpack(c canonical, s structure) unpacked {
 		}
 		return "ctxflow"
 	}
-	status := statusOfCode(s.statusCode)
+	status := nameAt(spanStatusNames, s.statusCode, "unset")
 
 	isInvocation := memberOf(a.textPtr(semconv.AgentOperation), semconv.AgentOperationInvoke) != nil
 	llmOperation := memberOf(a.textPtr(semconv.LlmOperation), semconv.LlmOperationChat, semconv.LlmOperationTextCompletion,
 		semconv.LlmOperationGenerateContent, semconv.LlmOperationLlm)
 	// A tool call; a tool that declares the records it read is a retrieval.
-	declaredKind := memberOf(a.textPtr(semconv.ToolKind), semconv.ToolKindTool, semconv.ToolKindRetrieval, semconv.ToolKindRerank)
+	declaredKind := memberOf(a.textPtr(semconv.ToolKind), semconv.ToolKindTool, semconv.ToolKindRetrieval, semconv.ToolKindRerank,
+		semconv.ToolKindSelect)
 	step := unpackStep(a, s.statusCode)
 	toolKind := declaredKind
 	if declaredKind != nil && *declaredKind == semconv.ToolKindTool && declaredRecords(a) != nil && !step.isRecordWrite {
@@ -411,12 +488,13 @@ func unpack(c canonical, s structure) unpacked {
 
 	col := columns{
 		ConversationKey: a.keyPtr(semconv.ConversationID), EndUserRef: a.keyPtr(semconv.EndUserID),
-		AgentKey: agentKeyOf(a, isInvocation, s.serviceName), AgentName: boundNameOf(a, semconv.AgentName),
+		AgentKey: agentKeyOf(a, isInvocation), AgentName: boundNameOf(a, semconv.AgentName),
 		Runtime: a.textPtr(semconv.AgentBackend), LlmOperation: llmOperation,
 		LlmProvider: a.textPtr(semconv.LlmProvider), LlmModel: a.textPtr(semconv.LlmModel),
 		LlmTokensIn: tokensOf(a, semconv.LlmUsageInput), LlmTokensOut: tokensOf(a, semconv.LlmUsageOutput),
 		LlmTokensCacheRead: tokensOf(a, semconv.LlmUsageCacheRead), LlmTokensCacheWrite: tokensOf(a, semconv.LlmUsageCacheWrite),
 		LlmTokensReasoning: tokensOf(a, semconv.LlmUsageReasoning),
+		promptColumns:      promptColumnsOf(a, llmOperation != nil),
 		toolColumns:        toolColumnsOf(a, s, toolKind, callID, status, dialectOf),
 		appColumns:         app, stepColumns: step.columns, observedColumns: observedOf(a, step.record, step.isRecordWrite),
 	}
@@ -435,8 +513,18 @@ func unpack(c canonical, s structure) unpacked {
 	} else {
 		col.PairID = appPairID
 	}
+	isSelection := isSelectionKind(toolKind)
+	documents := documentsOf(a, s.spanID, selectionRecordSource(a, toolKind), isSelection, step.isRecordWrite)
+	if isSelection {
+		if s.lostAttributes && (c.listed[semconv.RetrievalItemIDs] || c.listed[semconv.RetrievalItemHashes] ||
+			c.listed[semconv.SelectionInputIDs] || c.listed[semconv.SelectionInputHashes]) {
+			col.selectionColumns, documents = selectionNamesOf(a, s.name), nil
+		} else {
+			col.selectionColumns, documents = selectionOf(a, s.spanID, s.name, *toolKind, *col.ToolStatus, documents)
+		}
+	}
 	return unpacked{
-		columns: col, documents: documentsOf(a, s.spanID, step.isRecordWrite), artifactRefs: step.artifactRefs,
+		columns: col, documents: documents, artifactRefs: step.artifactRefs,
 		artifactPairs: step.artifactPairs, chunks: chunksOf(a),
 	}
 }

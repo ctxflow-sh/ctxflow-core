@@ -72,6 +72,11 @@ func NewValidation(issues []ValidationIssue) *Error {
 	return Of(Validation, "", ValidationData{Issues: issues})
 }
 
+// NewInvalid is the error of input that failed one check, on path.
+func NewInvalid(message string, path ...any) *Error {
+	return NewValidation([]ValidationIssue{{Path: path, Message: message}})
+}
+
 // NewLimitExceeded is the error of a plan limit that is reached.
 func NewLimitExceeded(limit string, maxValue float64) *Error {
 	return Of(LimitExceeded, "", LimitData{Code: "limit_reached", Limit: limit, Max: maxValue})

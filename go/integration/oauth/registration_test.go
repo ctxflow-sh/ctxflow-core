@@ -126,11 +126,17 @@ func (o *oauthSuite) registrationRefused(t *testing.T) {
 	}
 	for _, row := range refused {
 		t.Run(row.name, func(t *testing.T) {
-			marker := "refused-" + uuid.NewString()
-			body := map[string]any{"client_name": marker}
-			maps.Copy(body, row.body)
-			assertOAuthError(t, register(t, o.s, body), http.StatusBadRequest, row.error)
-			harness.Equal(t, "stored clients", harness.One[int](t, `select count(*)::int from oauth_client where name = $1`, marker), 0)
+			o.assertRegistrationRefused(t, row.body, row.error)
 		})
 	}
+}
+
+// assertRegistrationRefused registers body under a new client name and requires 400 with the error and no stored client.
+func (o *oauthSuite) assertRegistrationRefused(t *testing.T, body map[string]any, want string) {
+	t.Helper()
+	marker := "refused-" + uuid.NewString()
+	full := map[string]any{"client_name": marker}
+	maps.Copy(full, body)
+	assertOAuthError(t, register(t, o.s, full), http.StatusBadRequest, want)
+	harness.Equal(t, "stored clients", harness.One[int](t, `select count(*)::int from oauth_client where name = $1`, marker), 0)
 }

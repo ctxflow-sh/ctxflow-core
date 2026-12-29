@@ -93,8 +93,8 @@ type provenanceInput struct {
 	Kind      api.Optional[string] `query:"kind" maxLength:"200" doc:"start=artifact: the kind, empty for a plain value."`
 	Ref       string               `query:"ref" minLength:"1" maxLength:"4096" doc:"start=artifact: the artifact ref."`
 	Version   api.Optional[string] `query:"version" maxLength:"4096" doc:"start=artifact: the version key (empty is the key of no version); the newest one when omitted."`
-	Direction string               `query:"direction" enum:"backward,forward"`
-	Depth     int                  `query:"depth" minimum:"1" maximum:"12" default:"6"`
+	Direction string               `query:"direction" enum:"backward,forward" doc:"Which way to walk; by default backward from an item or an artifact and forward from a run."`
+	Depth     int                  `query:"depth" minimum:"1" maximum:"12" default:"6" doc:"Steps to walk from the start."`
 	Expand    string               `query:"expand" maxLength:"4000" doc:"Group keys to open, comma separated."`
 }
 

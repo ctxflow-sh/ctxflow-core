@@ -111,9 +111,22 @@ watch(
       <span class="w-16 shrink-0 text-xs text-muted-foreground">{{
         p.label
       }}</span>
-      <p v-if="p.reason !== null" class="min-w-0 text-muted-foreground italic">
-        {{ p.reason }}
-      </p>
+      <div v-if="p.reason !== null" class="min-w-0 text-muted-foreground">
+        <p
+          class="italic"
+          :data-testid="
+            p.value?.state === 'not_found' ? 'turn-text-reason' : undefined
+          "
+        >
+          {{ p.reason }}
+        </p>
+        <span
+          v-if="p.note !== null"
+          class="text-xs tabular-nums"
+          data-testid="turn-qa-truncated"
+          >{{ p.note }}</span
+        >
+      </div>
       <div v-else class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
         <p
           :id="idOf(p.testid)"

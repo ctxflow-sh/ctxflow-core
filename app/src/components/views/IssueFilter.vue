@@ -25,6 +25,8 @@ const props = defineProps<{
   query: LocationQuery;
   /** Wrap onto several lines (in the filters sheet) instead of staying on one row of the toolbar. */
   wrap?: boolean;
+  /** Said in the (i) about the numbers, when something is off with them. */
+  note?: string;
 }>();
 
 const partialOf = (kind: OmissionKind): string | undefined =>
@@ -126,6 +128,7 @@ const ACTIVE_RING: Record<string, string> = {
         <code class="font-mono text-xs">tool_failed</code>,
         <code class="font-mono text-xs">retrieval_failed</code>.
       </p>
+      <p v-if="note" data-testid="issue-filter-note">{{ note }}</p>
     </InfoPopover>
   </nav>
 </template>

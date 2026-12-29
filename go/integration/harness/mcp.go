@@ -23,6 +23,7 @@ func MCP(t testing.TB, s *Server, token, method string, params any) Resp {
 // Tool is a tool of tools/list.
 type Tool struct {
 	Name        string
+	Description string
 	InputSchema struct {
 		Properties map[string]any
 		Required   []string

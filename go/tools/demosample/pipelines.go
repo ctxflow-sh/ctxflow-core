@@ -1,6 +1,11 @@
 package main
 
-import "unicode/utf16"
+import (
+	"fmt"
+	"slices"
+	"time"
+	"unicode/utf16"
+)
 
 const (
 	dayMs  = 86_400_000.0
@@ -18,6 +23,11 @@ type runPlan struct {
 	startMs float64
 	// changed holds the documents that changed in this run, with the revision they get; the others are skipped.
 	changed map[string]string
+	// rewritten holds the documents that are written again with the revision the index already has.
+	rewritten []string
+	// modified says how long before the run the source of a changed document changed; a document without an entry
+	// does not say it.
+	modified map[string]float64
 	// reingest means the run rebuilds an index that already has chunks.
 	reingest bool
 	// fails means the embed step is retried and the write to the index fails.
@@ -40,21 +50,26 @@ type ingestion struct {
 // (third revision of one, failed).
 func runPlans() []runPlan {
 	first := map[string]string{}
+	old := map[string]float64{}
 	for _, d := range corpus {
 		first[d.id] = d.versions[0].label
+		old[d.id] = 3 * hourMs
 	}
 	return []runPlan{
-		{id: "kb-ingest-001", startMs: 6 * hourMs, changed: first},
+		{id: "kb-ingest-001", startMs: 6 * hourMs, changed: first, modified: old},
 		{
-			id:       "kb-ingest-002",
-			startMs:  2*dayMs + 6.5*hourMs,
-			changed:  map[string]string{vacation: "v2", supportIncident: "v2"},
-			reingest: true,
+			id:        "kb-ingest-002",
+			startMs:   2*dayMs + 6.5*hourMs,
+			changed:   map[string]string{vacation: "v2", supportIncident: "v2", devices: "v2"},
+			rewritten: []string{onboarding, performanceReview},
+			modified:  map[string]float64{vacation: 5 * hourMs, devices: 40 * 60_000},
+			reingest:  true,
 		},
 		{
 			id:       "kb-ingest-003",
 			startMs:  4*dayMs + 7*hourMs,
 			changed:  map[string]string{infoSecurity: "v3"},
+			modified: map[string]float64{infoSecurity: 2 * hourMs},
 			reingest: true,
 			fails:    true,
 		},
@@ -70,15 +85,36 @@ func sourceAttrs(doc corpusDoc, version docVersion) attrs {
 		"ctxflow.source_hash":     text(sourceHash(doc, version)),
 		"ctxflow.embed_model":     text(embedModel),
 		"ctxflow.chunker_version": text(chunkerName),
-		"ctxflow.id_mode":         text("deterministic"),
+		"ctxflow.id_mode":         text(idMode(doc)),
 	}
 }
 
-func chunkAttrs(doc corpusDoc, version docVersion) attrs {
+// idMode is how the chunks of doc get their ids.
+func idMode(doc corpusDoc) string {
+	if doc.randomIDs {
+		return "default"
+	}
+	return "deterministic"
+}
+
+// writtenID is the id of a chunk as a run writes it.
+func writtenID(run runPlan, doc corpusDoc, position int) string {
+	if doc.randomIDs && position > 0 && run.reingest {
+		return sha256Hex(fmt.Sprintf("%s:%s#%d", run.id, doc.id, position))[:32]
+	}
+	return chunkID(doc, position)
+}
+
+// timestamp writes a time of the fixture as RFC 3339.
+func timestamp(ms float64) string {
+	return time.UnixMilli(int64(ms)).UTC().Format(time.RFC3339)
+}
+
+func chunkAttrs(run runPlan, doc corpusDoc, version docVersion) attrs {
 	ids := make([]string, len(version.chunks))
 	hashes := make([]string, len(version.chunks))
 	for i, chunk := range version.chunks {
-		ids[i] = chunkID(doc, i)
+		ids[i] = writtenID(run, doc, i)
 		hashes[i] = textHash(chunk)
 	}
 	return attrs{
@@ -122,8 +158,11 @@ func stepSpan(link traceLink, r *rng, run runPlan, doc corpusDoc, version docVer
 	}
 	if step.op == "parse" {
 		stepAttrs["ctxflow.parse.chars"] = whole(parsedChars(version))
+		if before, said := run.modified[doc.id]; said {
+			stepAttrs["ctxflow.source_modified_at"] = text(timestamp(run.startMs - before))
+		}
 	} else {
-		stepAttrs = stepAttrs.plus(chunkAttrs(doc, version))
+		stepAttrs = stepAttrs.plus(chunkAttrs(run, doc, version))
 	}
 	s := span{
 		service:      ingestService,
@@ -196,6 +235,9 @@ func step(op string, clock *stepClock, ms float64) stepInput {
 // documentSpans returns the spans of one document in a run, and the time it ends.
 func documentSpans(run runPlan, link traceLink, r *rng, doc corpusDoc, startMs float64, index *ingestion) (spans []span, endMs float64) {
 	label, changed := run.changed[doc.id]
+	if slices.Contains(run.rewritten, doc.id) {
+		label, changed = currentVersion(doc, index, startMs).label, true
+	}
 	documentID := r.hex(16)
 	document := span{
 		service:      ingestService,

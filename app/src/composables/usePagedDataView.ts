@@ -1,12 +1,7 @@
 import type { QueryFunction, QueryKey, SkipToken } from "@tanstack/vue-query";
-import {
-  watch,
-  type ComputedRef,
-  type MaybeRefOrGetter,
-  type Ref,
-  type ShallowRef,
-} from "vue";
+import type { ComputedRef, MaybeRefOrGetter, Ref, ShallowRef } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
+import { usePagerRange } from "@/composables/usePagerRange";
 import {
   useWindowRead,
   type EnvironmentView,
@@ -63,10 +58,7 @@ export function usePagedDataView<
         cursor: pager.cursor.value,
       }),
   });
-  watch(env.rangeKey, () => {
-    if (!env.restoring.value) pager.reset();
-  });
-  reads.restorePoint(pager.snapshot, pager.restore);
+  usePagerRange(reads, pager);
   env.refreshWhenReady(refresh);
   /** Moves to the next page, when the current one says there is one. */
   function older(): void {

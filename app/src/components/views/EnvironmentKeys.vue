@@ -240,14 +240,14 @@ async function revokeConfirmed(): Promise<void> {
       v-model:create-open="createOpen"
       :pending="pending"
       create-title="Create key"
-      create-description="The key sends data to this environment only."
+      create-description="The key sends data to this environment and downloads its live prompts, nothing else."
       :create-disabled="createName.trim() === ''"
       create-testid="key-create-submit"
       :secret="createdSecret"
       secret-title="Copy your API key"
       secret-done-testid="key-done"
       :revoke-name="revokeTarget?.name ?? null"
-      revoke-description="Services that still use it stop sending data at once."
+      revoke-description="Services that still use it stop sending data and downloading prompts at once."
       revoke-testid="key-revoke-confirm"
       @create="create"
       @done="createdSecret = null"
@@ -320,7 +320,7 @@ async function revokeConfirmed(): Promise<void> {
           <DialogHeader>
             <DialogTitle>Copy {{ rotated.name }}</DialogTitle>
             <DialogDescription>
-              Put it in the collector as
+              Put it in the collector, and in the apps that download prompts, as
               <code class="font-mono text-xs">CTXFLOW_API_KEY</code>.
             </DialogDescription>
           </DialogHeader>

@@ -62,8 +62,18 @@ export function textWidth(text: string, weight: number, px: number): number {
 }
 
 /** Width of an edge label (13 px, medium) with its padding. */
-export const labelWidth = (text: string): number =>
+const labelWidth = (text: string): number =>
   Math.ceil(textWidth(text, 500, 13)) + 12;
+
+/** The space between two ranks: wide enough for the label of the widest edge, between `min` and `max`. */
+export const rankGapOf = (
+  labels: readonly (string | null)[],
+  min: number,
+  max: number,
+): number => {
+  const widths = labels.map((l) => (l === null ? 0 : labelWidth(l)));
+  return Math.min(max, Math.max(min, Math.max(0, ...widths) + 18));
+};
 
 // ---- placing
 
@@ -177,14 +187,14 @@ export function routedLayout<N extends CanvasNode, E extends CanvasEdge>(
   return layout;
 }
 
-/** The `Base` of a layout, with `nodes` at the places they are given. */
-function baseOfLayout<N extends CanvasNode, E extends CanvasEdge>(
-  layout: CanvasLayout<N, E>,
+/** The `Base` of a layout of the given size, with `nodes` at the places they are given. */
+export function baseOfLayout<N extends CanvasNode>(
+  size: { width: number; height: number },
   nodes: readonly PlacedNode<N>[],
 ): Base {
   return makeBase({
-    width: layout.width,
-    height: layout.height,
+    width: size.width,
+    height: size.height,
     boxes: nodes.map((p) => ({
       id: p.node.id,
       ...(p.parent === undefined ? {} : { parent: p.parent }),

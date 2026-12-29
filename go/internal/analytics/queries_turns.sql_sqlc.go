@@ -169,7 +169,7 @@ FROM (
          row_number() OVER (PARTITION BY d.span_id ORDER BY d.rank) AS pos
   FROM span_document d
   WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
-    AND d.span_id = ANY($4::bigint[])
+    AND d.span_id = ANY($4::bigint[]) AND NOT d.dropped
 ) x
 WHERE x.pos <= $5::int
 ORDER BY x.span_id, x.rank
@@ -246,7 +246,7 @@ SELECT w.source_id::text AS source_id, w.item_ref::text AS item_ref, w.ordinal::
       WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
         AND r.artifact_kind = 'document' AND r.artifact_ref = ANY($4::text[])) k
     JOIN span_document d ON d.item_ref = k.chunk_id AND d.tenant_id = $1 AND d.project_id = $2
-      AND d.environment_id = $3 AND d.identified AND d.kind = 'chunk'
+      AND d.environment_id = $3 AND d.identified AND d.kind = 'chunk' AND NOT d.dropped
     JOIN span sp ON sp.id = d.span_id AND sp.received_at >= $5 AND NOT EXISTS (
       SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $5
         AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
@@ -302,34 +302,32 @@ func (q *Queries) ChunkOrdinals(ctx context.Context, arg ChunkOrdinalsParams) ([
 const conversationCandidates = `-- name: ConversationCandidates :many
 SELECT c.conversation_key::text AS conversation_key, c.first_seen AS first_seen, c.last_seen AS last_seen
 FROM (
-  SELECT k.conversation_key, min(k.first_seen) AS first_seen, max(k.last_seen) AS last_seen
-  FROM (
-    SELECT s.conversation_key, min(s.started_at) AS first_seen,
-           max(CASE WHEN $1::bool THEN coalesce(s.ended_at, s.started_at) ELSE s.started_at END) AS last_seen
-    FROM span s
-    WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
-      AND s.conversation_key IS NOT NULL
-      AND (NOT $5::bool OR s.received_at >= $6)
-      AND (NOT $7::bool OR s.trace_id IN (
-        SELECT m.trace_id FROM span m
-        WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-          AND m.received_at >= $6 AND m.turn_kind = 'agent' AND coalesce(m.agent_name, m.agent_key) = $8::text))
-      AND (NOT $9::bool OR s.trace_id IN (
-        SELECT m.trace_id FROM span m
-        WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-          AND m.received_at >= $6 AND m.end_user_ref = $10::text))
-      AND (NOT $11::bool OR s.trace_id IN (
-        SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
-        WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
-          AND c.received_at >= $6 AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = $12::text))
-    GROUP BY s.conversation_key) k
-  GROUP BY k.conversation_key
-  HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $13::timestamptz ELSE min(k.first_seen) >= $13::timestamptz END
-     AND min(k.first_seen) < $14::timestamptz
+  SELECT s.conversation_key, min(s.started_at) AS first_seen,
+         max(CASE WHEN $1::bool THEN coalesce(s.ended_at, s.started_at) ELSE s.started_at END) AS last_seen
+  FROM span s
+  WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
+    AND s.conversation_key IS NOT NULL
+    AND ($5::text[] IS NULL OR s.conversation_key = ANY($5::text[]))
+    AND (NOT $6::bool OR s.received_at >= $7)
+    AND (NOT $8::bool OR s.trace_id IN (
+      SELECT m.trace_id FROM span m
+      WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
+        AND m.received_at >= $7 AND m.turn_kind = 'agent' AND coalesce(m.agent_name, m.agent_key) = $9::text))
+    AND (NOT $10::bool OR s.trace_id IN (
+      SELECT m.trace_id FROM span m
+      WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
+        AND m.received_at >= $7 AND m.end_user_ref = $11::text))
+    AND (NOT $12::bool OR s.trace_id IN (
+      SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
+      WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
+        AND c.received_at >= $7 AND d.kind = 'chunk' AND NOT d.dropped AND d.declared ->> 'ctxflow.source_id' = $13::text))
+  GROUP BY s.conversation_key
+  HAVING CASE WHEN $1::bool THEN max(coalesce(s.ended_at, s.started_at)) >= $14::timestamptz ELSE min(s.started_at) >= $14::timestamptz END
+     AND min(s.started_at) < $15::timestamptz
 ) c
-WHERE (NOT $15::bool OR (c.first_seen, c.conversation_key) < ($16::timestamptz, $17::text))
+WHERE (NOT $16::bool OR (c.first_seen, c.conversation_key) < ($17::timestamptz, $18::text))
 ORDER BY c.first_seen DESC NULLS LAST, c.conversation_key DESC
-LIMIT $18::int
+LIMIT $19::int
 `
 
 type ConversationCandidatesParams struct {
@@ -337,6 +335,7 @@ type ConversationCandidatesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	Keys          []string
 	HasFloor      bool
 	Floor         time.Time
 	HasAgent      bool
@@ -369,6 +368,7 @@ func (q *Queries) ConversationCandidates(ctx context.Context, arg ConversationCa
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.Keys,
 		arg.HasFloor,
 		arg.Floor,
 		arg.HasAgent,
@@ -454,10 +454,11 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.id, s.seq, s.received_at, s.trace_id, s.span_id, s.parent_span_id, s.name, s.service_name, s.started_at, s.ended_at,
   s.status, s.conversation_key, s.conversation_title, s.end_user_ref, s.pipeline_ref, s.pipeline_name, s.step_name,
   s.step_kind, s.step_attempt, s.step_status, s.turn_kind, s.agent_name, s.agent_key, s.llm_operation, s.llm_model,
-  s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
+  s.llm_tokens_in, s.llm_tokens_out, s.llm_provider, s.llm_tokens_cache_read, s.llm_tokens_cache_write, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
-  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.trace_id = ANY($4::text[]) AND s.received_at >= $5
@@ -473,60 +474,68 @@ type DetailSpansParams struct {
 }
 
 type DetailSpansRow struct {
-	ID                 int64
-	Seq                int64
-	ReceivedAt         time.Time
-	TraceID            string
-	SpanID             string
-	ParentSpanID       *string
-	Name               string
-	ServiceName        *string
-	StartedAt          *time.Time
-	EndedAt            *time.Time
-	Status             string
-	ConversationKey    *string
-	ConversationTitle  *string
-	EndUserRef         *string
-	PipelineRef        *string
-	PipelineName       *string
-	StepName           *string
-	StepKind           *string
-	StepAttempt        *int32
-	StepStatus         *string
-	TurnKind           *string
-	AgentName          *string
-	AgentKey           *string
-	LlmOperation       *string
-	LlmModel           *string
-	LlmTokensIn        *int64
-	LlmTokensOut       *int64
-	ToolName           *string
-	ToolKind           *string
-	ToolSide           *string
-	ToolRemote         *bool
-	ToolStatus         *string
-	ToolServer         *string
-	ToolDeclaredOp     *string
-	PairID             *string
-	AppProtocol        *string
-	AppSide            *string
-	AppOperation       *string
-	AppScheme          *string
-	AppHost            *string
-	AppPort            *int32
-	AppTarget          *string
-	AppTargetTemplate  *string
-	AppTemplateDerived *bool
-	AppSystem          *string
-	AppServer          *string
-	AppStatusCode      *int32
-	AppStatus          *string
-	AppDeclaredOp      *string
-	AppAccess          *string
-	AppAccessBasis     *string
-	AppProtocolCall    *bool
-	ObsKind            *string
-	ObsDataSource      *string
+	ID                  int64
+	Seq                 int64
+	ReceivedAt          time.Time
+	TraceID             string
+	SpanID              string
+	ParentSpanID        *string
+	Name                string
+	ServiceName         *string
+	StartedAt           *time.Time
+	EndedAt             *time.Time
+	Status              string
+	ConversationKey     *string
+	ConversationTitle   *string
+	EndUserRef          *string
+	PipelineRef         *string
+	PipelineName        *string
+	StepName            *string
+	StepKind            *string
+	StepAttempt         *int32
+	StepStatus          *string
+	TurnKind            *string
+	AgentName           *string
+	AgentKey            *string
+	LlmOperation        *string
+	LlmModel            *string
+	LlmTokensIn         *int64
+	LlmTokensOut        *int64
+	LlmProvider         *string
+	LlmTokensCacheRead  *int64
+	LlmTokensCacheWrite *int64
+	ToolName            *string
+	ToolKind            *string
+	ToolSide            *string
+	ToolRemote          *bool
+	ToolStatus          *string
+	ToolServer          *string
+	ToolDeclaredOp      *string
+	PairID              *string
+	AppProtocol         *string
+	AppSide             *string
+	AppOperation        *string
+	AppScheme           *string
+	AppHost             *string
+	AppPort             *int32
+	AppTarget           *string
+	AppTargetTemplate   *string
+	AppTemplateDerived  *bool
+	AppSystem           *string
+	AppServer           *string
+	AppStatusCode       *int32
+	AppStatus           *string
+	AppDeclaredOp       *string
+	AppAccess           *string
+	AppAccessBasis      *string
+	AppProtocolCall     *bool
+	ObsKind             *string
+	ObsDataSource       *string
+	SelectionName       *string
+	SelectionReason     *string
+	SelectionReceived   *int32
+	PromptName          *string
+	PromptVersion       *int32
 }
 
 // The latest version of every span of the traces (a few, already narrowed by id; never a window), with the columns the
@@ -575,6 +584,9 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.LlmModel,
 			&i.LlmTokensIn,
 			&i.LlmTokensOut,
+			&i.LlmProvider,
+			&i.LlmTokensCacheRead,
+			&i.LlmTokensCacheWrite,
 			&i.ToolName,
 			&i.ToolKind,
 			&i.ToolSide,
@@ -602,6 +614,11 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.AppProtocolCall,
 			&i.ObsKind,
 			&i.ObsDataSource,
+			&i.SelectionName,
+			&i.SelectionReason,
+			&i.SelectionReceived,
+			&i.PromptName,
+			&i.PromptVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -616,8 +633,8 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 const issueCountConversations = `-- name: IssueCountConversations :one
 with recursive ag as (
   select m.trace_id, m.span_id, m.parent_span_id from span m
-  where $6::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5
-    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $13::text),
+  where $7::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $14::text),
 ag_up(trace_id, span_id, next, state, depth) as (
   select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from ag a where a.parent_span_id is not null
   union all
@@ -637,22 +654,21 @@ ag_roots as (select distinct trace_id, span_id from ag_up where state = 1),
 ag_traces as (
   select distinct a.trace_id from ag a
   where not exists (select 1 from ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id))
-select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
-    select s.conversation_key, min(s.started_at) as first_seen,
-           max(case when $1::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
-    from span s
-    where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
-      and (not $6::bool or s.trace_id in (select trace_id from ag_traces))
-      and (not $7::bool or s.trace_id in (select m.trace_id from span m
-        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $8::text))
-      and (not $9::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
-        where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $10::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when $1::bool then max(k.last_seen) >= $11::timestamptz else min(k.first_seen) >= $11::timestamptz end
-     and min(k.first_seen) < $12::timestamptz) c
+select count(*)::bigint as n from (
+  select s.conversation_key, min(s.started_at) as first_seen,
+         max(case when $1::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
+  from span s
+  where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
+    and ($6::text[] is null or s.conversation_key = any($6::text[]))
+    and (not $7::bool or s.trace_id in (select trace_id from ag_traces))
+    and (not $8::bool or s.trace_id in (select m.trace_id from span m
+      where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $9::text))
+    and (not $10::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+      where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
+        and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $11::text))
+  group by s.conversation_key
+  having case when $1::bool then max(coalesce(s.ended_at, s.started_at)) >= $12::timestamptz else min(s.started_at) >= $12::timestamptz end
+     and min(s.started_at) < $13::timestamptz) c
 `
 
 type IssueCountConversationsParams struct {
@@ -661,6 +677,7 @@ type IssueCountConversationsParams struct {
 	ProjectID     string
 	EnvironmentID string
 	ReceivedFloor time.Time
+	Keys          []string
 	HasAgent      bool
 	HasUser       bool
 	EndUser       string
@@ -680,6 +697,7 @@ func (q *Queries) IssueCountConversations(ctx context.Context, arg IssueCountCon
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.ReceivedFloor,
+		arg.Keys,
 		arg.HasAgent,
 		arg.HasUser,
 		arg.EndUser,
@@ -772,18 +790,18 @@ act_ag_up(trace_id, span_id, next, state, depth) as (
 act_ag_roots as (select distinct trace_id, span_id from act_ag_up where state = 1),
 agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+         false as trace_turn, a.span_id as ref_span, a.agent_name
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null
     and not exists (select 1 from act_ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
 turns as materialized (
-  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service from agent_turn
+  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name from agent_turn
   union all
   select a.trace_id, null::text, min(a.started_at), null::text, true,
          (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
-         null::text, null::text
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 raw_calls as (
@@ -841,7 +859,7 @@ trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
 tstat as (
-  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
          coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
          coalesce(bool_or(c.is_tool), false) as has_action,
          coalesce(bool_or(c.side = 'client'), false) as has_client,
@@ -852,23 +870,22 @@ tstat as (
   left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           t.agent_service, f.conv, f.has_user),
-conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
-    select s.conversation_key, min(s.started_at) as first_seen,
-           max(case when $9::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
-    from span s
-    where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
-      and (not $1::bool or s.trace_id in (select trace_id from ag_traces))
-      and (not $10::bool or s.trace_id in (select m.trace_id from span m
-        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $11::text))
-      and (not $12::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
-        where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $13::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when $9::bool then max(k.last_seen) >= $14::timestamptz else min(k.first_seen) >= $14::timestamptz end
-     and min(k.first_seen) < $15::timestamptz) c)
+           f.conv, f.has_user),
+conv as (select conversation_key from (
+  select s.conversation_key, min(s.started_at) as first_seen,
+         max(case when $9::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
+  from span s
+  where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
+    and ($10::text[] is null or s.conversation_key = any($10::text[]))
+    and (not $1::bool or s.trace_id in (select trace_id from ag_traces))
+    and (not $11::bool or s.trace_id in (select m.trace_id from span m
+      where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $12::text))
+    and (not $13::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+      where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
+        and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $14::text))
+  group by s.conversation_key
+  having case when $9::bool then max(coalesce(s.ended_at, s.started_at)) >= $15::timestamptz else min(s.started_at) >= $15::timestamptz end
+     and min(s.started_at) < $16::timestamptz) c)
 select 'no_retrieval'::text as kind, count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv)
     and not t.has_action and (not t.has_retrieval and not t.has_unlinked
@@ -894,6 +911,7 @@ type IssueCountKindsParams struct {
 	RangeFrom     time.Time
 	RangeTo       time.Time
 	Active        bool
+	Keys          []string
 	HasUser       bool
 	EndUser       string
 	HasDocument   bool
@@ -920,6 +938,7 @@ func (q *Queries) IssueCountKinds(ctx context.Context, arg IssueCountKindsParams
 		arg.RangeFrom,
 		arg.RangeTo,
 		arg.Active,
+		arg.Keys,
 		arg.HasUser,
 		arg.EndUser,
 		arg.HasDocument,
@@ -1024,18 +1043,18 @@ act_ag_up(trace_id, span_id, next, state, depth) as (
 act_ag_roots as (select distinct trace_id, span_id from act_ag_up where state = 1),
 agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
-         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+         false as trace_turn, a.span_id as ref_span, a.agent_name
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
   where a.turn_kind = 'agent' and p.span_id is null
     and not exists (select 1 from act_ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
 turns as materialized (
-  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service from agent_turn
+  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name from agent_turn
   union all
   select a.trace_id, null::text, min(a.started_at), null::text, true,
          (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
-         null::text, null::text
+         null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 raw_calls as (
@@ -1093,7 +1112,7 @@ trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
 tstat as (
-  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
          coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
          coalesce(bool_or(c.is_tool), false) as has_action,
          coalesce(bool_or(c.side = 'client'), false) as has_client,
@@ -1104,23 +1123,22 @@ tstat as (
   left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
   join trace_facts f on f.trace_id = t.trace_id
   group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           t.agent_service, f.conv, f.has_user),
-conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
-  from (
-    select s.conversation_key, min(s.started_at) as first_seen,
-           max(case when $10::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
-    from span s
-    where s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5 and s.conversation_key is not null and s.received_at >= $6
-      and (not $1::bool or s.trace_id in (select trace_id from ag_traces))
-      and (not $11::bool or s.trace_id in (select m.trace_id from span m
-        where m.tenant_id = $3 AND m.project_id = $4 AND m.environment_id = $5 and m.received_at >= $6 and m.end_user_ref = $12::text))
-      and (not $13::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
-        where c.tenant_id = $3 AND c.project_id = $4 AND c.environment_id = $5 and c.received_at >= $6
-          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $14::text))
-    group by s.conversation_key) k
-  group by k.conversation_key
-  having case when $10::bool then max(k.last_seen) >= $15::timestamptz else min(k.first_seen) >= $15::timestamptz end
-     and min(k.first_seen) < $16::timestamptz) c)
+           f.conv, f.has_user),
+conv as (select conversation_key from (
+  select s.conversation_key, min(s.started_at) as first_seen,
+         max(case when $10::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
+  from span s
+  where s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5 and s.conversation_key is not null and s.received_at >= $6
+    and ($11::text[] is null or s.conversation_key = any($11::text[]))
+    and (not $1::bool or s.trace_id in (select trace_id from ag_traces))
+    and (not $12::bool or s.trace_id in (select m.trace_id from span m
+      where m.tenant_id = $3 AND m.project_id = $4 AND m.environment_id = $5 and m.received_at >= $6 and m.end_user_ref = $13::text))
+    and (not $14::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+      where c.tenant_id = $3 AND c.project_id = $4 AND c.environment_id = $5 and c.received_at >= $6
+        and d.kind = 'chunk' and not d.dropped and d.declared ->> 'ctxflow.source_id' = $15::text))
+  group by s.conversation_key
+  having case when $10::bool then max(coalesce(s.ended_at, s.started_at)) >= $16::timestamptz else min(s.started_at) >= $16::timestamptz end
+     and min(s.started_at) < $17::timestamptz) c)
 select count(distinct t.conv)::bigint as n from tstat t
   where t.conv in (select conversation_key from conv) and (not $1::bool or t.agent = $2::text)
 `
@@ -1136,6 +1154,7 @@ type IssueCountStaleParams struct {
 	RangeTo       time.Time
 	StaleTraces   []string
 	Active        bool
+	Keys          []string
 	HasUser       bool
 	EndUser       string
 	HasDocument   bool
@@ -1158,6 +1177,7 @@ func (q *Queries) IssueCountStale(ctx context.Context, arg IssueCountStaleParams
 		arg.RangeTo,
 		arg.StaleTraces,
 		arg.Active,
+		arg.Keys,
 		arg.HasUser,
 		arg.EndUser,
 		arg.HasDocument,
@@ -1168,6 +1188,131 @@ func (q *Queries) IssueCountStale(ctx context.Context, arg IssueCountStaleParams
 	var n int64
 	err := row.Scan(&n)
 	return n, err
+}
+
+const itemKeys = `-- name: ItemKeys :many
+SELECT d.span_id, d.rank, d.item_ref, d.kind, d.text_hash, d.dropped
+FROM span_document d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.span_id = ANY($4::bigint[])
+ORDER BY d.span_id, d.rank
+`
+
+type ItemKeysParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+}
+
+type ItemKeysRow struct {
+	SpanID   int64
+	Rank     int32
+	ItemRef  string
+	Kind     string
+	TextHash *string
+	Dropped  bool
+}
+
+// What the delivery rule reads of every item row of these spans (span row ids of the turns of a page), the left-out ones
+// included.
+func (q *Queries) ItemKeys(ctx context.Context, arg ItemKeysParams) ([]ItemKeysRow, error) {
+	rows, err := q.db.Query(ctx, itemKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemKeysRow
+	for rows.Next() {
+		var i ItemKeysRow
+		if err := rows.Scan(
+			&i.SpanID,
+			&i.Rank,
+			&i.ItemRef,
+			&i.Kind,
+			&i.TextHash,
+			&i.Dropped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const itemsAt = `-- name: ItemsAt :many
+SELECT d.span_id, d.rank, d.item_ref, d.score, d.kind, d.content_hash, d.text_hash, d.declared, d.verifiable, d.identified
+FROM span_document d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
+  AND d.span_id = ANY($4::bigint[])
+  AND (d.span_id, d.rank) IN (SELECT unnest($4::bigint[]), unnest($5::int[]))
+`
+
+type ItemsAtParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+	Ranks         []int32
+}
+
+type ItemsAtRow struct {
+	SpanID      int64
+	Rank        int32
+	ItemRef     string
+	Score       *float64
+	Kind        string
+	ContentHash *string
+	TextHash    *string
+	Declared    []byte
+	Verifiable  bool
+	Identified  bool
+}
+
+// The item rows at these positions (a span row id and a rank each): the ones a page shows and CallItems does not read.
+func (q *Queries) ItemsAt(ctx context.Context, arg ItemsAtParams) ([]ItemsAtRow, error) {
+	rows, err := q.db.Query(ctx, itemsAt,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+		arg.Ranks,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemsAtRow
+	for rows.Next() {
+		var i ItemsAtRow
+		if err := rows.Scan(
+			&i.SpanID,
+			&i.Rank,
+			&i.ItemRef,
+			&i.Score,
+			&i.Kind,
+			&i.ContentHash,
+			&i.TextHash,
+			&i.Declared,
+			&i.Verifiable,
+			&i.Identified,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pipelineRunName = `-- name: PipelineRunName :one
@@ -1226,6 +1371,58 @@ func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettin
 	var i ProjectTextSettingsRow
 	err := row.Scan(&i.StoreText, &i.RetentionDays, &i.LiveFrom)
 	return i, err
+}
+
+const promptTraces = `-- name: PromptTraces :many
+SELECT DISTINCT m.trace_id
+FROM span m
+WHERE m.tenant_id = $1 AND m.project_id = $2 AND m.environment_id = $3
+  AND m.received_at >= $4 AND m.llm_operation IS NOT NULL
+  AND m.started_at >= $5::timestamptz AND m.started_at < $6::timestamptz
+  AND m.prompt_name = $7::text
+  AND ($8::integer IS NULL OR m.prompt_version = $8::integer)
+`
+
+type PromptTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Floor         time.Time
+	FromAt        time.Time
+	ToAt          time.Time
+	PromptName    string
+	PromptVersion *int32
+}
+
+// The traces with a model call of the window that used the prompt (index span_activity_started_idx). Their conversations
+// are read apart, with the ids as a parameter: an array of a subquery is not hashed when it ends up as a filter.
+func (q *Queries) PromptTraces(ctx context.Context, arg PromptTracesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, promptTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Floor,
+		arg.FromAt,
+		arg.ToAt,
+		arg.PromptName,
+		arg.PromptVersion,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var trace_id string
+		if err := rows.Scan(&trace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordArtifacts = `-- name: RecordArtifacts :many
@@ -1305,116 +1502,34 @@ func (q *Queries) ResolveConversationRef(ctx context.Context, arg ResolveConvers
 	return conversation_key, err
 }
 
-const textFallbackRows = `-- name: TextFallbackRows :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
-FROM span_text t
-WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
-  AND t.location = 'span' AND t.key = ANY($8::text[])
-ORDER BY CASE WHEN $9::bool THEN t.started_at END ASC NULLS LAST,
-         CASE WHEN NOT $9::bool THEN t.started_at END DESC NULLS LAST,
-         CASE WHEN $9::bool THEN t.seq END ASC,
-         CASE WHEN NOT $9::bool THEN t.seq END DESC,
-         t.id
-LIMIT $10
-`
-
-type TextFallbackRowsParams struct {
-	LiveFrom      time.Time
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	TraceID       string
-	SpanIds       []string
-	Floor         time.Time
-	Keys          []string
-	First         bool
-	RowLimit      int32
-}
-
-type TextFallbackRowsRow struct {
-	ID          int64
-	Seq         int64
-	SpanID      string
-	Key         string
-	Bytes       int32
-	Truncated   bool
-	ReceivedAt  time.Time
-	OmittedKeys []string
-	Live        bool
-	Expired     bool
-}
-
-// The text rows of one role of the turn's own spans, first start (or last) first; at most row_limit.
-func (q *Queries) TextFallbackRows(ctx context.Context, arg TextFallbackRowsParams) ([]TextFallbackRowsRow, error) {
-	rows, err := q.db.Query(ctx, textFallbackRows,
-		arg.LiveFrom,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.TraceID,
-		arg.SpanIds,
-		arg.Floor,
-		arg.Keys,
-		arg.First,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []TextFallbackRowsRow
-	for rows.Next() {
-		var i TextFallbackRowsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Seq,
-			&i.SpanID,
-			&i.Key,
-			&i.Bytes,
-			&i.Truncated,
-			&i.ReceivedAt,
-			&i.OmittedKeys,
-			&i.Live,
-			&i.Expired,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const textOmittedMarkers = `-- name: TextOmittedMarkers :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
+SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       false::bool AS live, (t.expired_at IS NOT NULL)::bool AS expired, 0::int AS contents, false::bool AS object,
+       0::int AS stored, ''::text AS value
 FROM span_text t
-WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.seq = ANY($6::bigint[]) AND t.key = $7::text AND t.received_at >= $8
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
+  AND t.trace_id = ANY($4::text[]) AND t.seq = ANY($5::bigint[]) AND t.key = $6::text AND t.received_at >= $7
   AND t.location IN ('span', 'status')
 `
 
 type TextOmittedMarkersParams struct {
-	LiveFrom      time.Time
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
+	TraceIds      []string
 	Seqs          []int64
 	OmittedKey    string
 	Floor         time.Time
 }
 
 type TextOmittedMarkersRow struct {
+	Turn        string
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
+	Location    string
+	Position    int32
 	Key         string
 	Bytes       int32
 	Truncated   bool
@@ -1422,16 +1537,19 @@ type TextOmittedMarkersRow struct {
 	OmittedKeys []string
 	Live        bool
 	Expired     bool
+	Contents    int32
+	Object      bool
+	Stored      int32
+	Value       string
 }
 
-// The omitted-texts marker of each span version that returned items.
+// The omitted-texts marker of each span version that returned items. A marker has no value.
 func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkersParams) ([]TextOmittedMarkersRow, error) {
 	rows, err := q.db.Query(ctx, textOmittedMarkers,
-		arg.LiveFrom,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
+		arg.TraceIds,
 		arg.Seqs,
 		arg.OmittedKey,
 		arg.Floor,
@@ -1444,9 +1562,13 @@ func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkers
 	for rows.Next() {
 		var i TextOmittedMarkersRow
 		if err := rows.Scan(
+			&i.Turn,
 			&i.ID,
 			&i.Seq,
+			&i.TraceID,
 			&i.SpanID,
+			&i.Location,
+			&i.Position,
 			&i.Key,
 			&i.Bytes,
 			&i.Truncated,
@@ -1454,6 +1576,10 @@ func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkers
 			&i.OmittedKeys,
 			&i.Live,
 			&i.Expired,
+			&i.Contents,
+			&i.Object,
+			&i.Stored,
+			&i.Value,
 		); err != nil {
 			return nil, err
 		}
@@ -1466,12 +1592,23 @@ func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkers
 }
 
 const textRowsByPair = `-- name: TextRowsByPair :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
+SELECT ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       ((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND p.found = p.n)) AND t.received_at >= $1)::bool AS live,
+       (t.expired_at IS NOT NULL OR p.found < p.n
+        OR ((t.value IS NOT NULL OR t.content_hashes IS NOT NULL) AND t.received_at < $1))::bool AS expired,
+       coalesce(cardinality(t.content_hashes), 0)::int AS contents, coalesce(left(f.value, 1) = '{', false)::bool AS object,
+       (coalesce(octet_length(t.value), 0) + p.size)::int AS stored, ''::text AS value
 FROM span_text t
+LEFT JOIN LATERAL (
+  SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size
+  FROM unnest(t.content_hashes) AS h(hash)
+  LEFT JOIN span_text_content c ON c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
+    AND c.hash = h.hash
+) AS p ON true
+LEFT JOIN span_text_content f ON f.tenant_id = $2 AND f.project_id = $3 AND f.environment_id = $4
+  AND f.hash = t.content_hashes[1]
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.location = 'span' AND t.received_at >= $6
+  AND t.trace_id = ANY($5::text[]) AND t.location = 'span' AND t.received_at >= $6
   AND t.seq = ANY($7::bigint[]) AND (t.seq::text || '|' || t.key) = ANY($8::text[])
 ORDER BY t.seq, t.id
 LIMIT $9
@@ -1482,7 +1619,7 @@ type TextRowsByPairParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
+	TraceIds      []string
 	Floor         time.Time
 	Seqs          []int64
 	Pairs         []string
@@ -1490,9 +1627,13 @@ type TextRowsByPairParams struct {
 }
 
 type TextRowsByPairRow struct {
+	Turn        string
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
+	Location    string
+	Position    int32
 	Key         string
 	Bytes       int32
 	Truncated   bool
@@ -1500,6 +1641,10 @@ type TextRowsByPairRow struct {
 	OmittedKeys []string
 	Live        bool
 	Expired     bool
+	Contents    int32
+	Object      bool
+	Stored      int32
+	Value       string
 }
 
 // The text rows of the items shown, by (span version seq, key); one more row than the cap tells the cap cut.
@@ -1509,7 +1654,7 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
+		arg.TraceIds,
 		arg.Floor,
 		arg.Seqs,
 		arg.Pairs,
@@ -1523,9 +1668,13 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 	for rows.Next() {
 		var i TextRowsByPairRow
 		if err := rows.Scan(
+			&i.Turn,
 			&i.ID,
 			&i.Seq,
+			&i.TraceID,
 			&i.SpanID,
+			&i.Location,
+			&i.Position,
 			&i.Key,
 			&i.Bytes,
 			&i.Truncated,
@@ -1533,6 +1682,10 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 			&i.OmittedKeys,
 			&i.Live,
 			&i.Expired,
+			&i.Contents,
+			&i.Object,
+			&i.Stored,
+			&i.Value,
 		); err != nil {
 			return nil, err
 		}
@@ -1545,13 +1698,28 @@ func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) 
 }
 
 const textRowsBySpan = `-- name: TextRowsBySpan :many
-SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
-       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
-       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
+SELECT ((t.location = 'span' AND (coalesce(f.value, t.value) = 'null' OR (left(coalesce(f.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.content_hashes IS NOT NULL OR right(coalesce(f.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured,
+       false::bool AS more,
+       ''::text AS turn, t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       ((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND p.found = p.n)) AND t.received_at >= $1)::bool AS live,
+       (t.expired_at IS NOT NULL OR p.found < p.n
+        OR ((t.value IS NOT NULL OR t.content_hashes IS NOT NULL) AND t.received_at < $1))::bool AS expired,
+       coalesce(cardinality(t.content_hashes), 0)::int AS contents, coalesce(left(f.value, 1) = '{', false)::bool AS object,
+       (coalesce(octet_length(t.value), 0) + p.size)::int AS stored, ''::text AS value
 FROM span_text t
+LEFT JOIN LATERAL (
+  SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size
+  FROM unnest(t.content_hashes) AS h(hash)
+  LEFT JOIN span_text_content c ON c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
+    AND c.hash = h.hash
+) AS p ON true
+LEFT JOIN span_text_content f ON f.tenant_id = $2 AND f.project_id = $3 AND f.environment_id = $4
+  AND f.hash = t.content_hashes[1]
 WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
-  AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
-  AND t.location IN ('span', 'status') AND t.key = ANY($8::text[])
+  AND t.trace_id = ANY($5::text[]) AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
+  AND ((t.location IN ('span', 'status') AND (lower(t.key) = ANY($8::text[]) OR lower(t.key) ~ ANY($9::text[])))
+       OR (t.location = 'event' AND lower(t.key) = ANY($10::text[])))
 ORDER BY t.seq, t.id
 `
 
@@ -1560,16 +1728,24 @@ type TextRowsBySpanParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	TraceID       string
+	TraceIds      []string
 	SpanIds       []string
 	Floor         time.Time
 	Keys          []string
+	KeyPatterns   []string
+	EventKeys     []string
 }
 
 type TextRowsBySpanRow struct {
+	Structured  bool
+	More        bool
+	Turn        string
 	ID          int64
 	Seq         int64
+	TraceID     string
 	SpanID      string
+	Location    string
+	Position    int32
 	Key         string
 	Bytes       int32
 	Truncated   bool
@@ -1577,21 +1753,29 @@ type TextRowsBySpanRow struct {
 	OmittedKeys []string
 	Live        bool
 	Expired     bool
+	Contents    int32
+	Object      bool
+	Stored      int32
+	Value       string
 }
 
-// The own text rows (span and status locations) of some spans of one trace, by key, with their omitted markers. A row
-// is live when it holds a value received inside the text retention (live_from); a row past it, or already swept, is
-// expired.
+// Every read of text rows returns one row shape; turn and value are empty where a read has none. stored is the bytes of the
+// value as stored, what it takes of a read budget.
+// The own text rows of some spans of some traces: span and status rows by key or by indexed-message key pattern, and event
+// rows by key, with their omitted markers. A row is live when it holds a value received inside the text retention
+// (live_from); a row past it, or already swept, is expired.
 func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) ([]TextRowsBySpanRow, error) {
 	rows, err := q.db.Query(ctx, textRowsBySpan,
 		arg.LiveFrom,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.TraceID,
+		arg.TraceIds,
 		arg.SpanIds,
 		arg.Floor,
 		arg.Keys,
+		arg.KeyPatterns,
+		arg.EventKeys,
 	)
 	if err != nil {
 		return nil, err
@@ -1601,9 +1785,15 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 	for rows.Next() {
 		var i TextRowsBySpanRow
 		if err := rows.Scan(
+			&i.Structured,
+			&i.More,
+			&i.Turn,
 			&i.ID,
 			&i.Seq,
+			&i.TraceID,
 			&i.SpanID,
+			&i.Location,
+			&i.Position,
 			&i.Key,
 			&i.Bytes,
 			&i.Truncated,
@@ -1611,6 +1801,194 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 			&i.OmittedKeys,
 			&i.Live,
 			&i.Expired,
+			&i.Contents,
+			&i.Object,
+			&i.Stored,
+			&i.Value,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textSideRows = `-- name: TextSideRows :many
+SELECT r.structured, r.more, w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated,
+       r.received_at, r.omitted_keys, r.live, r.expired, r.contents, r.object, r.stored, ''::text AS value
+FROM jsonb_to_recordset($1::jsonb) AS w(turn text, trace_id text, span_ids text[])
+JOIN LATERAL (
+  SELECT t.id, t.seq, t.trace_id, t.span_id, t.location, t.position, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys, k.more,
+         ((t.value IS NOT NULL OR (t.content_hashes IS NOT NULL AND p.found = p.n)) AND t.received_at >= $2)::bool AS live,
+         (t.expired_at IS NOT NULL OR p.found < p.n
+          OR ((t.value IS NOT NULL OR t.content_hashes IS NOT NULL) AND t.received_at < $2))::bool AS expired,
+         coalesce(cardinality(t.content_hashes), 0)::int AS contents, coalesce(left(f.value, 1) = '{', false)::bool AS object,
+         (coalesce(octet_length(t.value), 0) + p.size)::int AS stored,
+         ((t.location = 'span' AND (coalesce(f.value, t.value) = 'null' OR (left(coalesce(f.value, t.value), 64) ~ '^\s*[\[{]'
+        AND (t.truncated OR t.content_hashes IS NOT NULL OR right(coalesce(f.value, t.value), 64) ~ '[\]}]\s*$')))) IS TRUE)::bool AS structured
+  FROM (
+    SELECT m.id, m.back, bool_or(m.back > $3::bigint OR coalesce(m.elements, 0) > $3::bigint) OVER () AS more
+    FROM (
+      SELECT g.id, g.wrapper AS wrapper, g.elements AS elements, dense_rank() OVER (
+               PARTITION BY CASE WHEN g.message_index IS NOT NULL THEN regexp_replace(lower(g.key), '[.][0-9].*$', '')
+                                 WHEN g.split AND lower(g.key) = ANY($4::text[]) THEN concat_ws(' ', g.seq, g.position, g.key)
+                                 WHEN g.location = 'event' THEN 'event'
+                                 ELSE concat_ws(' ', g.location, g.key) END
+               ORDER BY CASE WHEN g.message_index IS NOT NULL THEN g.message_index
+                             WHEN g.location = 'event' THEN g.position
+                             ELSE 0 END DESC) AS back
+      FROM (
+        SELECT s.id, s.seq, s.location, s.position, s.key, s.content_hashes IS NOT NULL AS split,
+               (lower(s.key) = ANY($5::text[]) AND cardinality(s.content_hashes) > 2)::int AS wrapper,
+               (CASE WHEN lower(s.key) = ANY($4::text[])
+                     THEN cardinality(s.content_hashes) - 2 * (lower(s.key) = ANY($5::text[]) AND cardinality(s.content_hashes) > 2)::int
+                     END)::int AS elements,
+               substring(lower(s.key) FROM '^(?:llm[.](?:input|output)_messages|gen_ai[.](?:prompt|completion))[.]([0-9]{1,9})[.]')::int AS message_index
+        FROM span_text s
+        WHERE s.tenant_id = $6 AND s.project_id = $7 AND s.environment_id = $8
+          AND s.trace_id = w.trace_id AND s.received_at >= $9
+          AND (s.span_id, s.seq) IN (
+            SELECT p.span_id, max(p.seq)
+            FROM span_text p
+            WHERE p.tenant_id = $6 AND p.project_id = $7 AND p.environment_id = $8
+              AND p.trace_id = w.trace_id AND p.span_id = ANY(w.span_ids) AND p.received_at >= $9
+              AND ((p.location = 'span' AND (lower(p.key) = ANY($10::text[]) OR (lower(p.key) ~ ANY($11::text[])
+                      AND lower(p.key) !~ '([.](role|type|arguments|function_call_arguments_json)|[.]tool_calls[.][0-9]+[.]name)$')
+                  OR lower(p.key) ~ ANY($12::text[])))
+                   OR (p.location = 'event' AND lower(p.key) = ANY($13::text[]))
+                   OR (p.location IN ('span', 'status') AND p.key = $14::text AND EXISTS (
+                         SELECT 1 FROM unnest(p.omitted_keys) AS o(name)
+                         WHERE lower(o.name) = ANY($10::text[]) OR lower(o.name) = ANY($13::text[])
+                            OR lower(o.name) ~ ANY($11::text[]))))
+            GROUP BY p.span_id
+            ORDER BY CASE WHEN $15::bool THEN min(p.started_at) END ASC NULLS LAST,
+                     CASE WHEN NOT $15::bool THEN max(p.started_at) END DESC NULLS LAST,
+                     CASE WHEN $15::bool THEN min(p.seq) END ASC,
+                     CASE WHEN NOT $15::bool THEN max(p.seq) END DESC,
+                     p.span_id
+            LIMIT 1)
+          AND ((s.location = 'span' AND (lower(s.key) = ANY($10::text[]) OR lower(s.key) ~ ANY($11::text[])))
+               OR (s.location IN ('span', 'status') AND s.key = $14::text)
+               OR (s.location = 'event' AND lower(s.key) = ANY($13::text[])))
+      ) AS g) AS m) AS k
+  JOIN span_text t ON t.id = k.id AND t.tenant_id = $6 AND t.project_id = $7 AND t.environment_id = $8
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size
+    FROM unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord)
+    LEFT JOIN span_text_content c ON c.tenant_id = $6 AND c.project_id = $7 AND c.environment_id = $8
+      AND c.hash = h.hash
+    -- Of a list of messages longer than tail, from the first content of its last tail messages on.
+    WHERE h.ord >= CASE
+      WHEN lower(t.key) = ANY($4::text[])
+           AND cardinality(t.content_hashes) - 2 * (lower(t.key) = ANY($5::text[]) AND cardinality(t.content_hashes) > 2)::int > $3::bigint
+      THEN cardinality(t.content_hashes) - (lower(t.key) = ANY($5::text[]) AND cardinality(t.content_hashes) > 2)::int + 1 - $3::bigint
+      ELSE 1 END
+  ) AS p ON true
+  LEFT JOIN span_text_content f ON f.tenant_id = $6 AND f.project_id = $7 AND f.environment_id = $8
+    AND f.hash = t.content_hashes[1]
+  WHERE k.back <= $3::bigint
+  -- OFFSET 0 keeps the planner from flattening this subquery: on stale statistics that plan reads it once per row.
+  OFFSET 0
+  ) AS r ON true
+ORDER BY turn, r.seq, r.id
+`
+
+type TextSideRowsParams struct {
+	Wanted        []byte
+	LiveFrom      time.Time
+	Tail          int64
+	ListKeys      []string
+	WrappedKeys   []string
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Floor         time.Time
+	Keys          []string
+	KeyPatterns   []string
+	CallPatterns  []string
+	EventKeys     []string
+	OmittedKey    string
+	First         bool
+}
+
+type TextSideRowsRow struct {
+	Structured  bool
+	More        bool
+	Turn        string
+	ID          int64
+	Seq         int64
+	TraceID     string
+	SpanID      string
+	Location    string
+	Position    int32
+	Key         string
+	Bytes       int32
+	Truncated   bool
+	ReceivedAt  time.Time
+	OmittedKeys []string
+	Live        bool
+	Expired     bool
+	Contents    int32
+	Object      bool
+	Stored      int32
+	Value       string
+}
+
+// For each of some turns, the text rows of one role of one of the spans wanted (the turn span, or the turn's own LLM
+// spans): those of the latest copy of the span that starts first (or last) among the ones that have a text of the role,
+// or an omitted marker that stands for one. A role row is a whole-text key, an indexed message or an event text; an
+// indexed role or part type does not make a span have one, and an indexed tool call only when its key is in call_patterns. The indexed messages come by their index and the events
+// by their position: only the last `tail` of each are read, and of a list of messages kept on one row only its last `tail`
+// messages (contents from `lo` on; a wrapped list keeps the one after them). more is true when some were left out. wanted is [{"turn", "trace_id", "span_ids"}].
+func (q *Queries) TextSideRows(ctx context.Context, arg TextSideRowsParams) ([]TextSideRowsRow, error) {
+	rows, err := q.db.Query(ctx, textSideRows,
+		arg.Wanted,
+		arg.LiveFrom,
+		arg.Tail,
+		arg.ListKeys,
+		arg.WrappedKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Floor,
+		arg.Keys,
+		arg.KeyPatterns,
+		arg.CallPatterns,
+		arg.EventKeys,
+		arg.OmittedKey,
+		arg.First,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextSideRowsRow
+	for rows.Next() {
+		var i TextSideRowsRow
+		if err := rows.Scan(
+			&i.Structured,
+			&i.More,
+			&i.Turn,
+			&i.ID,
+			&i.Seq,
+			&i.TraceID,
+			&i.SpanID,
+			&i.Location,
+			&i.Position,
+			&i.Key,
+			&i.Bytes,
+			&i.Truncated,
+			&i.ReceivedAt,
+			&i.OmittedKeys,
+			&i.Live,
+			&i.Expired,
+			&i.Contents,
+			&i.Object,
+			&i.Stored,
+			&i.Value,
 		); err != nil {
 			return nil, err
 		}
@@ -1623,17 +2001,38 @@ func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) 
 }
 
 const textValues = `-- name: TextValues :many
-SELECT t.id, t.value::text AS value
-FROM span_text t
-WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-  AND t.id = ANY($4::bigint[]) AND t.value IS NOT NULL AND t.received_at >= $5 AND t.received_at >= $6
+SELECT w.id::bigint AS id,
+       (CASE WHEN $1::bool THEN ''
+             WHEN w.chars IS NULL THEN p.piece
+             WHEN w.chars < 0 AND (p.ord > w.from_ord OR p.piece ~ '^\s*[\[{"]') THEN p.piece
+             ELSE left(p.piece, greatest(abs(w.chars) - p.before, 0)::int) END)::text AS value,
+       coalesce(octet_length(left(p.piece, greatest(abs(w.chars) - p.before, 0)::int)), 0)::int AS size
+FROM jsonb_to_recordset($2::jsonb) AS w(id bigint, chars int, from_ord int, comma_from int, comma_to int, opening text, closing text)
+CROSS JOIN LATERAL (
+  SELECT q.ord, q.piece, (sum(char_length(q.piece)) OVER (ORDER BY q.ord) - char_length(q.piece))::bigint AS before
+  FROM (
+    SELECT coalesce(h.ord, 1) AS ord,
+           (CASE WHEN coalesce(h.ord, 1) = w.from_ord THEN w.opening ELSE '' END
+            || CASE WHEN h.ord BETWEEN w.comma_from AND w.comma_to THEN ',' ELSE '' END
+            || coalesce(c.value, t.value)
+            || CASE WHEN coalesce(h.ord, 1) = coalesce(cardinality(t.content_hashes), 1) THEN w.closing ELSE '' END) AS piece
+    FROM span_text t
+    LEFT JOIN LATERAL unnest(t.content_hashes) WITH ORDINALITY AS h(hash, ord) ON true
+    LEFT JOIN span_text_content c ON c.tenant_id = $3 AND c.project_id = $4 AND c.environment_id = $5
+      AND c.hash = h.hash
+    WHERE t.tenant_id = $3 AND t.project_id = $4 AND t.environment_id = $5
+      AND t.id = w.id AND coalesce(h.ord, 1) >= w.from_ord AND coalesce(t.value, c.value) IS NOT NULL
+      AND t.received_at >= $6 AND t.received_at >= $7
+  ) AS q) AS p
+ORDER BY w.id, p.ord
 `
 
 type TextValuesParams struct {
+	SizesOnly     bool
+	Wanted        []byte
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	Ids           []int64
 	LiveFrom      time.Time
 	Floor         time.Time
 }
@@ -1641,15 +2040,21 @@ type TextValuesParams struct {
 type TextValuesRow struct {
 	ID    int64
 	Value string
+	Size  int32
 }
 
-// The values of live text rows, by id.
+// The values of live text rows, one row per wanted value and content, each piece cut to what its reader sends. wanted is
+// [{"id", "chars", "from_ord", "comma_from", "comma_to", "opening", "closing"}]: id is the row and chars the characters
+// sent of the whole value, or null for all; a value that can be messages in JSON comes whole when chars is negative. The
+// rest says how the contents of a split value make it (spantext.LayoutOf). size is the bytes of the start a reader sends,
+// counted in the database; with sizes_only no value is read out.
 func (q *Queries) TextValues(ctx context.Context, arg TextValuesParams) ([]TextValuesRow, error) {
 	rows, err := q.db.Query(ctx, textValues,
+		arg.SizesOnly,
+		arg.Wanted,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.Ids,
 		arg.LiveFrom,
 		arg.Floor,
 	)
@@ -1660,10 +2065,179 @@ func (q *Queries) TextValues(ctx context.Context, arg TextValuesParams) ([]TextV
 	var items []TextValuesRow
 	for rows.Next() {
 		var i TextValuesRow
-		if err := rows.Scan(&i.ID, &i.Value); err != nil {
+		if err := rows.Scan(&i.ID, &i.Value, &i.Size); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const thinkingRows = `-- name: ThinkingRows :many
+WITH found AS (
+  SELECT w.turn::text AS turn, r.id, r.seq, r.trace_id, r.span_id, r.location, r.position, r.key, r.bytes, r.truncated, r.received_at, r.omitted_keys, r.started_at, r.live, r.expired, r.contents, r.object, r.stored, r.named
+  FROM jsonb_to_recordset($2::jsonb) AS w(turn text, trace_id text, span_ids text[])
+  JOIN LATERAL (
+    SELECT x.id, x.seq, x.trace_id, x.span_id, x.location, x.position, x.key, x.bytes, x.truncated, x.received_at, x.omitted_keys, x.started_at,
+           ((x.value IS NOT NULL OR (x.content_hashes IS NOT NULL AND p.found = p.n)) AND x.received_at >= $3)::bool AS live,
+           (x.expired_at IS NOT NULL OR p.found < p.n
+            OR ((x.value IS NOT NULL OR x.content_hashes IS NOT NULL) AND x.received_at < $3))::bool AS expired,
+           coalesce(cardinality(x.content_hashes), 0)::int AS contents, p.object::bool AS object,
+           (coalesce(octet_length(x.value), 0) + p.size)::int AS stored,
+           bool_or(lower(x.key) = 'ai.response.reasoning' OR x.value ILIKE ANY (ARRAY['%reasoning%', '%thinking%', '%thought%'])
+             OR p.names)
+             OVER (PARTITION BY x.seq, x.location, x.position, regexp_replace(lower(x.key), '^((llm[.]output_messages|gen_ai[.]completion)[.][0-9]+)[.].*$', '\1')) AS named
+    FROM span_text x
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS n, count(c.hash) AS found, coalesce(sum(octet_length(c.value)), 0) AS size,
+             bool_or(c.value ILIKE ANY (ARRAY['%reasoning%', '%thinking%', '%thought%'])) AS names,
+             coalesce(bool_or(h.ord = 1 AND left(c.value, 1) = '{'), false) AS object
+      FROM unnest(x.content_hashes) WITH ORDINALITY AS h(hash, ord)
+      LEFT JOIN span_text_content c ON c.tenant_id = $4 AND c.project_id = $5 AND c.environment_id = $6
+        AND c.hash = h.hash
+    ) AS p ON true
+    WHERE x.tenant_id = $4 AND x.project_id = $5 AND x.environment_id = $6
+      AND x.trace_id = w.trace_id AND x.span_id = ANY(w.span_ids) AND x.received_at >= $7 AND x.received_at >= $3
+      AND ((x.location = 'span' AND (lower(x.key) = ANY($8::text[]) OR lower(x.key) ~ $9::text))
+           OR (x.location = 'event' AND lower(x.key) = ANY($10::text[])))
+  ) AS r ON r.named
+), numbered AS (
+  SELECT f.turn, f.id, f.seq, f.trace_id, f.span_id, f.location, f.position, f.key, f.bytes, f.truncated, f.received_at, f.omitted_keys, f.started_at, f.live, f.expired, f.contents, f.object, f.stored, f.named, row_number() OVER (PARTITION BY f.turn ORDER BY f.started_at ASC NULLS LAST, f.seq ASC, f.id) AS value_no
+  FROM found f
+)
+SELECT n.turn, n.id, n.seq, n.trace_id, n.span_id, n.location, n.position, n.key, n.bytes, n.truncated,
+       n.received_at, n.omitted_keys, n.live, n.expired, n.contents, n.object, n.stored, ''::text AS value
+FROM numbered n
+WHERE n.value_no <= $1::bigint
+ORDER BY n.turn, n.started_at ASC NULLS LAST, n.seq ASC, n.id
+`
+
+type ThinkingRowsParams struct {
+	RowLimit      int64
+	Wanted        []byte
+	LiveFrom      time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Floor         time.Time
+	Keys          []string
+	KeyPattern    string
+	EventKeys     []string
+}
+
+type ThinkingRowsRow struct {
+	Turn        string
+	ID          int64
+	Seq         int64
+	TraceID     string
+	SpanID      string
+	Location    string
+	Position    int32
+	Key         string
+	Bytes       int32
+	Truncated   bool
+	ReceivedAt  time.Time
+	OmittedKeys []string
+	Live        bool
+	Expired     bool
+	Contents    int32
+	Object      bool
+	Stored      int32
+	Value       string
+}
+
+// For each of some turns, the text rows of the outputs of its spans that hold reasoning or name it (a live value of
+// theirs is or names reasoning, a content of a split value too), first start first. The rows of one message (the rows of an
+// indexed message) all come when one of them names it, and row_limit counts values. Each row is matched once. wanted is
+// [{"turn", "trace_id", "span_ids"}].
+func (q *Queries) ThinkingRows(ctx context.Context, arg ThinkingRowsParams) ([]ThinkingRowsRow, error) {
+	rows, err := q.db.Query(ctx, thinkingRows,
+		arg.RowLimit,
+		arg.Wanted,
+		arg.LiveFrom,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Floor,
+		arg.Keys,
+		arg.KeyPattern,
+		arg.EventKeys,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ThinkingRowsRow
+	for rows.Next() {
+		var i ThinkingRowsRow
+		if err := rows.Scan(
+			&i.Turn,
+			&i.ID,
+			&i.Seq,
+			&i.TraceID,
+			&i.SpanID,
+			&i.Location,
+			&i.Position,
+			&i.Key,
+			&i.Bytes,
+			&i.Truncated,
+			&i.ReceivedAt,
+			&i.OmittedKeys,
+			&i.Live,
+			&i.Expired,
+			&i.Contents,
+			&i.Object,
+			&i.Stored,
+			&i.Value,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const traceConversationKeys = `-- name: TraceConversationKeys :many
+SELECT DISTINCT s.conversation_key::text AS conversation_key
+FROM span s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.trace_id = ANY($4::text[]) AND s.conversation_key IS NOT NULL AND s.received_at >= $5
+`
+
+type TraceConversationKeysParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+	Floor         time.Time
+}
+
+// The conversation keys of the spans of the traces given (span_identity_idx).
+func (q *Queries) TraceConversationKeys(ctx context.Context, arg TraceConversationKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, traceConversationKeys,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+		arg.Floor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var conversation_key string
+		if err := rows.Scan(&conversation_key); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_key)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -4,9 +4,11 @@
 package erasure
 
 import (
+	"encoding/json"
 	"net/http"
-	"regexp"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -157,20 +159,86 @@ func (k *sdkKeys) eraseAll(t *testing.T, ids []string, other sdkUser) {
 	}
 }
 
-// TestEndUserKeysSQL checks that the SQL function that decides whether a trace names a user reads the same keys as the core.
-func TestEndUserKeysSQL(t *testing.T) {
-	t.Run("lists in ctxflow_trace_names_user the same end-user keys the core reads", func(t *testing.T) {
-		def := harness.One[string](t, `select pg_get_functiondef('public.ctxflow_trace_names_user(text,text,text,text,text)'::regprocedure)`)
-		array := regexp.MustCompile(`ARRAY\[([^\]]*)\]`).FindStringSubmatch(def)
-		if array == nil {
-			t.Fatalf("no ARRAY in the function: %s", def)
+// compatEndUserKeys reads the keys that name an end user from the compatibility table: ctxflow.end_user.id and the source
+// of every row that targets it and reads a span attribute (no "from", or "from" = span).
+func compatEndUserKeys(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../../internal/semconv/compat.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dialects []struct {
+		Rows []struct{ Source, From, Target string }
+	}
+	if err := json.Unmarshal(raw, &dialects); err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{endUserKey}
+	for _, d := range dialects {
+		for _, r := range d.Rows {
+			if r.Target == endUserKey && (r.From == "" || r.From == "span") {
+				keys = append(keys, r.Source)
+			}
 		}
-		var sqlKeys []string
-		for _, m := range regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(array[1], -1) {
-			sqlKeys = append(sqlKeys, m[1])
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// TestEndUserKeys checks that the end-user search and the erasure find and erase a trace whose ledger spans name the
+// user under any key of the compatibility table (one source for the keys; no database function holds a key).
+func TestEndUserKeys(t *testing.T) {
+	f := startEraseSuite(t)
+	keys := compatEndUserKeys(t)
+	// Vercel AI SDK keys: userId (AC-3), our own documented key (AC-1) and the Langfuse convention (AC-2); the MLflow trace tag (AC-7).
+	for _, want := range []string{
+		"ai.telemetry.metadata.userId", "ai.telemetry.metadata.ctxflow_end_user_id", "ai.telemetry.metadata.langfuse_user_id", "mlflow.traceTag.ctxflow_end_user_id",
+		"user.id", "enduser.id",
+	} {
+		if !slices.Contains(keys, want) {
+			t.Fatalf("compat.json yields no end-user key %q: %v", want, keys)
 		}
-		slices.Sort(sqlKeys)
-		want := slices.Sorted(slices.Values(harness.EndUserKeys))
-		harness.Equal(t, "keys", sqlKeys, want)
+	}
+	// AC-4: the context settings key is no end-user key any more.
+	if slices.Contains(keys, "ai.settings.context.userId") {
+		t.Fatalf("compat.json still yields the end-user key ai.settings.context.userId: %v", keys)
+	}
+	t.Run("finds and erases a trace that names the user under every key of the compatibility table", func(t *testing.T) {
+		tenant, cookie := harness.SeedOwnedTenant(t, "erase-compat-keys")
+		cred := harness.Credential{Cookie: cookie}
+		type probe struct {
+			key, user string
+			trace     int
+		}
+		var probes []probe
+		var bodies []map[string]any
+		for i, key := range keys {
+			p := probe{key: key, user: f.user("key" + strconv.Itoa(i)), trace: 50 + i}
+			probes = append(probes, p)
+			bodies = append(bodies, f.traceBody("generic-service", "it.erasure", p.trace,
+				traceSpan{n: 1, attrs: []harness.KeyValue{agentRoot, harness.Attribute(key, p.user)}}))
+		}
+		other := f.user("key-other")
+		bodies = append(bodies, f.traceBody("generic-service", "it.erasure", 49,
+			traceSpan{n: 1, attrs: []harness.KeyValue{agentRoot, harness.Attribute(endUserKey, other)}}))
+		harness.IngestAll(t, f.s, tenant.Secret, bodies...)
+		for _, p := range probes {
+			row := f.searchRow(t, cred, tenant.ProjectID, p.user)
+			harness.Equal(t, "traces and spans found under "+p.key, [2]int{row.Traces, row.Spans}, [2]int{1, 1})
+		}
+		for _, p := range probes {
+			harness.OK[erasureResult](t, f.act(t, cred, tenant.ProjectID, "erase", p.user))
+			harness.AssertLacks(t, "traces after the erase under "+p.key, f.traces(t, cred, tenant), harness.TraceOf(p.trace))
+			harness.Equal(t, "span rows under "+p.key, spanTraceCount(t, tenant.EnvironmentID, harness.TraceOf(p.trace)), 0)
+		}
+		harness.Equal(t, "traces", f.traces(t, cred, tenant), []string{harness.TraceOf(49)})
+		ageErasures(t, tenant.TenantID, "")
+		harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, func() bool { return erasuresDone(t, tenant.TenantID) == len(probes) }, 0)
+		for _, p := range probes {
+			harness.Equal(t, "tables that mention the user of "+p.key, harness.TablesMentioning(t, p.user), []string(nil))
+		}
+		harness.Equal(t, "tombstones", harness.One[int](t,
+			`select count(*)::int from evidence_event where environment_id = $1 and redacted_at is not null`, tenant.EnvironmentID), len(probes))
+		harness.Equal(t, "traces after the purge", f.traces(t, cred, tenant), []string{harness.TraceOf(49)})
 	})
 }

@@ -21,13 +21,20 @@ const maxPendingRebuild = 1000
 // Entitler gives what an organization may use; the license module implements it.
 type Entitler interface {
 	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
-	SourceConfigured(ctx context.Context, orgHasCert bool) (bool, error)
+	LicenseStatus(ctx context.Context) (license.Status, error)
+	OrgBuyURL(instanceID, orgID string) *string
+	AccountURL() *string
 }
 
 // Meter reads the usage counters of an organization; the limits module implements it.
 type Meter interface {
 	MonthSpans(ctx context.Context, tenantID string, at time.Time) (int64, error)
 	DailyUsed(ctx context.Context, tenantID string, name limits.Name, at time.Time) (int64, error)
+}
+
+// DemoAgent says whether the demo agent service can chat; the demoagent client implements it.
+type DemoAgent interface {
+	Chat(ctx context.Context) bool
 }
 
 // Service holds the use cases of the instance module.
@@ -37,7 +44,7 @@ type Service struct {
 	ent   Entitler
 	meter Meter
 	log   *slog.Logger
-	demo  *demoProbe
+	demo  DemoAgent
 	now   func() time.Time
 	// onPending is called, without waiting, when the rebuild status finds chains pending.
 	onPending func()
@@ -47,9 +54,9 @@ type Service struct {
 // before the service serves requests.
 func (s *Service) OnRebuildPending(f func()) { s.onPending = f }
 
-// NewService returns a Service that reads through repo.
-func NewService(repo *Repo, cfg Config, ent Entitler, meter Meter, log *slog.Logger) *Service {
-	return &Service{repo: repo, cfg: cfg, ent: ent, meter: meter, log: log, demo: newDemoProbe(), now: time.Now}
+// NewService returns a Service that reads through repo. demo is used only when cfg has a demo agent.
+func NewService(repo *Repo, cfg Config, ent Entitler, meter Meter, demo DemoAgent, log *slog.Logger) *Service {
+	return &Service{repo: repo, cfg: cfg, ent: ent, meter: meter, log: log, demo: demo, now: time.Now}
 }
 
 // IngestHealth compares the newest ledger event of the whole deployment with the threshold, by the database clock.
@@ -84,15 +91,19 @@ func (s *Service) DemoAgentStatus(ctx context.Context) (enabled, chat bool) {
 	if s.cfg.DemoAgent == nil {
 		return false, false
 	}
-	return true, s.demo.chatOf(ctx, *s.cfg.DemoAgent)
+	return true, s.demo.Chat(ctx)
 }
 
 // Usage is the month's span usage of an organization against its effective limits.
 type Usage struct {
-	Month    string
-	Spans    int64
-	Quota    *int64
-	HardCap  *int64
+	Month   string
+	Spans   int64
+	Quota   *int64
+	HardCap *int64
+	// Metered is true when the organization has the spans_metered feature.
+	Metered bool
+	// WarnAt is the spans at which the early warning starts; nil for none.
+	WarnAt   *int64
 	ResetsAt time.Time
 	Exports  ExportUsage
 }
@@ -129,8 +140,14 @@ func (s *Service) Usage(ctx context.Context, tenantID string) (Usage, error) {
 		q := int64(v) // a limit is a positive whole number by rule (limits.positiveInteger)
 		u.Quota = &q
 	}
-	if v, ok := limits.HardCapOf(ent.Limits); ok {
-		u.HardCap = &v
+	u.Metered = ent.HasFeature(license.FeatureSpansMetered)
+	if !u.Metered {
+		if v, ok := limits.HardCapOf(ent.Limits); ok {
+			u.HardCap = &v
+		}
+		if v, ok := limits.WarnAtOf(ent.Limits); ok {
+			u.WarnAt = &v
+		}
 	}
 	if v, ok := ent.Limits[string(limits.ExportPerDay)]; ok {
 		l := int64(v)

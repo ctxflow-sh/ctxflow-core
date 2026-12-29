@@ -78,9 +78,14 @@ func resourceSpansOfProto(body []byte) ([]*trace.ResourceSpans, error) {
 	return out, nil
 }
 
-// EncodeTraceResponse is the protobuf ExportTraceServiceResponse with an empty partial_success: every span accepted.
-func EncodeTraceResponse() []byte {
-	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), nil)
+// EncodeTraceResponse is the protobuf ExportTraceServiceResponse of an accepted request: every span accepted, and in
+// partial_success the error_message (field 2) that says what was left out, empty for nothing.
+func EncodeTraceResponse(message string) []byte {
+	var partial []byte
+	if message != "" {
+		partial = protowire.AppendString(protowire.AppendTag(partial, 2, protowire.BytesType), message)
+	}
+	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), partial)
 }
 
 // EncodeRPCStatus is the protobuf google.rpc.Status, the body of an OTLP error response.
@@ -97,18 +102,14 @@ func EncodeRPCStatus(code uint32, message string) []byte {
 	return b
 }
 
-// assertRawCounts counts spans, events and links of an untrusted decoded request before any schema validation, so an
+// assertRawCounts counts events and links of an untrusted decoded request before any schema validation, so an
 // amplified body fails fast with TooLargeError.
 func assertRawCounts(raw any, limits Limits) error {
 	root, _ := raw.(map[string]any)
-	spans, events, links := 0, 0, 0
+	events, links := 0, 0
 	for _, rs := range records(root["resourceSpans"]) {
 		for _, ss := range records(rs["scopeSpans"]) {
 			list, _ := ss["spans"].([]any)
-			spans += len(list)
-			if spans > maxSpans {
-				return tooLarge("too many spans")
-			}
 			for _, span := range records(list) {
 				events += listLen(span["events"])
 				links += listLen(span["links"])

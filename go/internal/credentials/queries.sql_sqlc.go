@@ -82,6 +82,86 @@ func (q *Queries) DisableOwnedKey(ctx context.Context, arg DisableOwnedKeyParams
 	return i, err
 }
 
+const findOAuthClientName = `-- name: FindOAuthClientName :one
+SELECT name FROM oauth_client WHERE client_id = $1
+`
+
+// The name of an OAuth client by its public id.
+func (q *Queries) FindOAuthClientName(ctx context.Context, clientID string) (*string, error) {
+	row := q.db.QueryRow(ctx, findOAuthClientName, clientID)
+	var name *string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const findOrganizationName = `-- name: FindOrganizationName :one
+SELECT name FROM organization WHERE id = $1
+`
+
+func (q *Queries) FindOrganizationName(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, findOrganizationName, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const findOwnedKey = `-- name: FindOwnedKey :one
+SELECT name, expires_at FROM apikey WHERE config_id = $1 AND reference_id = $2 AND id = $3
+`
+
+type FindOwnedKeyParams struct {
+	ConfigID    string
+	ReferenceID string
+	ID          string
+}
+
+type FindOwnedKeyRow struct {
+	Name      *string
+	ExpiresAt *time.Time
+}
+
+// The name and expiry of one credential of a kind and a reference; never the hash.
+func (q *Queries) FindOwnedKey(ctx context.Context, arg FindOwnedKeyParams) (FindOwnedKeyRow, error) {
+	row := q.db.QueryRow(ctx, findOwnedKey, arg.ConfigID, arg.ReferenceID, arg.ID)
+	var i FindOwnedKeyRow
+	err := row.Scan(&i.Name, &i.ExpiresAt)
+	return i, err
+}
+
+const findProjectName = `-- name: FindProjectName :one
+SELECT name FROM project WHERE tenant_id = $1 AND id = $2
+`
+
+type FindProjectNameParams struct {
+	TenantID string
+	ID       string
+}
+
+// The name of a project of the tenant (the row-level security policy of the transaction applies too).
+func (q *Queries) FindProjectName(ctx context.Context, arg FindProjectNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, findProjectName, arg.TenantID, arg.ID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const findUser = `-- name: FindUser :one
+SELECT id, name, email FROM "user" WHERE id = $1
+`
+
+type FindUserRow struct {
+	ID    string
+	Name  string
+	Email string
+}
+
+func (q *Queries) FindUser(ctx context.Context, id string) (FindUserRow, error) {
+	row := q.db.QueryRow(ctx, findUser, id)
+	var i FindUserRow
+	err := row.Scan(&i.ID, &i.Name, &i.Email)
+	return i, err
+}
+
 const insertKey = `-- name: InsertKey :one
 INSERT INTO apikey (
   id, config_id, name, start, reference_id, prefix, key, enabled,

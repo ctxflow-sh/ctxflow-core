@@ -137,9 +137,9 @@ func (f *eraseSuite) appPrivileges(t *testing.T) {
 		{"update the lookup", `update end_user_trace set first_seq = 0`, "permission denied", nil},
 		{"delete from the lookup", `delete from end_user_trace`, "permission denied", nil},
 		// The definer functions refuse a tenant other than the transaction's.
-		{"request for another tenant", `select * from ctxflow_erasure_request('other-tenant', $1, 'x', 'x')`, "not the tenant or project", projectOnly},
+		{"request for another tenant", `select * from ctxflow_erasure_request('other-tenant', $1, 'x', 'x', array['ctxflow.end_user.id'])`, "not the tenant or project", projectOnly},
 		// The audit names who asks: a user that is not a member of the organization is refused.
-		{"request by a user who is not a member", `select * from ctxflow_erasure_request($1, $2, 'x', 'not-a-member')`, "not a member", tenantAndProject},
+		{"request by a user who is not a member", `select * from ctxflow_erasure_request($1, $2, 'x', 'not-a-member', array['ctxflow.end_user.id'])`, "not a member", tenantAndProject},
 	} {
 		var args []any
 		if c.args != nil {

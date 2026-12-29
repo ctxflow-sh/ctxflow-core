@@ -18,7 +18,7 @@ import {
 } from "#shared/environment-status";
 import StatusDot from "@/components/app/StatusDot.vue";
 import { REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
-import { formatDateTime, plural } from "@/lib/format";
+import { DAY_MS, formatDateTime, plural } from "@/lib/format";
 import { TONE_TEXT } from "@/lib/state-tone";
 import type {
   EnvironmentsSideBody as SideStatus,
@@ -36,7 +36,6 @@ const props = defineProps<{
   live?: boolean;
 }>();
 
-const DAY_MS = 86_400_000;
 type SideName = "agent" | "ingestion";
 const LABEL: Record<SideName, string> = {
   agent: "Agent",

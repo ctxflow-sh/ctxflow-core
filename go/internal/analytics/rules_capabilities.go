@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -39,6 +40,12 @@ var capSignals = []capSpec{
 	{SignalSourceReads, signalCatalog[SignalSourceReads].name, signalCatalog[SignalSourceReads].unlockedBy, true},
 	{SignalTargetSystem, "Target system", "Not collected by this version: there is no target-system connector", false},
 }
+
+// computedSignals are the signals this version collects, in the order of capSignals.
+var computedSignals = slicesx.Map(
+	slicesx.Filter(capSignals, func(c capSpec) bool { return c.collected }),
+	func(c capSpec) Signal { return c.id },
+)
 
 // unlockSpec is a metric, an omission kind or a view and the signals it needs.
 type unlockSpec struct {
@@ -110,7 +117,7 @@ func buildSignals(seen map[Signal]seenOf) []SignalCapability {
 			StoppedDaysAgo: days, EmitsOnChange: spec.id == SignalIndexWrites || spec.id == SignalSourceReads, Unlocks: unlocksOf(spec.id),
 		}
 		if present {
-			c.FirstSeen, c.LastSeen = isoOf(row.first), isoOf(row.last)
+			c.FirstSeen, c.LastSeen = wire.ISOPtr(row.first), wire.ISOPtr(row.last)
 		} else {
 			c.UnlockedBy = new(spec.unlockedBy)
 		}
@@ -144,7 +151,7 @@ func buildDerived(calls, reads, writes derivedSeen) []DerivedCapability {
 	seen := []derivedSeen{calls, reads, writes}
 	out := make([]DerivedCapability, 0, len(derivedCatalog))
 	for i, d := range derivedCatalog {
-		c := DerivedCapability{ID: d.id, Name: d.name, Side: d.side, Present: seen[i].Present, LastSeen: isoOf(seen[i].Last)}
+		c := DerivedCapability{ID: d.id, Name: d.name, Side: d.side, Present: seen[i].Present, LastSeen: wire.ISOPtr(seen[i].Last)}
 		if !seen[i].Present {
 			c.UnlockedBy = new(d.unlockedBy)
 		}
@@ -169,15 +176,18 @@ type ignoredKey struct{ reason, key string }
 
 // addIgnoredDay adds the counts of one stored day to the summary being built.
 func addIgnoredDay(out *IgnoredAttributesSummary, counts map[ignoredKey]int, bucket map[string]storedReason) {
-	for _, reason := range []string{"unknown_key", "over_limit"} {
+	for _, reason := range []string{"unknown_key", "over_limit", "unusable_evaluation"} {
 		r, ok := bucket[reason]
 		if !ok {
 			continue
 		}
-		if reason == "unknown_key" {
+		switch reason {
+		case "unknown_key":
 			out.ByReason.UnknownKey += r.Count
-		} else {
+		case "over_limit":
 			out.ByReason.OverLimit += r.Count
+		default:
+			out.ByReason.UnusableEvaluation += r.Count
 		}
 		for key, n := range r.Keys {
 			counts[ignoredKey{reason, key}] += n
@@ -203,7 +213,7 @@ func summarizeIgnored(raw []byte, now time.Time) IgnoredAttributesSummary {
 			addIgnoredDay(&out, counts, bucket)
 		}
 	}
-	out.Total = out.ByReason.UnknownKey + out.ByReason.OverLimit
+	out.Total = out.ByReason.UnknownKey + out.ByReason.OverLimit + out.ByReason.UnusableEvaluation
 	for id, n := range counts {
 		out.TopKeys = append(out.TopKeys, IgnoredAttributeKey{Key: id.key, Reason: id.reason, Count: n})
 	}

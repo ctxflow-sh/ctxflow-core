@@ -35,8 +35,7 @@ type CreatedKeyBody struct {
 
 // NameBody is the body of the create and rotate routes: the name of the new key.
 type NameBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the new key, 1 to 80 characters after trimming."`
 }
 
 func toKeyBody(k Key) KeyBody {
@@ -65,10 +64,7 @@ type environmentPath struct {
 }
 
 type (
-	listOutput    struct{ Body []KeyBody }
-	keyOutput     struct{ Body KeyBody }
-	createdOutput struct{ Body CreatedKeyBody }
-	createInput   struct {
+	createInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
 		Body          NameBody
@@ -76,68 +72,48 @@ type (
 	keyPath struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		KeyID         string `path:"keyId" minLength:"1"`
+		KeyID         string `path:"keyId" minLength:"1" doc:"The key: an id from listApiKeys."`
 	}
 	rotateInput struct {
 		ProjectID     string `path:"projectId" minLength:"1"`
 		EnvironmentID string `path:"environmentId" minLength:"1"`
-		KeyID         string `path:"keyId" minLength:"1"`
+		KeyID         string `path:"keyId" minLength:"1" doc:"The key: an id from listApiKeys."`
 		Body          NameBody
 	}
 )
 
 const keysPath = "/projects/{projectId}/environments/{environmentId}/api-keys"
 
-func operation(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
-	return api.Operation{
-		ID: id, Method: method, Path: path, Tags: []string{"API keys"}, Summary: summary, Description: description,
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false}, Errors: errs,
-	}
-}
+var operation = api.ProjectOperations("API keys")
 
 // Register declares the operations of the environment keys on a.
 func Register(a *api.API, s *Service) {
+	list := func(ctx context.Context, c tenant.Context, in *environmentPath) ([]Key, error) {
+		return s.List(ctx, c, in.ProjectID, in.EnvironmentID)
+	}
 	api.Register(a, operation("listApiKeys", http.MethodGet, keysPath, "API keys of an environment, newest first",
-		"Never includes the hash.", apierr.NotFound),
-		guard.Can("apiKey", "read"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*listOutput, error) {
-			keys, err := s.List(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
-			if err != nil {
-				return nil, err
-			}
-			out := make([]KeyBody, len(keys))
-			for i, k := range keys {
-				out[i] = toKeyBody(k)
-			}
-			return &listOutput{Body: out}, nil
-		})
+		"Never includes the hash.", apierr.NotFound).
+		Columns("id", "name", "prefix", "createdAt", "lastUsedAt", "revokedAt", "lastRejectionReason"),
+		guard.Can("apiKey", "read"), api.RespondList(list, toKeyBody))
+	add := func(ctx context.Context, c tenant.Context, in *createInput) (Created, error) {
+		return s.Create(ctx, c, in.ProjectID, in.EnvironmentID, in.Body.Name)
+	}
 	api.Register(a, operation("createApiKey", http.MethodPost, keysPath, "Creates an API key",
 		"The full secret is in this response only; just its hash is stored.", apierr.NotFound),
-		guard.Can("apiKey", "create"), func(ctx context.Context, t guard.Tenant, in *createInput) (*createdOutput, error) {
-			c, err := s.Create(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.Body.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &createdOutput{Body: toCreatedBody(c)}, nil
-		})
+		guard.Can("apiKey", "create"), api.Respond(add, toCreatedBody))
+	revoke := func(ctx context.Context, c tenant.Context, in *keyPath) (Key, error) {
+		return s.Revoke(ctx, c, in.ProjectID, in.EnvironmentID, in.KeyID)
+	}
 	api.Register(a, operation("revokeApiKey", http.MethodPost, keysPath+"/{keyId}/revoke", "Revokes an API key",
 		"Revoked keys stop resolving at once. When the key was the replacement of a rotation, the old key is unlinked and can be rotated again.",
-		apierr.NotFound),
-		guard.Can("apiKey", "revoke"), func(ctx context.Context, t guard.Tenant, in *keyPath) (*keyOutput, error) {
-			k, err := s.Revoke(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.KeyID)
-			if err != nil {
-				return nil, err
-			}
-			return &keyOutput{Body: toKeyBody(k)}, nil
-		})
+		apierr.NotFound).AsDestructive(),
+		guard.Can("apiKey", "revoke"), api.Respond(revoke, toKeyBody))
+	rotate := func(ctx context.Context, c tenant.Context, in *rotateInput) (Created, error) {
+		return s.Rotate(ctx, c, in.ProjectID, in.EnvironmentID, in.KeyID, in.Body.Name)
+	}
 	api.Register(a, operation("rotateApiKey", http.MethodPost, keysPath+"/{keyId}/rotate", "Rotates an API key",
 		"Creates a new key in the same environment and links the old one to it; the old key keeps working until it is revoked. "+
 			"The full secret of the new key is in this response only. A revoked or already replaced key is a CONFLICT; "+
 			"a key of another environment is NOT_FOUND.", apierr.NotFound, apierr.Conflict),
-		guard.Can("apiKey", "create"), func(ctx context.Context, t guard.Tenant, in *rotateInput) (*createdOutput, error) {
-			c, err := s.Rotate(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.KeyID, in.Body.Name)
-			if err != nil {
-				return nil, err
-			}
-			return &createdOutput{Body: toCreatedBody(c)}, nil
-		})
+		guard.Can("apiKey", "create"), api.Respond(rotate, toCreatedBody))
 }

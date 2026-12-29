@@ -1,3 +1,4 @@
+import { useQueryParam } from "@/composables/useQueryParam";
 import { computed } from "vue";
 import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 
@@ -44,11 +45,8 @@ type RunStatePatch = Partial<{
 export function useRunPageState() {
   const route = useRoute();
   const router = useRouter();
-  const text = (name: string): string | null => {
-    const v = route.query[name];
-    const first = Array.isArray(v) ? v[0] : v;
-    return typeof first === "string" && first !== "" ? first : null;
-  };
+  const param = useQueryParam();
+  const text = (name: string): string | null => param(name) || null;
   const tab = computed<PanelTab>(
     () => PANEL_TABS.find((t) => t === route.query.tab) ?? "data",
   );

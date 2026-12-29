@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"html"
@@ -13,6 +14,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -40,6 +42,7 @@ func RegisterRoutes(a *api.API, svc *Accounts, authn *Authenticator, cfg Config)
 		api.Raw(a, http.MethodPost, base+path, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h(w, r) })
 	}
 	wireAuth[noBody, sessionOut](a, "getSession", http.MethodGet, "/session", "The session of the cookie, or null", sessionStatuses, rt.getSession)
+	wireAuth[signUpIn, statusOut](a, "signUp", http.MethodPost, "/sign-up", "Create an account with a password and mail the link that confirms the email", bodyStatuses, rt.signUp)
 	wireAuth[signInEmailIn, signInOut](a, "signInWithPassword", http.MethodPost, "/sign-in/email", "Sign in with an email and a password", bodyStatuses, rt.signInEmail)
 	wireAuth[noBody, successOut](a, "signOut", http.MethodPost, "/sign-out", "End the session of the cookie", signOutStatuses, rt.signOut)
 	wireAuth[changePasswordIn, tokenOut](a, "changePassword", http.MethodPost, "/change-password", "Set a new password and end the other sessions", bodyStatuses, rt.changePassword)
@@ -50,9 +53,12 @@ func RegisterRoutes(a *api.API, svc *Accounts, authn *Authenticator, cfg Config)
 	wireAuth[signInSocialIn, socialStartOut](a, "signInWithProvider", http.MethodPost, "/sign-in/social", "Start a sign-in with Google or GitHub", bodyStatuses, rt.signInSocial)
 	get("/callback/{provider}", rt.socialCallback)
 	get("/error", rt.errorPage)
-	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup
-	// and join, and the reset and verification mails are not offered.
-	for _, path := range []string{"/sign-up/email", "/request-password-reset", "/reset-password", "/send-verification-email", "/verify-password"} {
+	wireAuth[requestPasswordResetIn, statusOut](a, "requestPasswordReset", http.MethodPost, "/request-password-reset", "Mail a link to set a new password", bodyStatuses, rt.requestPasswordReset)
+	wireAuth[resetPasswordIn, tokenOut](a, "resetPassword", http.MethodPost, "/reset-password", "Set a new password with a reset token and sign in", bodyStatuses, rt.resetPassword)
+	wireAuth[noBody, statusOut](a, "sendVerificationEmail", http.MethodPost, "/send-verification-email", "Mail a new link to confirm the email of the session", bodyStatuses, rt.sendVerificationEmail)
+	get("/verify-email", rt.verifyEmail)
+	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup and join.
+	for _, path := range []string{"/sign-up/email", "/verify-password"} {
 		post(path, notFound)
 	}
 	get("/reset-password/{token}", notFound)
@@ -101,6 +107,15 @@ func decodeBody(r *http.Request, v any) *FailureError {
 	return nil
 }
 
+// readBody reads the JSON body of a request into body; false when it answered a refusal.
+func readBody(w http.ResponseWriter, r *http.Request, body any) bool {
+	if f := decodeBody(r, body); f != nil {
+		writeFailure(w, f)
+		return false
+	}
+	return true
+}
+
 // missing is the refusal of a required body field that is absent.
 func missing(field string) *FailureError {
 	return failure(http.StatusBadRequest, "VALIDATION_ERROR", "[body."+field+"] Invalid input: expected string, received undefined")
@@ -132,13 +147,6 @@ func userOf(u User) userJSON {
 	return userJSON{ID: u.ID, Name: u.Name, Email: u.Email, EmailVerified: u.EmailVerified, Image: u.Image, CreatedAt: wire.ISO(u.CreatedAt), UpdatedAt: wire.ISO(u.UpdatedAt)}
 }
 
-func orNil(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 type sessionJSON struct {
 	ID                   string  `json:"id"`
 	ExpiresAt            string  `json:"expiresAt" format:"date-time"`
@@ -166,13 +174,13 @@ func (rt *routes) getSession(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	user := User{ID: sess.UserID, Name: sess.UserName, Email: sess.Email, EmailVerified: sess.EmailVerified, Image: orNil(sess.UserImage), CreatedAt: sess.UserCreatedAt, UpdatedAt: sess.UserUpdatedAt}
 	httpserver.WriteJSON(w, http.StatusOK, sessionBody{
 		Session: sessionJSON{
 			ID: sess.ID, ExpiresAt: wire.ISO(sess.ExpiresAt), Token: sess.Token, CreatedAt: wire.ISO(sess.CreatedAt), UpdatedAt: wire.ISO(sess.UpdatedAt),
-			IPAddress: orNil(sess.IPAddress), UserAgent: orNil(sess.UserAgent), UserID: sess.UserID, ActiveOrganizationID: orNil(sess.ActiveOrganizationID),
+			IPAddress: ptrx.NilIfZero(sess.IPAddress), UserAgent: ptrx.NilIfZero(sess.UserAgent), UserID: sess.UserID,
+			ActiveOrganizationID: ptrx.NilIfZero(sess.ActiveOrganizationID),
 		},
-		User: userOf(user),
+		User: userOf(userOfSession(sess)),
 	})
 }
 
@@ -195,8 +203,7 @@ func (rt *routes) signInEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body signInEmailBody
-	if f := decodeBody(r, &body); f != nil {
-		writeFailure(w, f)
+	if !readBody(w, r, &body) {
 		return
 	}
 	if body.Email == nil || body.Password == nil {
@@ -244,8 +251,7 @@ func (rt *routes) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body changePasswordBody
-	if f := decodeBody(r, &body); f != nil {
-		writeFailure(w, f)
+	if !readBody(w, r, &body) {
 		return
 	}
 	if body.Current != nil && body.New != nil && *body.Current == *body.New {
@@ -266,8 +272,7 @@ func (rt *routes) changePassword(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, ns.Token, false))
-	httpserver.WriteJSON(w, http.StatusOK, tokenBody{ns.Token, userOf(ns.User)})
+	rt.answerNewSession(w, ns)
 }
 
 // sessionFailure answers a refused session: 401.
@@ -287,8 +292,7 @@ func (rt *routes) requestMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body magicLinkBody
-	if f := decodeBody(r, &body); f != nil {
-		writeFailure(w, f)
+	if !readBody(w, r, &body) {
 		return
 	}
 	if body.Email == nil {
@@ -303,8 +307,13 @@ func (rt *routes) requestMagicLink(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, f)
 		return
 	}
+	if !ValidIntent(body.Intent) {
+		writeFailure(w, errInvalidIntent)
+		return
+	}
 	err := rt.svc.RequestMagicLink(r.Context(), MagicLinkInput{
 		Email: *body.Email, Name: body.Name, CallbackURL: body.CallbackURL, NewUserCallbackURL: body.NewUserCallbackURL, ErrorURL: body.ErrorCallbackURL,
+		Intent: Intent(body.Intent),
 	})
 	if err != nil {
 		rt.fail(w, r, err)
@@ -335,15 +344,9 @@ func (rt *routes) verifyMagicLink(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, missing("token"))
 		return
 	}
-	if f := rt.untrusted(map[string]string{
-		"callbackURL": q.Get("callbackURL"), "newUserCallbackURL": q.Get("newUserCallbackURL"), "errorCallbackURL": q.Get("errorCallbackURL"),
-	}); f != nil {
-		writeFailure(w, f)
-		return
-	}
 	base := rt.cfg.BaseURL + "/api/auth"
-	callback := resolveURL(orDefault(q.Get("callbackURL"), "/"), base)
-	errorURL := resolveURL(orDefault(q.Get("errorCallbackURL"), loginErrorURL(callback)), base)
+	callback := resolveURL(cmp.Or(q.Get("callbackURL"), "/"), base)
+	errorURL := resolveURL(cmp.Or(q.Get("errorCallbackURL"), loginErrorURL(callback)), base)
 	res, err := rt.svc.VerifyMagicLink(r.Context(), token, rt.client(r))
 	if err != nil {
 		rt.fail(w, r, err)
@@ -363,7 +366,7 @@ func (rt *routes) verifyMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.IsNew {
-		redirect(w, resolveURL(orDefault(q.Get("newUserCallbackURL"), callback), base))
+		redirect(w, resolveURL(cmp.Or(q.Get("newUserCallbackURL"), callback), base))
 		return
 	}
 	redirect(w, callback)
@@ -380,16 +383,9 @@ func loginErrorURL(callback string) string {
 	return "/login?next=" + url.QueryEscape(u.RequestURI())
 }
 
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
-}
-
 // userOfSession is the user a session belongs to.
 func userOfSession(s Session) User {
-	return User{ID: s.UserID, Name: s.UserName, Email: s.Email, EmailVerified: s.EmailVerified, Image: orNil(s.UserImage), CreatedAt: s.UserCreatedAt, UpdatedAt: s.UserUpdatedAt}
+	return User{ID: s.UserID, Name: s.UserName, Email: s.Email, EmailVerified: s.EmailVerified, Image: ptrx.NilIfZero(s.UserImage), CreatedAt: s.UserCreatedAt, UpdatedAt: s.UserUpdatedAt}
 }
 
 // deleteUser mails the link that confirms the delete of the account.
@@ -399,8 +395,7 @@ func (rt *routes) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body deleteUserBody
-	if f := decodeBody(r, &body); f != nil {
-		writeFailure(w, f)
+	if !readBody(w, r, &body) {
 		return
 	}
 	sess, err := rt.authn.session(r)
@@ -461,8 +456,7 @@ func (rt *routes) deleteUserCallback(w http.ResponseWriter, r *http.Request) {
 // signInSocial starts a sign-in with a provider.
 func (rt *routes) signInSocial(w http.ResponseWriter, r *http.Request) {
 	var body signInSocialBody
-	if f := decodeBody(r, &body); f != nil {
-		writeFailure(w, f)
+	if !readBody(w, r, &body) {
 		return
 	}
 	if body.Provider == nil {
@@ -473,8 +467,13 @@ func (rt *routes) signInSocial(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, f)
 		return
 	}
+	if !ValidIntent(body.Intent) {
+		writeFailure(w, errInvalidIntent)
+		return
+	}
 	authURL, state, err := rt.svc.SocialStart(r.Context(), SocialStartInput{
 		Provider: *body.Provider, CallbackURL: body.CallbackURL, ErrorURL: body.ErrorCallbackURL, NewUserURL: body.NewUserCallbackURL,
+		Intent: Intent(body.Intent),
 	})
 	if err != nil {
 		rt.fail(w, r, err)
@@ -508,6 +507,9 @@ func (rt *routes) socialCallback(w http.ResponseWriter, r *http.Request) {
 		if res.Description != "" {
 			pairs = append(pairs, "error_description", res.Description)
 		}
+		if res.Email != "" {
+			pairs = append(pairs, "email", res.Email)
+		}
 		redirect(w, withQuery(res.RedirectTo, pairs...))
 		return
 	}
@@ -517,7 +519,7 @@ func (rt *routes) socialCallback(w http.ResponseWriter, r *http.Request) {
 
 // errorPage is the page that an OAuth failure with no error address of its own lands on.
 func (rt *routes) errorPage(w http.ResponseWriter, r *http.Request) {
-	code := html.EscapeString(orDefault(r.URL.Query().Get("error"), "UNKNOWN"))
+	code := html.EscapeString(cmp.Or(r.URL.Query().Get("error"), "UNKNOWN"))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = io.WriteString(w, `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Error</title></head><body style="font-family:sans-serif;text-align:center;margin-top:20vh"><h1>Something went wrong</h1><p>Error code: <code>`+code+`</code></p><a href="/">Go back to the app</a></body></html>`)
 }

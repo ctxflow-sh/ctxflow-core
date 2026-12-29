@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 )
 
 // SecurityHeaders sets, on every response, the headers that keep the app out
-// of other sites' frames and pin HTTPS.
+// of other sites' frames and of search indexes, and pin HTTPS.
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -28,6 +30,9 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		// The app, the API and the sign-in pages are not search content. robots.txt lets crawlers fetch pages, so
+		// they see this header and drop the URLs.
+		h.Set("X-Robots-Tag", "noindex, nofollow")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -101,6 +106,12 @@ func counted(n *atomic.Int64, next http.Handler) http.Handler {
 		defer n.Add(-1)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RefuseKey is the 401 of a /v1 route for a missing, unknown or revoked ingest key.
+func RefuseKey(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	WriteJSON(w, http.StatusUnauthorized, wire.RPCStatus{Code: wire.RPCUnauthenticated, Message: "unauthenticated"})
 }
 
 // WriteJSON answers with status and v as a JSON document.

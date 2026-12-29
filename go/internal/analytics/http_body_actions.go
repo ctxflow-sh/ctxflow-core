@@ -26,7 +26,7 @@ func toolTargetsPageBody(p ToolTargetsPage) ToolTargetsPageBody {
 // ActionTotalsBody is the calls of a user, or of the unattributed bucket, in the slice.
 type ActionTotalsBody struct {
 	Calls       int     `json:"calls" doc:"Logical calls (a client/server pair counts once)."`
-	Failures    int     `json:"failures" doc:"Calls with status error on either side, among tool calls only (a native retrieval tool is one): a failed generic retrieval or rerank is a retrieval_failed omission, not a failure here."`
+	Failures    int     `json:"failures" doc:"Calls with status error on either side, among tool calls only (a native retrieval tool is one): a failed generic retrieval, rerank or select step is a retrieval_failed omission, not a failure here."`
 	RemoteCalls int     `json:"remoteCalls" doc:"Calls that cross a process boundary: span kind CLIENT, MCP or RPC, or reported by the server side (a server span is by definition not in-process, even without its client twin)."`
 	LocalCalls  int     `json:"localCalls" doc:"calls - remoteCalls: in-process calls."`
 	LastCallAt  *string `json:"lastCallAt" nullable:"true" format:"date-time" doc:"ISO 8601, event time of the latest turn with a call; null when there are none."`

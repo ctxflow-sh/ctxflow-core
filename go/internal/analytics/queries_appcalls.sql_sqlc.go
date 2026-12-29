@@ -208,10 +208,11 @@ const appCallSpansByID = `-- name: AppCallSpansByID :many
 SELECT s.id, s.seq, s.received_at, s.trace_id, s.span_id, s.parent_span_id, s.name, s.service_name, s.started_at, s.ended_at,
   s.status, s.conversation_key, s.conversation_title, s.end_user_ref, s.pipeline_ref, s.pipeline_name, s.step_name,
   s.step_kind, s.step_attempt, s.step_status, s.turn_kind, s.agent_name, s.agent_key, s.llm_operation, s.llm_model,
-  s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
+  s.llm_tokens_in, s.llm_tokens_out, s.llm_provider, s.llm_tokens_cache_read, s.llm_tokens_cache_write, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
   s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
   s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
-  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source,
+  s.selection_name, s.selection_reason, s.selection_received, s.prompt_name, s.prompt_version
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.id = ANY($4::bigint[]) AND s.received_at >= $5
@@ -226,60 +227,68 @@ type AppCallSpansByIDParams struct {
 }
 
 type AppCallSpansByIDRow struct {
-	ID                 int64
-	Seq                int64
-	ReceivedAt         time.Time
-	TraceID            string
-	SpanID             string
-	ParentSpanID       *string
-	Name               string
-	ServiceName        *string
-	StartedAt          *time.Time
-	EndedAt            *time.Time
-	Status             string
-	ConversationKey    *string
-	ConversationTitle  *string
-	EndUserRef         *string
-	PipelineRef        *string
-	PipelineName       *string
-	StepName           *string
-	StepKind           *string
-	StepAttempt        *int32
-	StepStatus         *string
-	TurnKind           *string
-	AgentName          *string
-	AgentKey           *string
-	LlmOperation       *string
-	LlmModel           *string
-	LlmTokensIn        *int64
-	LlmTokensOut       *int64
-	ToolName           *string
-	ToolKind           *string
-	ToolSide           *string
-	ToolRemote         *bool
-	ToolStatus         *string
-	ToolServer         *string
-	ToolDeclaredOp     *string
-	PairID             *string
-	AppProtocol        *string
-	AppSide            *string
-	AppOperation       *string
-	AppScheme          *string
-	AppHost            *string
-	AppPort            *int32
-	AppTarget          *string
-	AppTargetTemplate  *string
-	AppTemplateDerived *bool
-	AppSystem          *string
-	AppServer          *string
-	AppStatusCode      *int32
-	AppStatus          *string
-	AppDeclaredOp      *string
-	AppAccess          *string
-	AppAccessBasis     *string
-	AppProtocolCall    *bool
-	ObsKind            *string
-	ObsDataSource      *string
+	ID                  int64
+	Seq                 int64
+	ReceivedAt          time.Time
+	TraceID             string
+	SpanID              string
+	ParentSpanID        *string
+	Name                string
+	ServiceName         *string
+	StartedAt           *time.Time
+	EndedAt             *time.Time
+	Status              string
+	ConversationKey     *string
+	ConversationTitle   *string
+	EndUserRef          *string
+	PipelineRef         *string
+	PipelineName        *string
+	StepName            *string
+	StepKind            *string
+	StepAttempt         *int32
+	StepStatus          *string
+	TurnKind            *string
+	AgentName           *string
+	AgentKey            *string
+	LlmOperation        *string
+	LlmModel            *string
+	LlmTokensIn         *int64
+	LlmTokensOut        *int64
+	LlmProvider         *string
+	LlmTokensCacheRead  *int64
+	LlmTokensCacheWrite *int64
+	ToolName            *string
+	ToolKind            *string
+	ToolSide            *string
+	ToolRemote          *bool
+	ToolStatus          *string
+	ToolServer          *string
+	ToolDeclaredOp      *string
+	PairID              *string
+	AppProtocol         *string
+	AppSide             *string
+	AppOperation        *string
+	AppScheme           *string
+	AppHost             *string
+	AppPort             *int32
+	AppTarget           *string
+	AppTargetTemplate   *string
+	AppTemplateDerived  *bool
+	AppSystem           *string
+	AppServer           *string
+	AppStatusCode       *int32
+	AppStatus           *string
+	AppDeclaredOp       *string
+	AppAccess           *string
+	AppAccessBasis      *string
+	AppProtocolCall     *bool
+	ObsKind             *string
+	ObsDataSource       *string
+	SelectionName       *string
+	SelectionReason     *string
+	SelectionReceived   *int32
+	PromptName          *string
+	PromptVersion       *int32
 }
 
 // The exact span rows of a calls page (row ids the page query chose), with the columns of DetailSpans.
@@ -326,6 +335,9 @@ func (q *Queries) AppCallSpansByID(ctx context.Context, arg AppCallSpansByIDPara
 			&i.LlmModel,
 			&i.LlmTokensIn,
 			&i.LlmTokensOut,
+			&i.LlmProvider,
+			&i.LlmTokensCacheRead,
+			&i.LlmTokensCacheWrite,
 			&i.ToolName,
 			&i.ToolKind,
 			&i.ToolSide,
@@ -353,6 +365,11 @@ func (q *Queries) AppCallSpansByID(ctx context.Context, arg AppCallSpansByIDPara
 			&i.AppProtocolCall,
 			&i.ObsKind,
 			&i.ObsDataSource,
+			&i.SelectionName,
+			&i.SelectionReason,
+			&i.SelectionReceived,
+			&i.PromptName,
+			&i.PromptVersion,
 		); err != nil {
 			return nil, err
 		}

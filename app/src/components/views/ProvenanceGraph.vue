@@ -24,7 +24,6 @@ import {
   Trash2,
   Undo2,
 } from "@lucide/vue";
-import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
 import { LINK_REASON_TEXT } from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
@@ -33,7 +32,9 @@ import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import { Button } from "@/components/ui/button";
 import { useMovedLayout } from "@/composables/useMovedLayout";
+import { usePhoneGraph } from "@/composables/usePhoneGraph";
 import { formatDateTime } from "@/lib/format";
+import type { FlowCanvasHandle } from "@/lib/graph-canvas";
 import { moveNodes } from "@/lib/graph-layout";
 import {
   EDGE_LABEL,
@@ -72,12 +73,7 @@ const props = defineProps<{
   chain: ReturnType<typeof useProvenanceGraph>;
 }>();
 
-/** Phone width (Tailwind `sm`): the graph turns vertical. Only once mounted, so the first render and the render after mount agree. */
-const mounted = useMounted();
-const phoneQuery = useMediaQuery("(max-width: 639px)");
-const orientation = computed(() =>
-  mounted.value && phoneQuery.value ? "vertical" : "horizontal",
-);
+const { orientation } = usePhoneGraph();
 const model = computed(() => projectProvenance(props.graph));
 /** Smallest zoom of the first view: the chain starts at its first node, top left, and is panned from there. */
 const FIT_MIN_ZOOM = 0.8;
@@ -190,7 +186,7 @@ function press(n: ProvNode): void {
 }
 const pressable = (): boolean => true;
 
-const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
+const canvas = ref<FlowCanvasHandle | null>(null);
 /** The group the reader opened: when its members arrive, the focus goes to the first one (design 5). */
 let opening: string | null = null;
 function expandGroup(key: string): void {

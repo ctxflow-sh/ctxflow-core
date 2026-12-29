@@ -70,12 +70,6 @@ func ToDeleteImpact(i Impact) DeleteImpactBody {
 	}
 }
 
-// DeleteOutput is the response of a delete, shared by the projects and the environments.
-type DeleteOutput struct{ Body DeleteResultBody }
-
-// ImpactOutput is the response of a delete or pending impact.
-type ImpactOutput struct{ Body DeleteImpactBody }
-
 // NowOutput is the response of a purge now.
 type NowOutput struct{ Body NowResultBody }
 

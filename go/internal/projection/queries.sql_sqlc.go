@@ -411,9 +411,9 @@ func (q *Queries) InsertSpanChunks(ctx context.Context, arg InsertSpanChunksPara
 
 const insertSpanDocuments = `-- name: InsertSpanDocuments :exec
 INSERT INTO span_document (tenant_id, project_id, environment_id, span_id, rank, item_ref, score, kind, content_hash,
-                           text_hash, declared, verifiable, identified)
+                           text_hash, declared, verifiable, identified, dropped)
 SELECT $1, $2, $3, r.span_id, r.rank, r.item_ref, r.score, r.kind, r.content_hash,
-       r.text_hash, r.declared, r.verifiable, r.identified
+       r.text_hash, r.declared, r.verifiable, r.identified, r.dropped
 FROM jsonb_populate_recordset(NULL::span_document, $4::jsonb) WITH ORDINALITY AS r
 ORDER BY r.ordinality
 `
@@ -506,32 +506,6 @@ func (q *Queries) LockChainHead(ctx context.Context, arg LockChainHeadParams) (i
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
-}
-
-const lockCursor = `-- name: LockCursor :one
-SELECT projection_tag, rebuild_seq
-FROM span_rebuild_cursor
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-FOR UPDATE
-`
-
-type LockCursorParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-}
-
-type LockCursorRow struct {
-	ProjectionTag *string
-	RebuildSeq    *int64
-}
-
-// The cursor row, locked until the transaction ends.
-func (q *Queries) LockCursor(ctx context.Context, arg LockCursorParams) (LockCursorRow, error) {
-	row := q.db.QueryRow(ctx, lockCursor, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
-	var i LockCursorRow
-	err := row.Scan(&i.ProjectionTag, &i.RebuildSeq)
-	return i, err
 }
 
 const lockRebuildCursor = `-- name: LockRebuildCursor :one
@@ -844,7 +818,8 @@ INSERT INTO span (
   transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side,
   app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type,
   app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model,
-  step_truncated, step_ignored, obs_kind, conversation_ref
+  step_truncated, step_ignored, obs_kind, conversation_ref, selection_name, selection_reason, selection_received,
+  step_source_modified_at, prompt_name, prompt_version
 )
 SELECT
   $1, $2, $3, r.seq, r.trace_id, r.span_id, r.trace_ref, r.span_ref, r.parent_span_id,
@@ -863,7 +838,8 @@ SELECT
   r.tool_status, r.tool_confidence, r.tool_adapter, r.tool_side_inferred, r.pair_id, r.app_scheme, r.app_side,
   r.app_template_derived, r.app_server, r.app_declared_op, r.app_access_basis, r.app_protocol_call,
   r.app_graphql_type, r.app_status, r.app_adapter, r.step_kind, r.step_source_id, r.step_id_mode,
-  r.step_chunker_version, r.step_embed_model, r.step_truncated, r.step_ignored, r.obs_kind, r.conversation_ref
+  r.step_chunker_version, r.step_embed_model, r.step_truncated, r.step_ignored, r.obs_kind, r.conversation_ref, r.selection_name,
+  r.selection_reason, r.selection_received, r.step_source_modified_at, r.prompt_name, r.prompt_version
 FROM jsonb_populate_recordset(NULL::span, $4::jsonb) WITH ORDINALITY AS r
 ORDER BY r.ordinality
 ON CONFLICT (tenant_id, project_id, environment_id, seq) DO UPDATE SET
@@ -910,7 +886,10 @@ ON CONFLICT (tenant_id, project_id, environment_id, seq) DO UPDATE SET
     step_source_id = excluded.step_source_id, step_id_mode = excluded.step_id_mode,
     step_chunker_version = excluded.step_chunker_version, step_embed_model = excluded.step_embed_model,
     step_truncated = excluded.step_truncated, step_ignored = excluded.step_ignored, obs_kind = excluded.obs_kind,
-    conversation_ref = excluded.conversation_ref
+    conversation_ref = excluded.conversation_ref, selection_name = excluded.selection_name,
+    selection_reason = excluded.selection_reason, selection_received = excluded.selection_received,
+    step_source_modified_at = excluded.step_source_modified_at, prompt_name = excluded.prompt_name,
+    prompt_version = excluded.prompt_version
 RETURNING id, seq
 `
 

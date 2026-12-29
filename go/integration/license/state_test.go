@@ -1,7 +1,7 @@
 //go:build integration
 
-// Package license tests the license of the instance: the pasted cert (V1), activation and renewal against the license
-// server (V2, with the stub), who may manage it, and a deployment with no license source.
+// Package license tests the license of the instance: the pasted cert (V1), activation and renewal against the ctxflow
+// hub (V2, with the stub), the hub the instance calls and links to, who may manage it, and a deployment with no license source.
 package license
 
 import (

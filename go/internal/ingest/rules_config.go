@@ -11,8 +11,6 @@ import (
 const (
 	// maxValueDepth is the deepest nesting of AnyValue (array and key-value list levels) that is accepted.
 	maxValueDepth = 32
-	// maxSpans is the most spans in one request.
-	maxSpans = 20_000
 	// maxEvents and maxLinks are the most span events, and links, in one request.
 	maxEvents = 200_000
 	maxLinks  = 200_000
@@ -21,16 +19,14 @@ const (
 	// maxResourceScopes is the most resourceSpans plus scopeSpans (and resource and scope headers) in one request.
 	maxResourceScopes = 1_000
 	// maxRawElements is the most messages and containers of one request, counted before decoding: 3 per attribute
-	// entry, one per event and per link, 5 per span, plus 50,000 for the resource, scope and wrapper levels.
-	maxRawElements = 3*maxAttributes + maxEvents + maxLinks + 5*maxSpans + 50_000
+	// entry, one per event and per link, plus 150,000 for the span, resource, scope and wrapper levels.
+	maxRawElements = 3*maxAttributes + maxEvents + maxLinks + 150_000
 	// defaultMaxBodyBytes is the default body size of an ingest request, also after decompression.
 	defaultMaxBodyBytes = 5 * 1024 * 1024
 
-	// The limits of one attribute list (the OTel SDK defaults where there is one).
-	attributesPerList = 128
-	keyChars          = 256
-	valueChars        = 8192
-	listItems         = 10_000
+	// keyChars is the longest attribute key, and valueChars the longest string of a value the ledger keeps.
+	keyChars   = 256
+	valueChars = 8192
 )
 
 // Limits are the size limits of an ingest request that an operator may lower.

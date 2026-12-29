@@ -2,6 +2,7 @@
 /** A number that eases to its new value (a counter ticking up); it jumps when the user prefers reduced motion. */
 import { useMediaQuery } from "@vueuse/core";
 import { onBeforeUnmount, ref, watch } from "vue";
+import { formatCount } from "@/lib/format";
 
 const props = defineProps<{ value: number }>();
 
@@ -40,7 +41,7 @@ onBeforeUnmount(stop);
 
 <template>
   <span :key="pulse" class="count-flash tabular-nums" :data-value="value">{{
-    shown.toLocaleString("en-US")
+    formatCount(shown)
   }}</span>
 </template>
 

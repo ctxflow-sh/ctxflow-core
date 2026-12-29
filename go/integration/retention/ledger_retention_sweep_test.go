@@ -48,6 +48,7 @@ type ledgerSweepSuite struct {
 func TestLedgerRetentionSweep(t *testing.T) {
 	l := &ledgerSweepSuite{s: harness.StartServer(t)}
 	t.Run("deletes what is older than the retention, keeps the rest and verifies from the floor", l.sweep)
+	t.Run("leaves no text content that no row references, and keeps the shared one", l.trimContents)
 }
 
 // oldBatch ingests the ctxobs fixture, moves it back ten days and returns the tenant, the cookie of its
@@ -182,3 +183,44 @@ func ledgerRetentionSpan(traceID, spanID, user string) map[string]any {
 
 // ledgerRetentionHex is the 32 hex digits of a trace id made of the 2 characters c, repeated.
 func ledgerRetentionHex(c string) string { return strings.Repeat(c, 16) }
+
+// contentTurn ingests a turn with a two-message input list and a short answer, which stays inline in its row.
+func (l *ledgerSweepSuite) contentTurn(t *testing.T, tenant harness.Tenant, traceID, system, question, answer string) {
+	t.Helper()
+	harness.IngestOK(t, l.s, tenant.Secret, textSpanBody(traceID,
+		harness.Attribute("gen_ai.input.messages", harness.MessageList(system, question)),
+		harness.Attribute("output.value", answer)))
+}
+
+// trimContents is AC 3 of the content lifecycle for the ledger trim (and AC 4 for the inline rows). The contents were
+// used just now: the trim deletes what no row references whatever their age.
+func (l *ledgerSweepSuite) trimContents(t *testing.T) {
+	tenant, cookie := harness.SeedOwnedTenant(t, "content-trim")
+	cred := harness.Credential{Cookie: cookie}
+	env := tenant.EnvironmentID
+	system := harness.ChatMessage(t, "system", "Instructions that both turns send")
+	oldQuestion := harness.ChatMessage(t, "user", "Question of the trimmed turn")
+	newQuestion := harness.ChatMessage(t, "user", "Question of the kept turn")
+	oldTrace, newTrace := ledgerRetentionHex("e1"), ledgerRetentionHex("e2")
+
+	l.contentTurn(t, tenant, oldTrace, system, oldQuestion, "old inline answer")
+	ledgerRetentionMoveBack(t, env)
+	for _, table := range []string{"span_text", "span"} {
+		harness.Exec(t, `update `+table+` set received_at = `+ledgerRetentionDaysAgo+` where environment_id = $1`, env)
+	}
+	l.contentTurn(t, tenant, newTrace, system, newQuestion, "new inline answer")
+	harness.Equal(t, "contents before", harness.StoredContents(t, env), harness.Sorted(system, oldQuestion, newQuestion))
+
+	harness.API(t, l.s, cred, http.MethodPatch, ledgerSettingsPath(tenant.ProjectID, env),
+		map[string]any{"ledgerRetentionDays": 3}).RequireStatus(t, http.StatusOK)
+	harness.RunTaskUntil(t, l.s, harness.TaskLedgerSweep, func() bool {
+		return ledgerRetentionCount(t, env, "span_text", `and trace_id = '`+oldTrace+`'`) == 0
+	}, 0)
+
+	harness.Equal(t, "AC 3 contents that no row uses", harness.UnreferencedContents(t, env), 0)
+	harness.Equal(t, "AC 3 contents after the trim", harness.StoredContents(t, env), harness.Sorted(system, newQuestion))
+	harness.Equal(t, "AC 4 inline rows left", harness.Rows[string](t,
+		`select value from span_text where environment_id = $1 and value is not null`, env), []string{"new inline answer"})
+	read := harness.OK[turnText](t, harness.Get(t, l.s, cred, tenant.API()+"/turns/"+textTurnRef(newTrace)+"/text?original=true"))
+	assertStoredText(t, "AC 3 kept turn with the shared content", read.Prompt, harness.MessageList(system, newQuestion))
+}

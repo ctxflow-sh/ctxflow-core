@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * Account settings: who is signed in, the password (when the account has one) and "delete my account". With the account delete blocked the button is off
+ * Account settings: who is signed in, the unconfirmed email, the password (when the account has one) and "delete my account". With the account delete blocked the button is off
  * and the zone says which organization to hand over or delete. Presentational.
  */
 import DangerZone from "@/components/app/DangerZone.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
+import EmailVerificationSection from "@/components/app/EmailVerificationSection.vue";
 import PageNote from "@/components/app/PageNote.vue";
 import PasswordSection from "@/components/app/PasswordSection.vue";
 import type { BlockedOrganization, DeleteImpact } from "@/lib/account-data";
@@ -12,6 +13,8 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 
 defineProps<{
   email: string;
+  /** The email is not confirmed yet: offer to mail the link again. */
+  emailUnverified?: boolean;
   impact: DeleteImpact;
   now: number;
   /** Organizations where the user is the only owner and others are members. */
@@ -41,6 +44,8 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
       Signed in as
       <span class="font-mono text-[13px] text-foreground">{{ email }}</span>.
     </PageNote>
+
+    <EmailVerificationSection v-if="emailUnverified" />
 
     <PasswordSection
       v-if="canChangePassword"

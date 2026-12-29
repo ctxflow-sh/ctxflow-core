@@ -157,6 +157,15 @@ func (q *Queries) ConsumeVerification(ctx context.Context, identifier string) (C
 	return i, err
 }
 
+const deleteAccessTokensOfUser = `-- name: DeleteAccessTokensOfUser :exec
+DELETE FROM oauth_access_token WHERE user_id = $1::text
+`
+
+func (q *Queries) DeleteAccessTokensOfUser(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteAccessTokensOfUser, userID)
+	return err
+}
+
 const deleteAccountsOfUser = `-- name: DeleteAccountsOfUser :exec
 DELETE FROM account WHERE user_id = $1
 `
@@ -166,12 +175,45 @@ func (q *Queries) DeleteAccountsOfUser(ctx context.Context, userID string) error
 	return err
 }
 
+const deleteConsentsOfUser = `-- name: DeleteConsentsOfUser :exec
+DELETE FROM oauth_consent WHERE user_id = $1::text
+`
+
+func (q *Queries) DeleteConsentsOfUser(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteConsentsOfUser, userID)
+	return err
+}
+
 const deleteKey = `-- name: DeleteKey :exec
 DELETE FROM apikey WHERE id = $1
 `
 
 func (q *Queries) DeleteKey(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, deleteKey, id)
+	return err
+}
+
+const deleteKeysOfReference = `-- name: DeleteKeysOfReference :exec
+DELETE FROM apikey WHERE config_id = $1 AND reference_id = $2
+`
+
+type DeleteKeysOfReferenceParams struct {
+	ConfigID    string
+	ReferenceID string
+}
+
+// The keys of one kind that a user or an organization owns.
+func (q *Queries) DeleteKeysOfReference(ctx context.Context, arg DeleteKeysOfReferenceParams) error {
+	_, err := q.db.Exec(ctx, deleteKeysOfReference, arg.ConfigID, arg.ReferenceID)
+	return err
+}
+
+const deleteRefreshTokensOfUser = `-- name: DeleteRefreshTokensOfUser :exec
+DELETE FROM oauth_refresh_token WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRefreshTokensOfUser(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteRefreshTokensOfUser, userID)
 	return err
 }
 
@@ -200,6 +242,22 @@ DELETE FROM "user" WHERE id = $1
 // Accounts, sessions, memberships and the rest go with the user (foreign keys).
 func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, deleteUser, id)
+	return err
+}
+
+const deleteVerificationsOfValue = `-- name: DeleteVerificationsOfValue :exec
+DELETE FROM verification
+WHERE starts_with(identifier, $1::text) AND value = $2
+`
+
+type DeleteVerificationsOfValueParams struct {
+	Prefix string
+	Value  string
+}
+
+// The unused tokens of one kind (the prefix of their identifier) that stand for exactly this value.
+func (q *Queries) DeleteVerificationsOfValue(ctx context.Context, arg DeleteVerificationsOfValueParams) error {
+	_, err := q.db.Exec(ctx, deleteVerificationsOfValue, arg.Prefix, arg.Value)
 	return err
 }
 
@@ -258,9 +316,10 @@ func (q *Queries) FindKeyByHash(ctx context.Context, keyHash string) (FindKeyByH
 }
 
 const findMembership = `-- name: FindMembership :one
-SELECT role, ctxflow_organization_deleted(organization_id) AS deleted
-FROM member
-WHERE user_id = $1 AND organization_id = $2
+SELECT m.role, ctxflow_organization_deleted(m.organization_id) AS deleted, u.email_verified
+FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.user_id = $1 AND m.organization_id = $2
 LIMIT 1
 `
 
@@ -270,15 +329,16 @@ type FindMembershipParams struct {
 }
 
 type FindMembershipRow struct {
-	Role    string
-	Deleted bool
+	Role          string
+	Deleted       bool
+	EmailVerified bool
 }
 
 // The role of a user in an organization and whether the organization is marked deleted.
 func (q *Queries) FindMembership(ctx context.Context, arg FindMembershipParams) (FindMembershipRow, error) {
 	row := q.db.QueryRow(ctx, findMembership, arg.UserID, arg.OrganizationID)
 	var i FindMembershipRow
-	err := row.Scan(&i.Role, &i.Deleted)
+	err := row.Scan(&i.Role, &i.Deleted, &i.EmailVerified)
 	return i, err
 }
 
@@ -439,6 +499,29 @@ func (q *Queries) HasPassword(ctx context.Context, userID string) (bool, error) 
 	return has, err
 }
 
+const holdUser = `-- name: HoldUser :one
+SELECT id, name, email, email_verified, image, created_at, updated_at
+FROM "user"
+WHERE id = $1
+FOR SHARE
+`
+
+// FindUserByID, holding the row against LockUser until the transaction ends.
+func (q *Queries) HoldUser(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRow(ctx, holdUser, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.EmailVerified,
+		&i.Image,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertAccount = `-- name: InsertAccount :exec
 INSERT INTO account (id, account_id, provider_id, user_id, access_token, refresh_token, id_token,
                      access_token_expires_at, scope, password, created_at, updated_at)
@@ -587,6 +670,29 @@ func (q *Queries) KeyExists(ctx context.Context, id string) (string, error) {
 	var id_2 string
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const lockUser = `-- name: LockUser :one
+SELECT id, name, email, email_verified, image, created_at, updated_at
+FROM "user"
+WHERE id = $1
+FOR UPDATE
+`
+
+// FindUserByID, holding the row alone until the transaction ends.
+func (q *Queries) LockUser(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.EmailVerified,
+		&i.Image,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const markUserVerified = `-- name: MarkUserVerified :exec

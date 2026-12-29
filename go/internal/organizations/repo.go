@@ -8,6 +8,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // MemberUser is a member with the public fields of its user.
@@ -88,11 +89,7 @@ func listMembersOf(ctx context.Context, tx db.Handle, organizationID string, lim
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
 	}
-	out := make([]MemberUser, len(rows))
-	for i, r := range rows {
-		out[i] = MemberUser(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r ListMembersRow) MemberUser { return MemberUser(r) }), nil
 }
 
 func countMembersOf(ctx context.Context, tx db.Handle, organizationID string) (int64, error) {
@@ -120,11 +117,7 @@ func lockTransfer(ctx context.Context, tx db.Handle, organizationID, userID, mem
 	if err != nil {
 		return nil, fmt.Errorf("lock members: %w", err)
 	}
-	out := make([]memberRow, len(rows))
-	for i, r := range rows {
-		out[i] = memberRow(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r LockTransferMembersRow) memberRow { return memberRow(r) }), nil
 }
 
 func invitationByID(ctx context.Context, tx db.Handle, id string) (Invitation, bool, error) {
@@ -147,14 +140,11 @@ func addInvitation(ctx context.Context, tx db.Handle, p InsertInvitationParams) 
 	return i, db.Wrap(err, "insert invitation")
 }
 
-// moveInvitation sets the status; from, when not empty, is the status the invitation must have. False when no row changed.
-func moveInvitation(ctx context.Context, tx db.Handle, id, status, from string) (Invitation, bool, error) {
-	var f *string
-	if from != "" {
-		f = &from
-	}
-	i, err := New(db.Q(tx)).SetInvitationStatus(ctx, SetInvitationStatusParams{ID: id, Status: status, FromStatus: f})
-	return lookup.Found(i, err, "set invitation status")
+// movePending sets the status of a pending invitation; gone when it is not pending, so of two concurrent changes one
+// wins.
+func movePending(ctx context.Context, tx db.Handle, id, status string, gone error) (Invitation, error) {
+	i, err := New(db.Q(tx)).SetPendingInvitationStatus(ctx, SetPendingInvitationStatusParams{ID: id, Status: status})
+	return lookup.Need[Invitation](gone)(lookup.Found(i, err, "set invitation status"))
 }
 
 func prolongInvitation(ctx context.Context, tx db.Handle, id string, expiresAt time.Time) error {

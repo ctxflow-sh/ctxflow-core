@@ -50,3 +50,35 @@ export function spanTo(
 ): TraceLocation {
   return traceTo(pathOf, link.traceRef, link.spanRef);
 }
+
+/**
+ * A turn in the Detail view, with the lineage panel on an item when one is given (`call` is the span ref of
+ * the call that delivered it). A turn of a conversation is addressed inside it, a lone turn by itself.
+ */
+export function turnDetailTo(
+  pathOf: PathOf,
+  turn: { turnRef: string; conversationRef: string | null },
+  item?: { call: string; rank: number },
+): { path: string; query: Record<string, string> } {
+  const panel: Record<string, string> =
+    item === undefined
+      ? {}
+      : { panel: "lineage", item: `${item.call}:${item.rank}` };
+  return turn.conversationRef === null
+    ? { path: pathOf(`turns/${turn.turnRef}`), query: panel }
+    : {
+        path: pathOf(`conversations/${turn.conversationRef}`),
+        query: { view: "detail", turn: turn.turnRef, ...panel },
+      };
+}
+
+/** The page of a record; `source` is empty for a record with no data source. */
+export function recordTo(
+  pathOf: PathOf,
+  record: { source: string; id: string },
+): { path: string; query: { source: string; id: string } } {
+  return {
+    path: pathOf("records/detail"),
+    query: { source: record.source, id: record.id },
+  };
+}

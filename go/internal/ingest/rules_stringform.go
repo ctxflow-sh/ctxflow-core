@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"encoding/base64"
-	"math/big"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,9 +14,6 @@ import (
 
 // base64Std is the standard padded base64 of data.
 func base64Std(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
-
-// wellFormed is `String.prototype.isWellFormed`: no lone surrogate (WTF-8) and no byte that is not UTF-8.
-func wellFormed(s string) bool { return utf8.ValidString(s) }
 
 // jsQuote is JSON.stringify of a string.
 func jsQuote(s string) string {
@@ -49,7 +45,3 @@ func wtf8Surrogate(s string) (rune, bool) {
 	}
 	return rune(0xD000) | rune(s[1]&0x3F)<<6 | rune(s[2]&0x3F), true
 }
-
-func itoa(i int) string { return strconv.Itoa(i) }
-
-func bigInt(n int64) *big.Int { return big.NewInt(n) }

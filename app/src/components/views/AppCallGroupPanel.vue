@@ -10,7 +10,7 @@ import KpiStrip from "@/components/views/KpiStrip.vue";
 import KpiTile from "@/components/views/KpiTile.vue";
 import { countText } from "@/lib/app-call-group";
 import type { StateTone } from "@/lib/state-tone";
-import { formatStat } from "@/lib/turn-view";
+import { formatStat } from "@/lib/operation-text";
 import { computed } from "vue";
 import type { AnalyticsAppCallGroup as AppCallGroup } from "@/generated/api/types.gen";
 

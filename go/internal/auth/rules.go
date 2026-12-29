@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // Role is a role of a member of an organization.
@@ -43,20 +45,37 @@ var (
 		"project":      {"read"},
 		"environment":  {"read"},
 		"apiKey":       {"read"},
+		"score":        {"read"},
+		// A connection is read without its key.
+		"llmConnection": {"read"},
+		"evaluator":     {"read"},
+		"modelPrice":    {"read"},
+		"prompt":        {"read"},
 	}
 	adminStatements = statements{
-		"organization": {"update"},
-		"member":       {"create", "update", "delete"},
-		"invitation":   {"create", "cancel"},
-		"project":      {"create", "read", "update", "delete", "export", "erase"},
-		"environment":  {"create", "read", "update", "delete"},
-		"apiKey":       {"create", "read", "revoke"},
+		"organization":  {"update"},
+		"member":        {"create", "update", "delete"},
+		"invitation":    {"create", "cancel"},
+		"project":       {"create", "read", "update", "delete", "export", "erase"},
+		"environment":   {"create", "read", "update", "delete"},
+		"apiKey":        {"create", "read", "revoke"},
+		"score":         {"read", "annotate", "configure"},
+		"llmConnection": {"read", "configure"},
+		"evaluator":     {"read", "run", "configure"},
+		"modelPrice":    {"read", "configure"},
+		"prompt":        {"read", "create", "publish"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
-	// A member reads everything, creates environments and manages API keys.
+	// A member reads everything, creates environments, manages API keys, annotates, runs evaluators and writes prompts.
 	memberStatements = withResource(
-		withResource(viewerStatements, "environment", "create", "read"),
-		"apiKey", "create", "read", "revoke")
+		withResource(
+			withResource(
+				withResource(
+					withResource(viewerStatements, "environment", "create", "read"),
+					"apiKey", "create", "read", "revoke"),
+				"score", "read", "annotate"),
+			"evaluator", "read", "run"),
+		"prompt", "read", "create")
 )
 
 // withResource returns a copy of s where resource allows actions.
@@ -118,6 +137,16 @@ func (r Role) Allows(want Permissions) bool {
 		}
 	}
 	return true
+}
+
+// lowestRole returns the least privileged role that holds want, false when none does.
+func lowestRole(want Permissions) (Role, bool) {
+	for _, r := range slices.Backward(Roles()) {
+		if r.Allows(want) {
+			return r, true
+		}
+	}
+	return "", false
 }
 
 // KeyKind is the kind of a programmatic credential, as the config_id of the apikey table holds it.
@@ -305,4 +334,13 @@ func VerifyValue(secret, text string) (string, bool) {
 		return "", false
 	}
 	return value, hmac.Equal([]byte(sig), []byte(signature(secret, value)))
+}
+
+// RequireConfirmedEmail is FORBIDDEN for an account that has not confirmed its email, on an instance that can mail the
+// confirmation (mailOn). Such an account may not collect access that outlives the proof of its mailbox.
+func RequireConfirmedEmail(mailOn, verified bool) error {
+	if !mailOn || verified {
+		return nil
+	}
+	return apierr.NewForbidden("Confirm your email first.")
 }

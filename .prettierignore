@@ -5,6 +5,7 @@ tests/fixtures/conformance/*.json
 .quality
 app/src/generated
 go/openapi.json
+go/internal/platform/hub/openapi.json
 test-results
 playwright-report
 

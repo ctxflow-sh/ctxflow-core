@@ -3,6 +3,8 @@ package analytics
 import (
 	"slices"
 	"sort"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // lineageVerdict is the verdict of one item at its retrieval time. index are the events of the chunk and sources those
@@ -88,7 +90,7 @@ func subjectOf(item LineageItem, chunkEvents []indexEvt) evalSubject {
 		s.kind = "unverifiable"
 	}
 	if declaredID != nil {
-		key := boundKey(*declaredID)
+		key := wire.BoundKey(*declaredID)
 		s.sourceKey = &key
 	}
 	if s.sourceKey == nil && item.T != nil && item.Kind == "chunk" {

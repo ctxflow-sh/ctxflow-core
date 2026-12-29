@@ -191,30 +191,72 @@ func (c *turnCtx) retrieve(items []chunkRef, startMs float64) []retrievedChunk {
 	return chunks
 }
 
-// searchSpans is the search over the index: a retrieval tool call with the chunks it returned.
+// itemAttrs are the parallel lists of chunks under the keys of a received or passed-on list.
+func itemAttrs(chunks []retrievedChunk, ids, hashes, scores, metadata string) attrs {
+	idList := make([]string, len(chunks))
+	hashList := make([]string, len(chunks))
+	scoreList := make([]float64, len(chunks))
+	metadataList := make([]string, len(chunks))
+	for i, chunk := range chunks {
+		idList[i], hashList[i], scoreList[i], metadataList[i] = chunk.id, chunk.hash, chunk.score, chunk.metadata
+	}
+	return attrs{ids: textList(idList), hashes: textList(hashList), scores: decimalList(scoreList), metadata: textList(metadataList)}
+}
+
+// selectionSpan is a step that received chunks and passed on kept, the way the SDK writes it.
+func (c *turnCtx) selectionSpan(step selectionStep, received, kept []retrievedChunk, startMs, endMs float64) span {
+	a := itemAttrs(kept, "ctxflow.retrieval.item_ids", "ctxflow.retrieval.item_hashes",
+		"ctxflow.retrieval.item_scores", "ctxflow.retrieval.item_metadata").plus(attrs{
+		"ctxflow.tool.kind":      text("select"),
+		"ctxflow.selection.name": text(step.name),
+	})
+	verifiable := make([]attrValue, len(kept))
+	for i := range verifiable {
+		verifiable[i] = boolValue(true)
+	}
+	a["ctxflow.retrieval.item_verifiable"] = attrValue{kind: kindList, items: verifiable}
+	if step.reason != "" {
+		a["ctxflow.selection.reason"] = text(step.reason)
+	}
+	if !step.silent {
+		a = a.plus(itemAttrs(received, "ctxflow.selection.input_ids", "ctxflow.selection.input_hashes",
+			"ctxflow.selection.input_scores", "ctxflow.selection.input_metadata"))
+	}
+	return c.newSpan(agentService, c.agentID, "retrieval.select", kindInternal, startMs, endMs, a)
+}
+
+// selectionSpans are the steps after a search, one after the other, each on what the one before passed on.
+func (c *turnCtx) selectionSpans(steps []selectionStep, chunks []retrievedChunk, startMs float64) callResult {
+	var spans []span
+	cursor := startMs
+	for _, step := range steps {
+		kept := chunks[:min(step.keep, len(chunks))]
+		endMs := cursor + lapse(c.rng, 40, 140)
+		spans = append(spans, c.selectionSpan(step, chunks, kept, cursor, endMs))
+		chunks, cursor = kept, endMs+4
+	}
+	if len(steps) > 0 {
+		cursor -= 4
+	}
+	return callResult{spans, cursor}
+}
+
+// searchSpans is the search over the index: a retrieval tool call with the chunks it returned, and the steps after it.
 func (c *turnCtx) searchSpans(spec *searchSpec, startMs float64) callResult {
 	callID := c.rng.hex(16)
 	endMs := startMs + lapse(c.rng, 90, 260)
 	chunks := c.retrieve(spec.items, startMs)
-	ids := make([]string, len(chunks))
-	hashes := make([]string, len(chunks))
-	scores := make([]float64, len(chunks))
-	metadata := make([]string, len(chunks))
-	searchAttrs := attrs{
+	searchAttrs := itemAttrs(chunks, "ctxflow.retrieval.item_ids", "ctxflow.retrieval.item_hashes",
+		"ctxflow.retrieval.item_scores", "ctxflow.retrieval.item_metadata").plus(attrs{
 		"ctxflow.tool.kind":      text("retrieval"),
 		"ctxflow.tool.name":      text("search_docs"),
 		"ctxflow.tool.call_id":   text("call_" + callID),
 		"ctxflow.data.operation": text("read"),
 		"input.value":            text(spec.query),
-	}
+	})
 	for i, chunk := range chunks {
-		ids[i], hashes[i], scores[i], metadata[i] = chunk.id, chunk.hash, chunk.score, chunk.metadata
 		searchAttrs[fmt.Sprintf("retrieval.documents.%d.document.content", i)] = text(chunk.text)
 	}
-	searchAttrs["ctxflow.retrieval.item_ids"] = textList(ids)
-	searchAttrs["ctxflow.retrieval.item_hashes"] = textList(hashes)
-	searchAttrs["ctxflow.retrieval.item_scores"] = decimalList(scores)
-	searchAttrs["ctxflow.retrieval.item_metadata"] = textList(metadata)
 	search := span{
 		service:      agentService,
 		traceID:      c.traceID,
@@ -227,7 +269,11 @@ func (c *turnCtx) searchSpans(spec *searchSpec, startMs float64) callResult {
 		attrs:        searchAttrs,
 	}
 	query := c.dbSpan(agentService, callID, startMs+5, endMs-10, "SELECT", "kb_chunks")
-	return callResult{[]span{search, query}, endMs}
+	selected := c.selectionSpans(spec.steps, chunks, endMs+6)
+	if len(spec.steps) > 0 {
+		endMs = selected.endMs
+	}
+	return callResult{append([]span{search, query}, selected.spans...), endMs}
 }
 
 var orderTimeout = failure{"TimeoutError", "orders-mcp did not answer within 3 s"}

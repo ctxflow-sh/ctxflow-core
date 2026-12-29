@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -139,7 +141,7 @@ func observedCommon(a *Attributes, c *observedColumns) error {
 	if err != nil {
 		return err
 	}
-	c.ObsEventID = new(boundKey(eventID))
+	c.ObsEventID = new(wire.BoundKey(eventID))
 	resync := a.boolean(semconv.ObserveResync)
 	c.ObsResync = &resync
 	c.ObsVersion = a.textPtr(semconv.ObserveVersion)
@@ -166,7 +168,7 @@ func observedIndexEvent(a *Attributes, c *observedColumns) error {
 	if err != nil {
 		return err
 	}
-	c.ObsIndexName, c.ObsChunkID = new(boundKey(index)), new(boundKey(chunk))
+	c.ObsIndexName, c.ObsChunkID = new(wire.BoundKey(index)), new(wire.BoundKey(chunk))
 	c.ObsTextHash = a.textPtr(semconv.ObserveTextHash)
 	c.ObsSourceID = a.keyPtr(semconv.SourceID)
 	c.ObsSourceVersion = a.textPtr(semconv.SourceVersion)
@@ -190,13 +192,13 @@ func observedSourceEvent(a *Attributes, c *observedColumns) error {
 	if err != nil {
 		return err
 	}
-	c.ObsSourceName, c.ObsSourceID, c.ObsSourceKind = new(boundKey(source)), new(boundKey(sourceID)), new("document")
+	c.ObsSourceName, c.ObsSourceID, c.ObsSourceKind = new(wire.BoundKey(source)), new(wire.BoundKey(sourceID)), new("document")
 	c.ObsSourceHash = a.textPtr(semconv.SourceHash)
 	c.ObsEtag = a.textPtr(semconv.ObserveEtag)
 	if c.ObsLastModified, err = observedTime(a, semconv.ObserveLastModified); err != nil {
 		return err
 	}
-	size, err := observedNumber(a, semconv.ObserveSize, func(n float64) bool { return isSafeInteger(n) && n >= 0 })
+	size, err := observedNumber(a, semconv.ObserveSize, func(n float64) bool { return jsnum.IsSafeInteger(n) && n >= 0 })
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package organizations
 
 import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -18,11 +19,7 @@ func orgOut(o Organization) OrgJSON {
 }
 
 func orgsOut(list []Organization) []OrgJSON {
-	out := make([]OrgJSON, len(list))
-	for i, o := range list {
-		out[i] = orgOut(o)
-	}
-	return out
+	return slicesx.Map(list, orgOut)
 }
 
 type userJSON struct {
@@ -58,11 +55,7 @@ func memberUserOut(m MemberUser) memberUserJSON {
 }
 
 func membersOut(list []MemberUser) []memberUserJSON {
-	out := make([]memberUserJSON, len(list))
-	for i, m := range list {
-		out[i] = memberUserOut(m)
-	}
-	return out
+	return slicesx.Map(list, memberUserOut)
 }
 
 // InvitationJSON is an invitation on the wire (exported so the types that embed it flatten in the contract).
@@ -85,9 +78,5 @@ func invitationOut(i Invitation) InvitationJSON {
 }
 
 func invitationsOut(list []Invitation) []InvitationJSON {
-	out := make([]InvitationJSON, len(list))
-	for i, inv := range list {
-		out[i] = invitationOut(inv)
-	}
-	return out
+	return slicesx.Map(list, invitationOut)
 }

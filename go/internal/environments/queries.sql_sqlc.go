@@ -270,7 +270,7 @@ SELECT 'retrieval-ids'::text AS signal,
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
             p.started_at)
      FROM (
-      (SELECT s.received_at, s.trace_id, s.started_at FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= (SELECT at FROM floor) AND (s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL) AND EXISTS (SELECT 1 FROM span_document d WHERE d.span_id = s.id AND d.identified) ORDER BY s.received_at DESC, s.started_at DESC LIMIT 1)
+      (SELECT s.received_at, s.trace_id, s.started_at FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= (SELECT at FROM floor) AND (s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL) AND EXISTS (SELECT 1 FROM span_document d WHERE d.span_id = s.id AND NOT d.dropped AND d.identified) ORDER BY s.received_at DESC, s.started_at DESC LIMIT 1)
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
@@ -280,7 +280,7 @@ SELECT 'item-metadata'::text AS signal,
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
             p.started_at)
      FROM (
-      (SELECT s.received_at, s.trace_id, s.started_at FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= (SELECT at FROM floor) AND (s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL) AND EXISTS (SELECT 1 FROM span_document d WHERE d.span_id = s.id AND d.declared IS NOT NULL AND d.declared <> '{}'::jsonb) ORDER BY s.received_at DESC, s.started_at DESC LIMIT 1)
+      (SELECT s.received_at, s.trace_id, s.started_at FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= (SELECT at FROM floor) AND (s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL) AND EXISTS (SELECT 1 FROM span_document d WHERE d.span_id = s.id AND NOT d.dropped AND d.declared IS NOT NULL AND d.declared <> '{}'::jsonb) ORDER BY s.received_at DESC, s.started_at DESC LIMIT 1)
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
@@ -290,7 +290,7 @@ SELECT 'item-hash'::text AS signal,
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
             p.started_at)
      FROM (
-      (SELECT s.received_at, s.trace_id, s.started_at FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= (SELECT at FROM floor) AND (s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL) AND EXISTS (SELECT 1 FROM span_document d WHERE d.span_id = s.id AND d.content_hash IS NOT NULL) ORDER BY s.received_at DESC, s.started_at DESC LIMIT 1)
+      (SELECT s.received_at, s.trace_id, s.started_at FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= (SELECT at FROM floor) AND (s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL) AND EXISTS (SELECT 1 FROM span_document d WHERE d.span_id = s.id AND NOT d.dropped AND d.content_hash IS NOT NULL) ORDER BY s.received_at DESC, s.started_at DESC LIMIT 1)
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL

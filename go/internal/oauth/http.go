@@ -16,6 +16,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -59,8 +60,9 @@ func Register(a *api.API, svc *Service, sessions Sessions, log *slog.Logger) {
 		raw(http.MethodGet, p, rt.document(AuthServerMetadata(svc.id, svc.cfg)))
 	}
 	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/api/v1/mcp"} {
-		raw(http.MethodGet, p, rt.document(ProtectedResourceMetadata(svc.id)))
+		raw(http.MethodGet, p, rt.document(ProtectedResourceMetadata(svc.id, svc.id.surface(true))))
 	}
+	raw(http.MethodGet, "/.well-known/oauth-protected-resource/api/v1", rt.document(ProtectedResourceMetadata(svc.id, svc.id.surface(false))))
 }
 
 // fail answers an error of the OAuth wire: the RFC 6749 body, or `{message}` for a refusal with no error code.
@@ -94,7 +96,7 @@ func (rt *routes) session(r *http.Request) *Session {
 	if err != nil {
 		return nil
 	}
-	return &Session{ID: info.ID, UserID: info.UserID, ActiveOrganizationID: info.ActiveOrganizationID, CreatedAt: info.CreatedAt}
+	return &Session{ID: info.ID, UserID: info.UserID, ActiveOrganizationID: info.ActiveOrganizationID, CreatedAt: info.CreatedAt, EmailVerified: info.EmailVerified}
 }
 
 // redirect sends the browser to url; a caller that asks for JSON gets the address in a body instead.
@@ -277,7 +279,7 @@ type organizationDTO struct {
 type consentClientDTO struct {
 	ClientID              string            `json:"clientId"`
 	Name                  string            `json:"name"`
-	Origin                string            `json:"origin" enum:"cimd,cli,dcr"`
+	Origin                string            `json:"origin" enum:"cimd,cli,dcr,builtin"`
 	Host                  *string           `json:"host" nullable:"true"`
 	RedirectsBound        bool              `json:"redirectsBound"`
 	RedirectURIRegistered bool              `json:"redirectUriRegistered"`
@@ -287,7 +289,7 @@ type consentClientDTO struct {
 type connectedAppDTO struct {
 	ID               string  `json:"id" minLength:"1"`
 	ClientName       string  `json:"clientName"`
-	Origin           string  `json:"origin" enum:"cimd,cli,dcr"`
+	Origin           string  `json:"origin" enum:"cimd,cli,dcr,builtin"`
 	Host             *string `json:"host" nullable:"true"`
 	RedirectsBound   bool    `json:"redirectsBound"`
 	OrganizationID   *string `json:"organizationId" nullable:"true" minLength:"1"`
@@ -319,10 +321,7 @@ func registerContract(a *api.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		orgs := make([]organizationDTO, len(c.Organizations))
-		for i, o := range c.Organizations {
-			orgs[i] = organizationDTO(o)
-		}
+		orgs := slicesx.Map(c.Organizations, func(o Organization) organizationDTO { return organizationDTO(o) })
 		return &struct{ Body consentClientDTO }{consentClientDTO{
 			ClientID: c.ClientID, Name: c.Name, Origin: string(c.Origin), Host: c.Host,
 			RedirectsBound: c.RedirectsBound, RedirectURIRegistered: c.RedirectURIRegistered, Organizations: orgs,

@@ -8,7 +8,7 @@ import (
 )
 
 // An attribute the core does not know or that is over a limit is left out and counted, never a reason to refuse the
-// request. The limits follow the OTel SDK defaults where there is one; the body size cap stays a 413.
+// request. The body size cap stays a 413.
 
 // trimmed is a list with the attributes left out taken off, and how many were.
 type trimmed struct {
@@ -31,12 +31,16 @@ func isUnknownKey(key string) bool {
 func trimKeys(list []KeyValue, tally *Tally, dropKeys map[string]struct{}) trimmed {
 	kept := make([]KeyValue, 0, len(list))
 	for _, a := range list {
-		if _, drop := dropKeys[a.Key]; drop || isUnknownKey(a.Key) {
-			tally.Add(ReasonUnknownKey, a.Key, 1)
+		if _, drop := dropKeys[a.Key]; drop {
+			tally.leave(causeResourceUser, a.Key)
+			continue
+		}
+		if isUnknownKey(a.Key) {
+			tally.leave(causeUnknownKey, a.Key)
 			continue
 		}
 		if wire.UTF16Len(a.Key) > keyChars {
-			tally.Add(ReasonOverLimit, a.Key, 1)
+			tally.leave(causeLongKey, a.Key)
 			continue
 		}
 		kept = append(kept, a)
@@ -44,19 +48,7 @@ func trimKeys(list []KeyValue, tally *Tally, dropKeys map[string]struct{}) trimm
 	return trimmed{kept: kept, dropped: len(list) - len(kept)}
 }
 
-// capCount keeps the first attributesPerList attributes. It runs after the content check, the text split and the
-// semantic conventions, so content past the cap is still refused (or stored as text) and every known value checked.
-func capCount(list []KeyValue, tally *Tally) trimmed {
-	if len(list) <= attributesPerList {
-		return trimmed{kept: list}
-	}
-	for _, a := range list[attributesPerList:] {
-		tally.Add(ReasonOverLimit, a.Key, 1)
-	}
-	return trimmed{kept: list[:attributesPerList], dropped: len(list) - attributesPerList}
-}
-
-// fits is true when no string of v is over valueChars and no list over listItems.
+// fits is true when no string of v is over valueChars and no key over keyChars.
 func fits(v *AnyValue) bool {
 	if v == nil {
 		return true
@@ -75,9 +67,6 @@ func fits(v *AnyValue) bool {
 	if v.KvList != nil {
 		entries = v.KvList.Values
 	}
-	if len(items) > listItems || len(entries) > listItems {
-		return false
-	}
 	for _, item := range items {
 		if !fits(item) {
 			return false
@@ -91,7 +80,7 @@ func fits(v *AnyValue) bool {
 	return true
 }
 
-// trimValues leaves out the attributes whose value is over valueChars or listItems. It runs on what the ledger keeps,
+// trimValues leaves out the attributes whose value holds a string over valueChars or a key over keyChars. It runs on what the ledger keeps,
 // after the content check and the text split, so content is never dropped here when it would have been refused.
 func trimValues(list []KeyValue, tally *Tally) trimmed {
 	kept := make([]KeyValue, 0, len(list))
@@ -100,7 +89,7 @@ func trimValues(list []KeyValue, tally *Tally) trimmed {
 			kept = append(kept, a)
 			continue
 		}
-		tally.Add(ReasonOverLimit, a.Key, 1)
+		tally.leave(causeValueSize, a.Key)
 	}
 	return trimmed{kept: kept, dropped: len(list) - len(kept)}
 }

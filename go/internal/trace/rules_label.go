@@ -79,7 +79,8 @@ type Labels struct {
 	CountedLlmSpanIDs []string
 }
 
-// MaxAgentHops is the most parent hops the sub-agent walk takes; the SQL readers walk the same number.
+// MaxAgentHops is the most parent hops the sub-agent walk and the wrapped-call walk take; the SQL readers walk the
+// same number.
 const MaxAgentHops = 32
 
 type mark struct {
@@ -316,9 +317,7 @@ func (l *labeler) hasActivity() bool {
 
 // traceRoot is the earliest span that has no parent in the trace (the earliest span when every span has one).
 func (l *labeler) traceRoot() *LabelSpan {
-	sorted := append([]*LabelSpan(nil), l.spans...)
-	sort.SliceStable(sorted, func(i, j int) bool { return l.before(sorted[i], sorted[j]) })
-	for _, s := range sorted {
+	for _, s := range l.ordered {
 		if s.ParentSpanID == nil {
 			return s
 		}
@@ -326,7 +325,7 @@ func (l *labeler) traceRoot() *LabelSpan {
 			return s
 		}
 	}
-	return sorted[0]
+	return l.ordered[0]
 }
 
 // LabelTrace labels one trace (spans: the latest versions of its spans).
@@ -440,21 +439,53 @@ func (l *labeler) labelSegments(stepMarks []mark, step map[string]resolved, conv
 	return conversation, turn, stepTurns
 }
 
-// countedLlm are the counted LLM spans: LLM spans without a direct LLM child that reports tokens.
+// countedLlm are the counted LLM spans: LLM spans with no LLM span below them that reports tokens, as a direct child or
+// through plain spans only (see wraps).
 func (l *labeler) countedLlm() []*LabelSpan {
-	parentsWithTokens := map[string]bool{}
+	wrappers := map[string]bool{}
 	for _, s := range l.spans {
-		if isLlm(s) && reportsTokens(s) && s.ParentSpanID != nil {
-			parentsWithTokens[*s.ParentSpanID] = true
+		if isLlm(s) && reportsTokens(s) {
+			if w := l.wrapperOf(s); w != nil && l.wraps(w, s) {
+				wrappers[w.SpanID] = true
+			}
 		}
 	}
 	var counted []*LabelSpan
 	for _, s := range l.ordered {
-		if isLlm(s) && !parentsWithTokens[s.SpanID] {
+		if isLlm(s) && !wrappers[s.SpanID] {
 			counted = append(counted, s)
 		}
 	}
 	return counted
+}
+
+// isPlain is whether the span is not a model call, a tool (a retrieval included), an agent or a step.
+func isPlain(s *LabelSpan) bool { return !isLlm(s) && !isTool(s) && !isAgent(s) && !isStep(s) }
+
+// wraps is whether w, the first span above s that is not plain, wraps it: always as its direct parent; through plain
+// spans only when w was open when s started (a missing end counts as open).
+func (l *labeler) wraps(w, s *LabelSpan) bool {
+	if *s.ParentSpanID == w.SpanID {
+		return true
+	}
+	outer, at := l.timesOf(w), l.timesOf(s).start
+	return at != nil && outer.start != nil && *outer.start <= *at && (outer.end == nil || *outer.end >= *at)
+}
+
+// wrapperOf is the first span above s that is not plain; nil when there is none within MaxAgentHops.
+func (l *labeler) wrapperOf(s *LabelSpan) *LabelSpan {
+	id := s.ParentSpanID
+	for hop := 0; hop < MaxAgentHops && id != nil; hop++ {
+		p, ok := l.byID[*id]
+		if !ok || p == s {
+			return nil
+		}
+		if !isPlain(p) {
+			return p
+		}
+		id = p.ParentSpanID
+	}
+	return nil
 }
 
 func filterMarks(marks []mark, ids map[string]bool) []mark {
@@ -572,23 +603,15 @@ func stepTurnOf(s *LabelSpan, key string, stepMark *mark) resolved {
 
 // extentOf is the first start and last end of a set of spans.
 func (l *labeler) extentOf() (first, last *time.Time) {
-	var starts, ends []*LabelSpan
+	// The order puts the spans with no start last.
+	if len(l.ordered) > 0 {
+		first = l.ordered[0].StartedAt
+	}
+	var latest *int64
 	for _, s := range l.spans {
-		n := l.times[s.SpanID]
-		if n.start != nil {
-			starts = append(starts, s)
+		if end := l.times[s.SpanID].end; end != nil && (latest == nil || *end > *latest) {
+			latest, last = end, s.EndedAt
 		}
-		if n.end != nil {
-			ends = append(ends, s)
-		}
-	}
-	sort.SliceStable(starts, func(i, j int) bool { return l.before(starts[i], starts[j]) })
-	sort.SliceStable(ends, func(i, j int) bool { return *l.times[ends[i].SpanID].end > *l.times[ends[j].SpanID].end })
-	if len(starts) > 0 {
-		first = starts[0].StartedAt
-	}
-	if len(ends) > 0 {
-		last = ends[0].EndedAt
 	}
 	return first, last
 }

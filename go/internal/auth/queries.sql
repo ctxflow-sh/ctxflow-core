@@ -24,9 +24,10 @@ WHERE id = @session_id AND active_organization_id = @organization_id;
 
 -- name: FindMembership :one
 -- The role of a user in an organization and whether the organization is marked deleted.
-SELECT role, ctxflow_organization_deleted(organization_id) AS deleted
-FROM member
-WHERE user_id = @user_id AND organization_id = @organization_id
+SELECT m.role, ctxflow_organization_deleted(m.organization_id) AS deleted, u.email_verified
+FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.user_id = @user_id AND m.organization_id = @organization_id
 LIMIT 1;
 
 -- name: FindOrganizationState :one
@@ -105,6 +106,20 @@ SELECT id, name, email, email_verified, image, created_at, updated_at
 FROM "user"
 WHERE id = @id;
 
+-- name: LockUser :one
+-- FindUserByID, holding the row alone until the transaction ends.
+SELECT id, name, email, email_verified, image, created_at, updated_at
+FROM "user"
+WHERE id = @id
+FOR UPDATE;
+
+-- name: HoldUser :one
+-- FindUserByID, holding the row against LockUser until the transaction ends.
+SELECT id, name, email, email_verified, image, created_at, updated_at
+FROM "user"
+WHERE id = @id
+FOR SHARE;
+
 -- name: FindCredentialAccount :one
 -- The password account of a user.
 SELECT id, password
@@ -147,6 +162,24 @@ DELETE FROM session WHERE user_id = @user_id;
 
 -- name: DeleteAccountsOfUser :exec
 DELETE FROM account WHERE user_id = @user_id;
+
+-- name: DeleteConsentsOfUser :exec
+DELETE FROM oauth_consent WHERE user_id = @user_id::text;
+
+-- name: DeleteRefreshTokensOfUser :exec
+DELETE FROM oauth_refresh_token WHERE user_id = @user_id;
+
+-- name: DeleteAccessTokensOfUser :exec
+DELETE FROM oauth_access_token WHERE user_id = @user_id::text;
+
+-- name: DeleteKeysOfReference :exec
+-- The keys of one kind that a user or an organization owns.
+DELETE FROM apikey WHERE config_id = @config_id AND reference_id = @reference_id;
+
+-- name: DeleteVerificationsOfValue :exec
+-- The unused tokens of one kind (the prefix of their identifier) that stand for exactly this value.
+DELETE FROM verification
+WHERE starts_with(identifier, @prefix::text) AND value = @value;
 
 -- name: MarkUserVerified :exec
 UPDATE "user" SET email_verified = true, updated_at = @now WHERE id = @id;

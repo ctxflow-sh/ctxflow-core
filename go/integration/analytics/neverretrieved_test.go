@@ -161,6 +161,23 @@ func TestNeverRetrieved(t *testing.T) {
 	t.Run("is unavailable, with null figures and what unlocks it, without retrieval ids or index writes", n.missingSignals)
 }
 
+// assertHealthTile fails unless the never retrieved tile of health counts chunks as the chunk level of the view does:
+// the same value, status and reason over the same range.
+func (n *neverSuite) assertHealthTile(t *testing.T, a dataAccount) {
+	t.Helper()
+	view := n.read(t, a, harness.Window+"&level=chunks").Result
+	want := figureSaid{Status: view.Status, Reason: view.Reason}
+	if view.Value != nil {
+		want.Value = &view.Value.Total
+	}
+	health := harness.OK[struct {
+		Tiles struct {
+			NeverRetrieved figureOf[ratioFigure] `json:"never-retrieved"`
+		} `json:"tiles"`
+	}](t, harness.Get(t, n.s, a.cred, a.tenant.API()+"/health?"+harness.Window))
+	assertSame(t, "never retrieved of health and of the chunk level", saidOf(health.Tiles.NeverRetrieved), want)
+}
+
 // sortedBy sorts decoded JSON objects by the text of one of their keys (a null sorts first).
 func sortedBy(t *testing.T, items []any, key string) []any {
 	t.Helper()
@@ -179,6 +196,8 @@ func (n *neverSuite) partial(t *testing.T) {
 	docs.assertTotal(t, 4, 6)
 	harness.AssertJSONEqual(t, "guard", harness.JSONAt(t, docs.doc, "result", "value", "guard"),
 		`{"matchRate":`+ratioText(2, 3)+`,"retrievalIdCoverage":`+ratioText(3, 3)+`,"complete":false}`)
+	// Both levels give 4 of 6 here; documentsBySource has the data where the tile has to choose.
+	n.assertHealthTile(t, n.a)
 	page := resultOf(t, docs.neverBody).Page
 	if page.NextCursor != nil {
 		t.Errorf("nextCursor %q, want none", *page.NextCursor)
@@ -252,6 +271,7 @@ func (n *neverSuite) isolation(t *testing.T) {
 	known.assertTotal(t, 0, 1)
 	// A known zero: an empty list, not an unavailable figure.
 	harness.AssertJSONEqual(t, "items", harness.JSONAt(t, known.doc, "result", "value", "page", "items"), `[]`)
+	n.assertHealthTile(t, other)
 	n.read(t, b, "").assertTotal(t, 0, 6)
 
 	path := n.a.dataPath("never-retrieved", harness.Window)
@@ -294,6 +314,8 @@ func (n *neverSuite) documentsBySource(t *testing.T) {
 	ids := chunkIDs(t, resultOf(t, chunks.neverBody).Page)
 	slices.Sort(ids)
 	harness.Equal(t, "chunks", ids, []string{"r1", "x2", "y1", "z1", "z2"})
+	// The tile counts chunks: 5 of 6, not the 2 of 6 of the documents.
+	n.assertHealthTile(t, a)
 }
 
 func (n *neverSuite) idsNotInIndex(t *testing.T) {
@@ -304,6 +326,7 @@ func (n *neverSuite) idsNotInIndex(t *testing.T) {
 	res := n.read(t, a, "").Result
 	assertUnavailable(t, "result", res, "document.id")
 	harness.AssertSubstring(t, "reason", res.Reason, "do not match the index chunk ids")
+	n.assertHealthTile(t, a)
 }
 
 func (n *neverSuite) missingSignals(t *testing.T) {
@@ -330,6 +353,9 @@ func (n *neverSuite) missingSignals(t *testing.T) {
 	retrievalIDs := n.read(t, noRetrieval, "").Result
 	assertUnavailable(t, "no retrieval ids", retrievalIDs, "Retrieval with IDs")
 	harness.AssertNoSubstring(t, "unlockedBy", retrievalIDs.UnlockedBy, "Index writes")
+	for _, a := range []dataAccount{bare, noIndex, noRetrieval} {
+		n.assertHealthTile(t, a)
+	}
 }
 
 // neverRange is the environment of the range scenario: the ledger stamps the receipt time on its own clock, so the

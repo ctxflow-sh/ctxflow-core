@@ -12,7 +12,7 @@ import { useEventListener } from "@vueuse/core";
 import { useRouter, RouterLink, type RouteLocationRaw } from "vue-router";
 import { ISSUE_LIST } from "@/lib/issues";
 import { formatSpan } from "@/lib/format";
-import { tabTone } from "@/lib/turn-view";
+import { tabTone } from "@/lib/turn-summary";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import TurnListRow, { type TurnRow } from "@/components/views/TurnListRow.vue";
 import { Button } from "@/components/ui/button";
@@ -95,6 +95,7 @@ const rows = computed<TurnRow[]>(() =>
     gap: gapOf(props.turns[i - 1]?.endedAt ?? null, t.startedAt),
     duration: formatSpan(t.startedAt, t.endedAt),
     tokens: tokensOf(t),
+    cost: t.cost === null || t.cost.amount === null ? null : t.cost,
     current: t.ref === props.currentRef,
     to: props.turnTo(t.ref),
   })),

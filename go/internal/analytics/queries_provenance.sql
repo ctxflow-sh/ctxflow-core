@@ -36,7 +36,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
   SELECT d.kind, d.item_ref, d.content_hash, d.text_hash, d.declared ->> 'ctxflow.source_version' AS version
   FROM span_document d JOIN span s ON s.id = d.span_id AND s.received_at >= @received_floor
   WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
-    AND d.span_id = @span_id::bigint AND d.rank = @rank::bigint) x;
+    AND d.span_id = @span_id::bigint AND d.rank = @rank::bigint AND NOT d.dropped) x;
 
 -- name: ProvenanceArtifactVersions :many
 -- The versions the steps name for an artifact, newest write first (span_artifact_ref_artifact_idx).
@@ -76,7 +76,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
                s.trace_id, s.span_id, d.item_ref, d.kind AS doc_kind, d.content_hash, d.text_hash
       FROM span_document d JOIN span s ON s.id = d.span_id
       WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
-        AND s.received_at >= @received_floor AND d.item_ref = ANY(@item_refs::text[])
+        AND s.received_at >= @received_floor AND d.item_ref = ANY(@item_refs::text[]) AND NOT d.dropped
       ORDER BY s.trace_id, s.span_id, d.item_ref, s.seq DESC, d.rank) n
   ORDER BY n.trace_id, n.span_id, n.item_ref
   LIMIT @row_limit::bigint) x;

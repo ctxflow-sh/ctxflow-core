@@ -1,14 +1,11 @@
 package analytics
 
 import (
-	"encoding/base64"
-	"encoding/json"
+	"cmp"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -17,7 +14,6 @@ import (
 // about it, its status under the retry rule, the groups of the list and the keyset of its pages.
 
 const (
-	maxRunPageSize    = 50
 	runStepNamesShown = 3
 	maxRunChildren    = 50
 	maxStepNotThrough = 50
@@ -230,14 +226,63 @@ func (c *runSpanSummary) add(r *stepRow) {
 	}
 }
 
-func sortByStart(steps []stepRow) {
-	sort.SliceStable(steps, func(i, j int) bool {
-		a, b := textOr(steps[i].StartedText, ""), textOr(steps[j].StartedText, "")
-		if c := collation.Compare(a, b); c != 0 {
-			return c < 0
+// runTiming is where a span stands in the order of a run.
+type runTiming struct {
+	start  string
+	depth  int
+	seq    int64
+	end    string
+	spanID string
+}
+
+// compareTimings is the order of a run: by start; with the same start a step comes before the steps inside it, then
+// the one the ledger received first (a client exports a span when it ends), then end and span id. The time texts
+// compare byte by byte: they drop the trailing zeros of the fraction, and a locale collation puts a whole second after
+// its own fractions.
+func compareTimings(a, b runTiming) int {
+	return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.depth, b.depth), cmp.Compare(a.seq, b.seq),
+		cmp.Compare(a.end, b.end), cmp.Compare(a.spanID, b.spanID))
+}
+
+func (r stepRow) timing() runTiming {
+	return runTiming{textOr(r.StartedText, noTime), r.Depth, r.Seq, textOr(r.EndedText, noTime), r.SpanID}
+}
+
+// stepParentSpans are the parent span id of each step, by `trace/span` of the step.
+func stepParentSpans(steps []stepRow) map[string]*string {
+	out := make(map[string]*string, len(steps))
+	for _, s := range steps {
+		out[s.TraceID+"/"+s.SpanID] = s.ParentSpanID
+	}
+	return out
+}
+
+// stepDepth counts the steps above row, from a step to its parent span while that one is a step too. The bound ends
+// the walk of a parent cycle.
+func stepDepth(row stepRow, parents map[string]*string) int {
+	depth := 0
+	for id := row.ParentSpanID; id != nil && depth < maxParentHops; depth++ {
+		above, ok := parents[row.TraceID+"/"+*id]
+		if !ok {
+			break
 		}
-		return collation.Compare(steps[i].SpanID, steps[j].SpanID) < 0
-	})
+		id = above
+	}
+	return depth
+}
+
+// sortByStart puts the rows in the order of a run; their depth has to be filled.
+func sortByStart(steps []stepRow) {
+	slices.SortStableFunc(steps, func(a, b stepRow) int { return compareTimings(a.timing(), b.timing()) })
+}
+
+// sortSteps fills the depth of the steps of a run and puts them in its order.
+func sortSteps(steps []stepRow) {
+	parents := stepParentSpans(steps)
+	for i := range steps {
+		steps[i].Depth = stepDepth(steps[i], parents)
+	}
+	sortByStart(steps)
 }
 
 func factsOfRun(ref string, runSpans []stepRow) *runFacts {
@@ -245,7 +290,7 @@ func factsOfRun(ref string, runSpans []stepRow) *runFacts {
 	for i := range runSpans {
 		c.add(&runSpans[i])
 	}
-	sortByStart(c.steps)
+	sortSteps(c.steps)
 	f := &runFacts{Ref: ref, Name: smallest(c.names), TraceCount: len(c.traces), Steps: c.steps, Units: c.units}
 	if p := smallest(c.parents); p != nil && *p != ref {
 		f.ParentRef = p
@@ -405,15 +450,6 @@ func decodeRunCursor(cursor string) (runCursor, bool) {
 		return runCursor{}, false
 	}
 	return runCursor{At: at, Ref: ref, Text: text}, true
-}
-
-func encodeRunCursor(text, ref string) *string {
-	b, err := json.Marshal([]string{text, ref})
-	if err != nil {
-		return nil
-	}
-	s := base64.RawURLEncoding.EncodeToString(b)
-	return &s
 }
 
 // likeOf: `%` and `_` of user text are plain characters in a `like` pattern.

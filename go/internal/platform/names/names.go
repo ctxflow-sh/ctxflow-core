@@ -5,11 +5,11 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf16"
 
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // maxSlugLength is the longest slug.
@@ -24,7 +24,7 @@ func Issue(message string) *apierr.Error {
 // counts twice. The error is VALIDATION on the field "name".
 func Trim(name string, maxLen int) (string, error) {
 	name = strings.TrimSpace(name)
-	switch n := len(utf16.Encode([]rune(name))); {
+	switch n := wire.UTF16Len(name); {
 	case n < 1:
 		return "", Issue("expected length >= 1")
 	case n > maxLen:

@@ -16,11 +16,12 @@ import type {
   PlacedNode,
 } from "@/lib/graph-canvas";
 import {
-  labelWidth,
   makeBase,
   measureEpoch,
+  rankGapOf,
   routedLayout,
 } from "@/lib/graph-layout";
+import { cut, NODE_H, nodeWidth } from "@/lib/graph-text";
 import { countOf, plural, versionLabel } from "@/lib/format";
 import type { StateTone } from "@/lib/state-tone";
 import type {
@@ -35,13 +36,7 @@ import type {
 type ProvenanceNode = ProvenanceGraph["nodes"][number];
 type VersionState = ArtifactNode["versionState"];
 
-/** The longest label of a node; longer ones are cut with an ellipsis. */
-const MAX_LABEL = 24;
-const NODE_H = 52;
-const MIN_W = 96;
 const MAX_W = 220;
-const LABEL_CHAR = 8.6;
-const SUB_CHAR = 7.2;
 /** Space between two nodes of a rank, and between ranks: wide enough for the label of the widest edge, within these bounds. */
 const NODE_GAP = 14;
 const RANK_MIN = 56;
@@ -94,10 +89,6 @@ const SEVERITY: Record<VersionState, number> = {
   replaced: 2,
   deleted: 3,
 };
-
-function cut(text: string): string {
-  return text.length <= MAX_LABEL ? text : `${text.slice(0, MAX_LABEL - 1)}…`;
-}
 
 /** The visible name of an artifact node, by its kind; with no title and no source the kind and id it was declared with. */
 export function artifactName(a: ArtifactNode): string {
@@ -414,19 +405,11 @@ export function projectProvenance(graph: ProvenanceGraph): ProvModel {
   return { nodes, edges, summary: parts.join(" · ") };
 }
 
-const widthOf = (n: ProvNode, cap: number): number =>
-  Math.min(
-    cap,
-    Math.max(
-      MIN_W,
-      Math.ceil(
-        Math.max(
-          n.label.length * LABEL_CHAR + 44 + (n.kind === "artifact" ? 18 : 0),
-          (n.sub?.length ?? 0) * SUB_CHAR + 18,
-        ),
-      ),
-    ),
-  );
+const widthOf = (n: ProvNode, max: number): number =>
+  nodeWidth(n.label, n.sub, {
+    pad: 44 + (n.kind === "artifact" ? 18 : 0),
+    max,
+  });
 
 const memo = new WeakMap<
   ProvModel,
@@ -447,12 +430,10 @@ export function layoutProvenance(
   const key = `${orientation}|${measureEpoch()}`;
   const known = memo.get(model)?.get(key);
   if (known !== undefined) return known;
-  const labels = model.edges.flatMap((e) =>
-    e.label === null ? [] : [labelWidth(e.label)],
-  );
-  const rankGap = Math.min(
+  const rankGap = rankGapOf(
+    model.edges.map((e) => e.label),
+    RANK_MIN,
     RANK_MAX,
-    Math.max(RANK_MIN, Math.max(0, ...labels) + 18),
   );
   const vertical = orientation === "vertical";
   const cap = vertical ? PHONE_MAX_W : MAX_W;

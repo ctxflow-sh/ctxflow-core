@@ -54,6 +54,7 @@ import {
   listPipelineRunItemsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { AnalyticsRunItem as RunItem } from "@/generated/api/types.gen";
+import { pipelineRunName } from "@/lib/pipeline-list";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -66,10 +67,17 @@ const TAB_LABELS: Record<PanelTab, string> = {
   spans: "Spans & runs",
 };
 
-const view = useEnvironmentView();
+const view = useEnvironmentView({ anySpan: true });
 const route = useRoute();
 const runRef = String(route.params.runRef);
 const state = useRunPageState();
+/**
+ * The run is read once the environment has received something: before that the page waits, and an answer from then
+ * would stay after the first data.
+ */
+const readable = computed(
+  () => view.ready.value && view.state.value === "ready",
+);
 const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
 const vars = computed(() => motionVars(reduced.value));
 
@@ -83,22 +91,14 @@ const {
     ...getPipelineRunOptions({
       path: { environmentId: view.environmentId, runRef },
     }),
-    enabled: view.ready.value,
+    enabled: readable.value,
   })),
 );
 /** A run that does not exist is a 404 of the whole page, like an unknown environment. */
 const failure = pageFailure(view, error);
 const failed = computed(() => error.value !== null && !isAbort(error.value));
 const name = computed(() =>
-  run.value === undefined
-    ? "Pipeline run"
-    : displayName({
-        kind: "pipeline",
-        sdkName: run.value.name,
-        stepNames: run.value.stepNames,
-        stepNameCount: run.value.stepNameCount,
-        startedAt: run.value.startedAt,
-      }).label,
+  run.value === undefined ? "Pipeline run" : pipelineRunName(run.value).label,
 );
 useTitle(() => `${name.value} · Pipelines · ctxflow`);
 
@@ -107,7 +107,7 @@ const graphQuery = useQuery(
     ...getPipelineRunGraphOptions({
       path: { environmentId: view.environmentId, runRef },
     }),
-    enabled: view.ready.value,
+    enabled: readable.value,
   })),
 );
 const graph = computed(() => graphQuery.data.value);
@@ -143,7 +143,7 @@ const chipsQuery = useQuery(
       path: { environmentId: view.environmentId, runRef },
       query: { edge: opened.value ?? "", limit: EXPAND_MAX },
     }),
-    enabled: view.ready.value && opened.value !== null,
+    enabled: readable.value && opened.value !== null,
   })),
 );
 const chips = computed<RunItem[] | null>(
@@ -158,7 +158,7 @@ const items = useRunItems(
     step: state.step.value,
     edge: state.edge.value,
   }),
-  view.ready,
+  readable,
 );
 const edgeText = computed(() => {
   if (state.edge.value === null) return null;
@@ -185,7 +185,7 @@ const pathQuery = useQuery(
           ...(p?.version == null ? {} : { version: p.version }),
         },
       }),
-      enabled: view.ready.value && p !== null,
+      enabled: readable.value && p !== null,
     };
   }),
 );
@@ -324,7 +324,7 @@ function setTab(tab: string | number): void {
 <template>
   <QueryState
     page
-    :pending="view.pending.value || (view.ready.value && isPending)"
+    :pending="view.pending.value || (readable && isPending)"
     :error="failure"
     @retry="view.reload()"
   >

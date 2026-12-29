@@ -124,7 +124,7 @@ type HealthBody struct {
 	TurnsByDay       []TurnsDay                   `json:"turnsByDay"`
 	FailedRetrievals FigureBody[Ratio]            `json:"failedRetrievals"`
 	ContextDelivered FigureBody[DeliveredSummary] `json:"contextDelivered"`
-	IndexLag         FigureBody[IndexLagSummary]  `json:"indexLag"`
+	IndexLag         FigureBody[IndexLagBody]     `json:"indexLag"`
 	DataReceived     DataReceived                 `json:"dataReceived"`
 	Attention        []AttentionItemBody          `json:"attention"`
 	MoreAttention    int                          `json:"moreAttention"`
@@ -145,7 +145,7 @@ func healthBody(h HealthSummary) HealthBody {
 			NeverRetrieved: figureBody(h.Tiles.NeverRetrieved), FailedTools: figureBody(h.Tiles.FailedTools),
 		},
 		TurnsByDay: h.TurnsByDay, FailedRetrievals: figureBody(h.FailedRetrievals), ContextDelivered: figureBody(h.ContextDelivered),
-		IndexLag: figureBody(h.IndexLag), DataReceived: h.DataReceived, Attention: attention, MoreAttention: h.MoreAttention,
+		IndexLag: indexLagBody(h.IndexLag), DataReceived: h.DataReceived, Attention: attention, MoreAttention: h.MoreAttention,
 		NotMeasured: h.NotMeasured,
 		Data: HealthDataBody{
 			Ingest: HealthIngestBody{

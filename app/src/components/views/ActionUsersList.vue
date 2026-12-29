@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/table";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { formatDateTime } from "@/lib/format";
-import { LOCAL_HINT, REMOTE_HINT } from "@/lib/turn-view";
+import { LOCAL_HINT, REMOTE_HINT } from "@/lib/operation-text";
 import { TIGHT } from "@/lib/table-cards";
 import type {
   AnalyticsActionTotalsBody as ActionTotals,

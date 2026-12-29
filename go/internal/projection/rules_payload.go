@@ -42,14 +42,16 @@ func intValue(n int64) *anyValue {
 
 // spanPayload is the payload of a `span` event of the ledger.
 type spanPayload struct {
-	TraceID           string      `json:"traceId"`
-	SpanID            string      `json:"spanId"`
-	ParentSpanID      string      `json:"parentSpanId"`
-	Name              string      `json:"name"`
-	Kind              int         `json:"kind"`
-	StartTimeUnixNano string      `json:"startTimeUnixNano"`
-	EndTimeUnixNano   string      `json:"endTimeUnixNano"`
-	Attributes        []keyValue  `json:"attributes"`
+	TraceID           string     `json:"traceId"`
+	SpanID            string     `json:"spanId"`
+	ParentSpanID      string     `json:"parentSpanId"`
+	Name              string     `json:"name"`
+	Kind              int        `json:"kind"`
+	StartTimeUnixNano string     `json:"startTimeUnixNano"`
+	EndTimeUnixNano   string     `json:"endTimeUnixNano"`
+	Attributes        []keyValue `json:"attributes"`
+	// DroppedAttributes is how many attributes the client and the ingestion left out.
+	DroppedAttributes float64     `json:"droppedAttributesCount"`
 	Links             []linkEvent `json:"links"`
 	Events            []spanEvent `json:"events"`
 	Status            struct {
@@ -158,7 +160,7 @@ func (a *Attributes) number(key string) (float64, bool) {
 		return 0, false
 	}
 	n := jsNumber(*v.Int)
-	if !isSafeInteger(n) {
+	if !jsnum.IsSafeInteger(n) {
 		return 0, false
 	}
 	return n, true
@@ -215,9 +217,4 @@ func jsNumber(text string) float64 {
 		return math.NaN()
 	}
 	return f
-}
-
-// isSafeInteger is Number.isSafeInteger.
-func isSafeInteger(f float64) bool {
-	return f == math.Trunc(f) && math.Abs(f) <= jsnum.MaxSafeInteger
 }

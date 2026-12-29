@@ -35,6 +35,8 @@ export function useEntitlements() {
     entitlements,
     hasFeature,
     getLimit,
+    /** True while there is neither data nor an error: the first request, and a retry after a failed one. */
+    pending: query.isPending,
     refresh: () => query.refetch(),
   };
 }

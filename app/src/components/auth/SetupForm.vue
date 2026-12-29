@@ -5,7 +5,7 @@
  * `pending` and `error`. With no instance administrator configured the form is replaced by an alert
  * and a retry button.
  */
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, watch } from "vue";
 import { RouterLink } from "vue-router";
 import AuthAlert from "@/components/auth/AuthAlert.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
@@ -14,8 +14,9 @@ import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { emailError, requiredError } from "@/lib/validation";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "#shared/instance";
+import { emailError } from "@/lib/validation";
+import { PASSWORD_MIN_LENGTH } from "#shared/instance";
+import { focusId, useAccountFields } from "@/composables/useAccountFields";
 
 type SetupErrorCode =
   "not_instance_admin" | "already_set_up" | "failed" | "load_failed";
@@ -66,31 +67,20 @@ const EMAIL_ERROR_ID = "setup-email-error";
 const PASSWORD_ERROR_ID = "setup-password-error";
 const TERMS_ID = "setup-terms";
 
-const name = ref("");
-const email = ref("");
-const password = ref("");
-
-/** Shown after a submit with an invalid field; each clears when the user types in it again. */
-const nameInvalid = ref(false);
-const emailInvalid = ref(false);
-const passwordInvalid = ref(false);
-watch(name, () => (nameInvalid.value = false));
-watch(email, () => (emailInvalid.value = false));
-watch(password, () => (passwordInvalid.value = false));
+const {
+  name,
+  email,
+  password,
+  nameInvalid,
+  emailInvalid,
+  passwordInvalid,
+  passwordLengthError,
+  termsWarning,
+  creating,
+  validate,
+} = useAccountFields(accepted, () => props.pending);
 
 const termsRequired = computed(() => props.termsUrl !== "");
-const termsWarning = ref(false);
-watch(accepted, (value) => {
-  if (value) termsWarning.value = false;
-});
-/** The submit was sent and its request is in flight ("Creating account…"). */
-const creating = ref(false);
-watch(
-  () => props.pending,
-  (value) => {
-    if (!value) creating.value = false;
-  },
-);
 
 const errorMessage = computed(() => {
   if (props.error === undefined) return undefined;
@@ -109,37 +99,16 @@ watch(
   },
 );
 
-const passwordLengthError = computed(() =>
-  password.value.length >= PASSWORD_MIN_LENGTH &&
-  password.value.length <= PASSWORD_MAX_LENGTH
-    ? null
-    : `Use ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters.`,
-);
-
-function focus(id: string): void {
-  document.getElementById(id)?.focus();
-}
-
 function submit(): void {
   if (props.pending) return;
-  if (requiredError(name.value.trim(), "your name") !== null) {
-    nameInvalid.value = true;
-    focus(NAME_ID);
-    return;
-  }
-  if (emailError(email.value.trim()) !== null) {
-    emailInvalid.value = true;
-    focus(EMAIL_ID);
-    return;
-  }
-  if (passwordLengthError.value !== null) {
-    passwordInvalid.value = true;
-    focus(PASSWORD_ID);
+  if (
+    !validate({ name: NAME_ID, email: EMAIL_ID, password: PASSWORD_ID }, true)
+  ) {
     return;
   }
   if (termsRequired.value && !accepted.value) {
     termsWarning.value = true;
-    focus(TERMS_ID);
+    focusId(TERMS_ID);
     return;
   }
   creating.value = true;

@@ -20,6 +20,6 @@ export function agentPrompt(): string {
 5. Add .env to .gitignore if it is missing. Add a .env.example with empty values.
 6. Tell me which variables I must set. I will add the key myself.
 7. Run the app once (or \`ctxflow-otel check\` for Python) and report what you see.
-8. Success: the ctxflow Health page leaves "Waiting for the first trace".
+8. Success: the ctxflow Overview page leaves "Waiting for the first trace".
 Do not change business logic. Keep the diff small.`;
 }

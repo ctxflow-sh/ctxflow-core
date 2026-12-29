@@ -11,10 +11,10 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { ChevronRight } from "@lucide/vue";
 import { displayName } from "#shared/display-name";
 import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
-import { spanTo } from "@/lib/trace-links";
+import { recordTo, spanTo } from "@/lib/trace-links";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { formatMs } from "@/lib/format";
-import { recordText, writeText } from "@/lib/turn-view";
+import { recordText, writeText } from "@/lib/operation-text";
 import type {
   AnalyticsRecordWriteBody as RecordWriteView,
   AnalyticsStepSummaryBody as StepSummary,
@@ -204,10 +204,7 @@ const start = computed(() => ({
           Lineage
         </button>
         <RouterLink
-          :to="{
-            path: pathOf('records/detail'),
-            query: { source: w.source, id: w.id },
-          }"
+          :to="recordTo(pathOf, w)"
           class="text-primary underline-offset-2 hover:underline"
           data-testid="record-write-detail-link"
           >Record detail</RouterLink

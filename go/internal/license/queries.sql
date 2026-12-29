@@ -3,14 +3,14 @@
 INSERT INTO licensing.instance (id) VALUES (@id) ON CONFLICT DO NOTHING;
 
 -- name: RaiseMaxSeenNow :one
--- Raises the clock reading to now, never lowers it, and returns the row.
-UPDATE licensing.instance
+-- Raises the clock reading to now, never lowers it, and returns the row with the time of the database.
+UPDATE licensing.instance AS i
 SET max_seen_now = greatest(max_seen_now, @now::bigint)
 WHERE singleton = true
-RETURNING *;
+RETURNING sqlc.embed(i), now()::timestamptz AS database_now;
 
 -- name: GetInstance :one
-SELECT * FROM licensing.instance;
+SELECT sqlc.embed(i), now()::timestamptz AS database_now FROM licensing.instance AS i;
 
 -- name: GetInstanceLicense :one
 SELECT * FROM licensing.instance_license;
@@ -20,7 +20,7 @@ SELECT * FROM licensing.instance_license;
 UPDATE licensing.instance SET last_attempt_at = now() WHERE singleton = true;
 
 -- name: AcquireLease :one
--- Takes the lease on the license server calls for 2 minutes; no row when another node holds it.
+-- Takes the lease on the hub calls for 2 minutes; no row when another node holds it.
 UPDATE licensing.instance
 SET lock_until = now() + interval '2 minutes', lock_owner = @owner::text
 WHERE singleton = true AND (lock_until IS NULL OR lock_until < now())
@@ -57,7 +57,7 @@ ON CONFLICT (singleton) DO UPDATE SET
   updated_at = now();
 
 -- name: StoreGrantedCert :exec
--- Stores a cert from the license server with its renewal token; the renewal clock restarts.
+-- Stores a cert from the hub with its renewal token; the renewal clock restarts.
 INSERT INTO licensing.instance_license (cert_raw, license_id, iat, renewal_token, last_renewed_at)
 VALUES (@cert_raw, @license_id, @iat::bigint, @renewal_token, now())
 ON CONFLICT (singleton) DO UPDATE SET

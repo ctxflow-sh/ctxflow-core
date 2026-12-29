@@ -145,8 +145,7 @@ func (s *Service) grantOf(ctx context.Context, tenantID string) (*grantedEntitle
 	if c.payload != nil && isLive(*c.payload, now, c.maxSeenNow) {
 		return fromCert(*c.payload, now, c.maxSeenNow), nil
 	}
-	// No instance row: nothing was ever licensed here, so no org cert can be stored.
-	if tenantID == "" || c.status.InstanceID == "" {
+	if tenantID == "" {
 		return nil, nil
 	}
 	org, err := s.orgCertOf(ctx, tenantID, c.status.InstanceID)
@@ -211,10 +210,11 @@ func (s *Service) Entitlements(ctx context.Context, tenantID string) (Entitlemen
 	return s.entitlementsOf(g), nil
 }
 
-// Limits is the effective value of every named limit of an organization that has one (see limits.Source).
-func (s *Service) Limits(ctx context.Context, tenantID string) (map[string]float64, error) {
+// LimitsAndMetered is the effective limits of an organization and whether it has the spans_metered feature on (its
+// spans have no hard cap), from one read (see limits.Source).
+func (s *Service) LimitsAndMetered(ctx context.Context, tenantID string) (map[string]float64, bool, error) {
 	ent, err := s.Entitlements(ctx, tenantID)
-	return ent.Limits, err
+	return ent.Limits, ent.HasFeature(FeatureSpansMetered), err
 }
 
 // OrgLimit is the effective value of one limit of an organization, and false when it has none (see limits.Source).
@@ -234,14 +234,4 @@ func (e Entitlements) HasFeature(name string) bool { return slices.Contains(e.Fe
 // limit below the current use only stops new items. Rate limits (ingest, export) are 429.
 func (e Entitlements) CheckLimit(name limits.Name, current int64) error {
 	return limits.Effective(e.Limits).Check(name, current)
-}
-
-// CapToLimit is a default for a setting with a ceiling: see limits.Effective.CapToLimit.
-func (e Entitlements) CapToLimit(name limits.Name, value *float64) *float64 {
-	return limits.Effective(e.Limits).CapToLimit(name, value)
-}
-
-// CheckCeiling fails with LIMIT_EXCEEDED when value is above the limit (equal passes).
-func (e Entitlements) CheckCeiling(name limits.Name, value float64) error {
-	return limits.Effective(e.Limits).CheckCeiling(name, value)
 }

@@ -119,3 +119,20 @@ func (m *runModel) itemsPage(f itemsFilter) (items []RunItem, next *[3]string) {
 	}
 	return items, next
 }
+
+// decodeItemCursor is the position of an item cursor: the kind, ref and version key of the last item of a page.
+func decodeItemCursor(cursor string) (*[3]string, bool) {
+	parts := decodeCursor(cursor)
+	if len(parts) != 3 {
+		return nil, false
+	}
+	var out [3]string
+	for i, p := range parts {
+		s, ok := p.(string)
+		if !ok {
+			return nil, false
+		}
+		out[i] = s
+	}
+	return &out, true
+}

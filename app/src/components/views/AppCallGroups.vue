@@ -28,7 +28,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import { formatStat } from "@/lib/turn-view";
+import { formatStat } from "@/lib/operation-text";
 import type {
   AnalyticsAppCallGroup as AppCallGroup,
   AnalyticsAppCallsPage as AppCallsPage,

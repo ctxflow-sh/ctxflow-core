@@ -36,12 +36,15 @@ func Hook(c ledger.Context, texts []SpanTexts) ledger.AppendHook {
 		return nil
 	}
 	return func(ctx context.Context, tx db.TenantTx, spanSeqs []int64, _ ledger.AppendInfo) error {
-		rows, err := Rows(texts, spanSeqs)
+		rows, contents, err := Rows(texts, spanSeqs)
 		if err != nil {
 			return err
 		}
 		on, err := readStoresTextLocked(ctx, tx, c)
 		if err != nil || !on {
+			return err
+		}
+		if err := insertContents(ctx, tx, c, contents); err != nil {
 			return err
 		}
 		return insertRows(ctx, tx, c, rows)

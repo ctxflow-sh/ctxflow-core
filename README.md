@@ -33,7 +33,7 @@
 ctxflow is an observability product for AI agents that work with retrieved context: RAG, tools and MCP servers. Your agent sends OpenTelemetry traces; ctxflow turns them into conversations and turns, and answers four questions about each turn:
 
 - **Retrieved**: Every retrieval call with its chunks, their scores, their source document and its version.
-- **Given**: The chunks each retrieval delivered to the model in the turn.
+- **Given**: The chunks delivered to the model in the turn, and those a rerank or select step left out.
 - **Did**: Every tool call, client and server side, with its user, its status and its failures.
 - **Current**: Whether each chunk was still in the index, and whether its source document was still the published version, at the moment of the retrieval.
 

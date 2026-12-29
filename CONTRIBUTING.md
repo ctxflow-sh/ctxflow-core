@@ -47,7 +47,7 @@ pnpm test:e2e           # Playwright
 A pull request is ready for review when `pnpm check` and `pnpm quality:ci` pass and the tests you touched pass. CI runs all of them.
 
 - **Tests.** A fix comes with a test that fails without it. A feature comes with tests at the level where a user meets it: an end-to-end test, then an integration test, then a unit test only where the outer levels cannot reach the case.
-- **API.** The HTTP API is declared in Go, next to each module (see [go/ARCHITECTURE.md](go/ARCHITECTURE.md), the HTTP contract layer). After a change, run `pnpm api:generate` to refresh `go/openapi.json` and the web app client; `pnpm check:api` fails when they are stale.
+- **API.** The HTTP API is declared in Go, next to each module (see [go/ARCHITECTURE.md](go/ARCHITECTURE.md), the HTTP contract layer). After a change, run `pnpm api:generate` to refresh `go/openapi.json`, the public document of the command line (`go/internal/cli/openapi.public.json`) and the web app client; `pnpm check:api` fails when they are stale.
 - **Database.** Write a new goose migration in `go/migrations` (see [go/README.md](go/README.md), Migrations) and never edit a migration that is already released. Agree data-model changes in an issue before you write them.
 - **Versions.** Do not change the version in `package.json`. It is set when a release is prepared.
 - **CHANGELOG.** Do not edit `CHANGELOG.md`. It is written when a release is prepared, from the merged pull requests.
@@ -65,26 +65,27 @@ The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, c
 
 ### Layout
 
-| Path                 | What it is                                                                                                                             |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `go/`                | The server: one Go module (`cmd/ctxflow`, `internal/<module>`, migrations)                                                             |
-| `go/migrations/`     | The schema, as goose migrations (the baseline plus every change after it)                                                              |
-| `go/openapi.json`    | The OpenAPI document of the API, produced by the Go binary                                                                             |
-| `app/`               | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                                                                                     |
-| `app/src/generated/` | The API client, types and zod schemas of the web UI and the tests, generated from `go/openapi.json`                                    |
-| `shared/`            | What the web UI and the tests share that Go does not define: display rules and constants (roles and error codes are generated from Go) |
-| `tests/`             | End-to-end specs (Playwright): the web app against the real binary                                                                     |
-| `scripts/`           | Scripts of the TypeScript side (API client check, quality ratchet)                                                                     |
-| `docker/`            | The image entrypoint and the dev script that creates the database roles                                                                |
-| `deploy/`            | The self-hosting kit (compose stack, Caddy, backups): [deploy/README.md](deploy/README.md)                                             |
-| `docs/`              | [Getting started](docs/onboarding.md): sign-in, projects, API keys, the read API                                                       |
+| Path                                  | What it is                                                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `go/`                                 | The server: one Go module (`cmd/ctxflow`, `internal/<module>`, migrations)                                                             |
+| `go/migrations/`                      | The schema, as goose migrations (the baseline plus every change after it)                                                              |
+| `go/openapi.json`                     | The OpenAPI document of the API, produced by the Go binary                                                                             |
+| `go/internal/cli/openapi.public.json` | Its public operations only: the commands of the API client are built from it                                                           |
+| `app/`                                | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                                                                                     |
+| `app/src/generated/`                  | The API client, types and zod schemas of the web UI and the tests, generated from `go/openapi.json`                                    |
+| `shared/`                             | What the web UI and the tests share that Go does not define: display rules and constants (roles and error codes are generated from Go) |
+| `tests/`                              | End-to-end specs (Playwright): the web app against the real binary                                                                     |
+| `scripts/`                            | Scripts of the TypeScript side (API client check, quality ratchet)                                                                     |
+| `docker/`                             | The image entrypoint and the dev script that creates the database roles                                                                |
+| `deploy/`                             | The self-hosting kit (compose stack, Caddy, backups): [deploy/README.md](deploy/README.md)                                             |
+| `docs/`                               | [Getting started](docs/onboarding.md): sign-in, projects, API keys, the read API                                                       |
 
 How `go/` is layered and which rules are enforced: [go/ARCHITECTURE.md](go/ARCHITECTURE.md). Rules for contributors: [AGENTS.md](AGENTS.md).
 
 ### Architecture of the code
 
 - **Server.** One static Go binary: ingestion (`/v1/*`), the HTTP API (`/api/v1`), sign-in (`/api/auth/**`), the MCP endpoint, background work and the web UI with its fallback for deep links.
-- **API client.** The OpenAPI document `go/openapi.json` is produced by the binary (`ctxflow openapi`). The web UI calls the API through the client generated from it (`app/src/generated/api`, `pnpm api:generate`), so there are no hand-written request or response types. `pnpm check:api` fails when the document or the client is stale.
+- **API client.** The OpenAPI document `go/openapi.json` is produced by the binary (`ctxflow openapi`). The web UI calls the API through the client generated from it (`app/src/generated/api`, `pnpm api:generate`), so there are no hand-written request or response types. The command line of the binary is built from the public document, `go/internal/cli/openapi.public.json`. `pnpm check:api` fails when a document or the client is stale.
 - **Web UI.** A Vue SPA in `app/` (`app/index.html`, `app/src/`), built by Vite into `dist/app/`, which `make -C go spa` copies into the binary (hashed assets under `/assets`, long cache).
 
 ### Customer docs

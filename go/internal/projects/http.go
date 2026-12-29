@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
@@ -46,14 +47,13 @@ type SettingsBody struct {
 
 // NameBody is the body of the create and rename routes.
 type NameBody struct {
-	// Name is trimmed: 1 to 80 characters.
-	Name string `json:"name"`
+	Name string `json:"name" doc:"Name of the project, 1 to 80 characters after trimming."`
 }
 
 // SettingsPatchBody is the body of the settings route: at least one field.
 type SettingsPatchBody struct {
-	StoreText         *bool `json:"storeText,omitempty"`
-	TextRetentionDays *int  `json:"textRetentionDays,omitempty" minimum:"1" maximum:"3650"`
+	StoreText         *bool `json:"storeText,omitempty" doc:"Whether new text of prompts, answers and other content is stored; turning it off does not delete the text already stored."`
+	TextRetentionDays *int  `json:"textRetentionDays,omitempty" minimum:"1" maximum:"3650" doc:"Days the text is kept, from its arrival."`
 }
 
 type projectPath struct {
@@ -90,16 +90,13 @@ func registerReads(a *api.API, s *Service) {
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP: &api.MCP{Expose: true, Description: "Start here: returns the project ids that the other tools need. Call listEnvironments " +
 			"with a project id to get the environment ids that every environment read needs."},
+		Text: api.TextOutput{Fields: []string{"id", "name", "slug", "storeText", "textRetentionDays", "createdAt", "deletedAt"}},
 	}, guard.Can("project", "read"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*listOutput, error) {
 		rows, err := s.List(ctx, tenant.From(t))
 		if err != nil {
 			return nil, err
 		}
-		out := make([]ProjectBody, len(rows))
-		for i, p := range rows {
-			out[i] = ToBody(p)
-		}
-		return &listOutput{Body: out}, nil
+		return &listOutput{Body: slicesx.Map(rows, ToBody)}, nil
 	})
 	api.Register(a, api.Operation{
 		ID: "getProject", Method: http.MethodGet, Path: "/projects/{projectId}", Tags: []string{"Projects"}, Summary: "One project",
@@ -146,7 +143,7 @@ func registerWrites(a *api.API, s *Service) {
 		Summary:     "Change the text settings of a project",
 		Description: "\"Store text\" and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
-		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded},
+		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded}, Destructive: true,
 	}, guard.Can("project", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
 		row, err := s.UpdateSettings(ctx, tenant.From(t), in.ProjectID,
 			SettingsPatch{StoreText: in.Body.StoreText, TextRetentionDays: in.Body.TextRetentionDays})
@@ -166,33 +163,24 @@ func internal(id, method, path, summary, description string, errs ...apierr.Code
 }
 
 func registerLifecycle(a *api.API, s *Service) {
+	remove := func(ctx context.Context, c tenant.Context, in *projectPath) (purge.MarkedDeleted, error) {
+		return s.Delete(ctx, c, in.ProjectID)
+	}
+	pendingImpact := func(ctx context.Context, c tenant.Context, in *projectPath) (purge.Impact, error) {
+		return s.PendingImpact(ctx, c, in.ProjectID)
+	}
+	deleteImpact := func(ctx context.Context, c tenant.Context, in *projectPath) (purge.Impact, error) {
+		return s.DeleteImpact(ctx, c, in.ProjectID)
+	}
 	api.Register(a, internal("deleteProject", http.MethodDelete, "", "Delete a project with its environments",
 		"It disappears at once and its API keys stop working (401); its data is purged after the grace period.", apierr.NotFound),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.DeleteOutput, error) {
-			m, err := s.Delete(ctx, tenant.From(t), in.ProjectID)
-			if err != nil {
-				return nil, err
-			}
-			return &purge.DeleteOutput{Body: purge.ToDeleteResult(m)}, nil
-		})
+		guard.Can("project", "delete"), api.Respond(remove, purge.ToDeleteResult))
 	api.Register(a, internal("getProjectPendingImpact", http.MethodGet, "/pending-impact",
 		"What \"Delete now\" removes for a project pending deletion", "Counts only. Owner and admin.", apierr.NotFound),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.ImpactOutput, error) {
-			i, err := s.PendingImpact(ctx, tenant.From(t), in.ProjectID)
-			if err != nil {
-				return nil, err
-			}
-			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
-		})
+		guard.Can("project", "delete"), api.Respond(pendingImpact, purge.ToDeleteImpact))
 	api.Register(a, internal("getProjectDeleteImpact", http.MethodGet, "/delete-impact", "What deleting the project removes",
 		"Environments, spans (approximate), active keys and the last ingest.", apierr.NotFound),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.ImpactOutput, error) {
-			i, err := s.DeleteImpact(ctx, tenant.From(t), in.ProjectID)
-			if err != nil {
-				return nil, err
-			}
-			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
-		})
+		guard.Can("project", "delete"), api.Respond(deleteImpact, purge.ToDeleteImpact))
 	api.Register(a, internal("listDeletedEnvironments", http.MethodGet, "/deleted-environments",
 		"Environments of the project that can still be restored", "Owner and admin."),
 		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*pendingOutput, error) {

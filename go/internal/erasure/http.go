@@ -14,7 +14,7 @@ import (
 // UserBody is the body of the search, the erase and the cancel routes: the `user.id` as the application sends it,
 // compared as is, never trimmed or lower-cased.
 type UserBody struct {
-	UserID string `json:"userId" minLength:"1" maxLength:"1024"`
+	UserID string `json:"userId" minLength:"1" maxLength:"1024" doc:"The user.id of the end user, as the application sends it."`
 }
 
 // CountsBody is what exists for the user in one environment.
@@ -24,6 +24,8 @@ type CountsBody struct {
 	Spans         int    `json:"spans" minimum:"0"`
 	Conversations int    `json:"conversations" minimum:"0"`
 	Turns         int    `json:"turns" minimum:"0"`
+	// Scores of source end_user or api with the user as author, the replaced ones included, on any trace.
+	Scores int `json:"scores" minimum:"0"`
 }
 
 // SharedUserBody is another end-user id marked in the traces of the user.
@@ -172,7 +174,7 @@ func endUsers(id, method, path, summary, description string, errs ...apierr.Code
 func Register(a *api.API, s *Service) {
 	perm := guard.Can("project", "erase")
 	search := endUsers("searchEndUser", http.MethodPost, "/search", "What a project holds for one end user",
-		"Per environment: traces, spans, conversations and turns, and the pending erasure of that user if there is one. Owner and admin only.",
+		"Per environment: traces, spans, conversations, turns and the scores the user gave, and the pending erasure of that user if there is one. Owner and admin only.",
 		apierr.NotFound)
 	search.MCP = &api.MCP{Expose: true}
 	api.Register(a, search, perm, func(ctx context.Context, t guard.Tenant, in *userInput) (*searchOutput, error) {
@@ -183,8 +185,8 @@ func Register(a *api.API, s *Service) {
 		return &searchOutput{Body: toSearchBody(r)}, nil
 	})
 	api.Register(a, endUsers("eraseEndUser", http.MethodPost, "/erase", "Requests the erasure of one end user's data",
-		"The traces where the user appears are hidden and erased for good after the grace period; an owner or an admin can cancel until then.",
-		apierr.NotFound, apierr.Conflict),
+		"The traces where the user appears and the scores the user gave are hidden and erased for good after the grace period; an owner or an admin can cancel until then.",
+		apierr.NotFound, apierr.Conflict).AsDestructive(),
 		perm, userAction(s.Request))
 	api.Register(a, endUsers("cancelEndUserErasure", http.MethodPost, "/erase/cancel", "Cancels the pending erasure of one end user",
 		"Inside its grace period: the data comes back.", apierr.NotFound, apierr.Conflict),

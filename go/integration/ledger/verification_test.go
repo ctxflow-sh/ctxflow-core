@@ -244,9 +244,9 @@ func (l *ledgerSuite) verifyTampered(t *testing.T) {
 			harness.Equal(t, "ok", final.Result.OK, false)
 			harness.Equal(t, "first failure", final.Result.Error, &harness.VerifyError{Seq: c.seq, Reason: c.reason})
 			harness.Equal(t, "up to the head the chain had when it started", final.Result.UpTo, 5)
-			// read back, and the database holds the same result; only the run and its unit were written
+			// read back, and the database holds the same result; only the run, its unit and the notification of the failure were written
 			harness.Equal(t, "listed", harness.ListVerifications(t, l.s, owner, tenant.EnvironmentID).Verifications, []harness.Verification{final})
-			harness.Equal(t, "tables changed", harness.ChangedTables(before, harness.SnapshotTenant(t, tenant.TenantID)), []string{"job_execution", "limit_counter"})
+			harness.Equal(t, "tables changed", harness.ChangedTables(before, harness.SnapshotTenant(t, tenant.TenantID)), []string{"job_execution", "limit_counter", "notification"})
 		})
 	}
 }

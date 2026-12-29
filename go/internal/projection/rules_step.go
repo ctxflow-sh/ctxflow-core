@@ -2,6 +2,7 @@ package projection
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -32,6 +33,8 @@ type stepColumns struct {
 	StepEmbedModel    *string  `json:"step_embed_model"`
 	StepTruncated     *bool    `json:"step_truncated"`
 	StepIgnored       []string `json:"step_ignored"`
+	// StepSourceModifiedAt is when the source document of a parse step changed, as the application declared it.
+	StepSourceModifiedAt *string `json:"step_source_modified_at"`
 }
 
 // artifactRefRow is a row of `span_artifact_ref`, before the span id is known.
@@ -164,12 +167,12 @@ func pipelineOf(a *Attributes) (ref, name, parent *string) {
 	if !ok {
 		return nil, nil, nil
 	}
-	ref = new(boundKey(id))
+	ref = new(wire.BoundKey(id))
 	if n, ok := a.text(semconv.PipelineName); ok {
 		name = new(boundName(n))
 	}
 	if p, ok := a.text(semconv.PipelineParentID); ok && p != id {
-		parent = new(boundKey(p))
+		parent = new(wire.BoundKey(p))
 	}
 	return ref, name, parent
 }
@@ -266,6 +269,9 @@ func unpackStep(a *Attributes, statusCode int) stepUnpacked {
 		c.StepEmbedModel = a.textPtr(semconv.EmbedModel)
 		truncated := a.boolean(semconv.StepTruncated)
 		c.StepTruncated = &truncated
+		if op == semconv.IngestOperationParse {
+			c.StepSourceModifiedAt = strictTime(a, semconv.SourceModifiedAt)
+		}
 	}
 	if hasStepName {
 		c.StepName = new(boundName(stepName))

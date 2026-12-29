@@ -2,12 +2,11 @@ package analytics
 
 import (
 	"context"
-	"regexp"
+	"slices"
 	"sort"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -55,8 +54,6 @@ type resolvedStart struct {
 
 func notFoundOf(what string) error { return apierr.NewNotFound(what + " not found") }
 
-var provTurnRefPattern = regexp.MustCompile(`^([0-9a-fA-F]+)-([0-9a-fA-F]+)$`)
-
 // resolvedTurn is the turn a ref names: its trace and the turn the labeller found.
 type resolvedTurn struct {
 	traceID string
@@ -65,19 +62,17 @@ type resolvedTurn struct {
 
 // resolveTurn is the turn a ref names, or nil when the environment has no such turn.
 func resolveTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref string) (*resolvedTurn, error) {
-	m := provTurnRefPattern.FindStringSubmatch(ref)
-	if m == nil {
+	traceID, spanID, ok := parseTurnRef(ref)
+	if !ok {
 		return nil, nil
 	}
-	traces, err := loadLabeledTraces(ctx, tx, env, []string{m[1]})
+	traces, err := loadLabeledTraces(ctx, tx, env, []string{traceID})
 	if err != nil {
 		return nil, err
 	}
-	if t := traces[m[1]]; t != nil {
-		for _, turn := range t.Labels.Turns {
-			if turn.TurnSpanID == m[2] {
-				return &resolvedTurn{m[1], turn}, nil
-			}
+	if t := traces[traceID]; t != nil {
+		if turn := labeledTurn(t.Labels, spanID); turn != nil {
+			return &resolvedTurn{traceID, *turn}, nil
 		}
 	}
 	return nil, nil
@@ -179,7 +174,7 @@ func artifactStart(ctx context.Context, tx db.TenantTx, env db.Environment, q Pr
 	if len(keys) == 0 {
 		return versionRef{}, notFoundOf("Artifact")
 	}
-	if q.Version != nil && !hasString(keys, *q.Version) {
+	if q.Version != nil && !slices.Contains(keys, *q.Version) {
 		return versionRef{}, notFoundOf("Version")
 	}
 	// With no version: the newest one the steps name (a plain value has none: "").

@@ -21,11 +21,13 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/cli"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/demoagent"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/erasure"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/export"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
@@ -33,7 +35,10 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/llmconnections"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/notifications"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -41,6 +46,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/hub"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
@@ -49,13 +55,16 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/prompts"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/records"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spa"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/versioncheck"
 )
 
 // shutdownGrace is the whole budget of a stop: from the signal, the HTTP server, the jobs, the background work, the
@@ -102,22 +111,11 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 	}
 }
 
+// devVersion is the version of a build that was given none.
+const devVersion = "0.0.0-dev"
+
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
-var version = "0.0.0-dev"
-
-const usage = `usage: ctxflow <command> [options]
-
-  serve                                       start the server
-  openapi [--public]                          print the OpenAPI document
-  migrate [up|status]                         apply or show the migrations
-  sweep [job...|runs]                         run the background jobs once
-  span rebuild [options]                      project the ledger into span again
-  oauth-client add|list|disable|remove ...    manage the OAuth clients
-  setup [options]                             first admin, organization, project, keys and sample data, no browser
-  bootstrap-roles                             create the database roles (admin connection, run it once per database)
-  help                                        print this text
-
-  "ctxflow <command> --help" has the options of a command (oauth-client, setup, span rebuild, bootstrap-roles).`
+var version = devVersion
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -134,34 +132,33 @@ func onSignalShutdown(ctx context.Context, logger *slog.Logger, stop func(), fin
 	})
 }
 
-// validCommandLine reports whether args name a command with the arguments it takes.
-func validCommandLine(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	switch args[0] {
-	case "serve":
-		return len(args) == 1
-	case "span":
-		return len(args) >= 2 && args[1] == "rebuild"
-	case "openapi", "migrate", "sweep", "oauth-client", "setup", "bootstrap-roles":
-		return true
-	}
-	return false
+// runClient runs a command of the API client (help, completion and version too). It needs no database, no configuration
+// of the server and no logger.
+func runClient(args []string) int {
+	return cli.Run(context.Background(), cli.Program{
+		Version: version, Usage: usage(), Reserved: commandNames(),
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv,
+	}, args)
 }
 
 func run(args []string) int {
-	logOut := os.Stdout
-	if len(args) > 0 && args[0] == "openapi" {
-		logOut = os.Stderr // stdout carries the document
+	cmd, ok := findCommand(args)
+	if !ok {
+		return runClient(args)
 	}
-	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
-	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
-		say(os.Stdout, "%s\n", usage)
+	// Before the logger, the configuration and the database: help needs none of them.
+	if cmd.wantsHelp(args[1:]) {
+		say(os.Stdout, "%s\n", cmd.help)
 		return 0
 	}
-	if !validCommandLine(args) {
-		fmt.Fprintln(os.Stderr, usage)
+	logOut := os.Stdout
+	if cmd.logsToStderr {
+		logOut = os.Stderr
+	}
+	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
+	args, ok = cmd.parse(args[1:])
+	if !ok {
+		fmt.Fprintln(os.Stderr, usage())
 		return 2
 	}
 
@@ -172,36 +169,18 @@ func run(args []string) int {
 	defer finished.Store(true)
 	onSignalShutdown(ctx, logger, stop, &finished)
 
-	if args[0] != "serve" {
-		ctx = txmode.Background(ctx) // a command is not bound by the request limits of the database
+	if !cmd.requestLimits {
+		ctx = txmode.Background(ctx)
 	}
-	var err error
-	switch args[0] {
-	case "migrate":
-		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
-	case "openapi":
-		err = writeOpenAPI(ctx, logger, args[1:], os.Stdout)
-	case "oauth-client":
-		return runOAuthClient(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
-	case "setup":
-		return runSetupCommand(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
-	case "bootstrap-roles":
-		return runBootstrapRoles(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
-	case "span":
-		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
-	case "sweep":
-		err = sweep(ctx, logger, args[1:])
-	default:
-		err = serve(ctx, logger)
-	}
+	status, err := cmd.run(ctx, logger, args)
 	if err != nil {
-		logger.Error("command failed", "command", args[0], "error", err.Error())
+		logger.Error("command failed", "command", cmd.name, "error", err.Error())
 		if errors.Is(err, jobs.ErrUnknown) {
 			return 2
 		}
 		return 1
 	}
-	return 0
+	return status
 }
 
 func serve(ctx context.Context, logger *slog.Logger) error {
@@ -209,10 +188,14 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	if err := semconv.Validate(); err != nil {
+		return err
+	}
 	st, err := loadSettings(cfg, logger)
 	if err != nil {
 		return err
 	}
+	versioncheck.LogStart(logger, st.versions, len(st.license.InstanceAdmins) == 0)
 	if err := upgradeSchema(ctx, logger, os.Getenv, os.Stdout); errors.Is(err, errStoppedInUpgrade) {
 		return nil
 	} else if err != nil {
@@ -242,7 +225,9 @@ type assembly struct {
 	contract *api.API
 	handler  http.Handler
 	licenses *license.Service
-	trigger  *jobclaim.Trigger
+	// prices holds the list prices of the models.
+	prices  *modelprices.Catalog
+	trigger *jobclaim.Trigger
 	// executions works the queue of the background executions (platform/runs).
 	executions *runs.Runner
 	purger     *purge.Service
@@ -258,6 +243,7 @@ type settings struct {
 	accounts auth.AccountsConfig
 	mailer   *mail.Mailer
 	oauth    oauth.Config
+	versions versioncheck.Config
 }
 
 // loadSettings parses the configuration of the modules. serve calls it before it opens the database, so a bad
@@ -276,6 +262,9 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	if st.license.Warning != "" {
+		logger.Warn("license: " + st.license.Warning)
+	}
 	st.license.TrustedIPHeader = cfg.TrustedIPHeader
 	st.license.AuthSecret, st.license.BaseURL, st.license.Version = cfg.AuthSecret, cfg.BaseURL, version
 	st.license.InstanceAdmins = auth.InstanceAdmins(cfg.InstanceAdmins)
@@ -289,6 +278,12 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 	if err != nil {
 		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	st.oauth.ConfirmEmail = st.mailer.Configured()
+
+	st.versions, err = versionSettings()
+	if err != nil {
+		return settings{}, fmt.Errorf("invalid configuration:\n%w", err)
+	}
 	return st, nil
 }
 
@@ -297,15 +292,20 @@ func loadSettings(cfg config.Serve, logger *slog.Logger) (settings, error) {
 func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st settings, pool *db.Pool, offline bool) (*assembly, error) {
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !st.oauth.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
-	webApp := spa.New(spa.Files(cfg.SPADir))
-	if !offline && !webApp.HasApp() {
-		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
-	}
-	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version, Fallback: webApp})
+	webApp := newWebApp(cfg, logger, offline)
+	oauthID := oauth.NewIdentity(cfg.BaseURL)
+	contract := api.New(api.Config{
+		Auth: authenticator, Logger: logger, Version: version, Fallback: webApp,
+		Challenge: bearerChallenge(st.oauth.Enabled, oauthID, false),
+	})
 	bg := &background.Group{}
 	licenses := license.NewService(pool, st.license, logger, bg)
 	meter := limits.NewService(pool, licenses, logger)
-	instances := instance.NewService(instance.NewRepo(pool), st.instance, licenses, meter, logger)
+	var demoClient *demoagent.Client // one for every module, so they share the cached health
+	if st.instance.DemoAgent != nil {
+		demoClient = demoagent.NewClient(*st.instance.DemoAgent, logger)
+	}
+	instances := instance.NewService(instance.NewRepo(pool), st.instance, licenses, meter, demoClient, logger)
 	if !offline {
 		if err := instances.AssertAppRole(txmode.Background(ctx)); err != nil {
 			return nil, err
@@ -313,38 +313,59 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
+	admins := auth.InstanceAdmins(cfg.InstanceAdmins)
+	upgradeMode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	versions := versioncheck.NewService(pool, st.versions, logger)
+	notices := notifications.NewService(pool, notifications.Sources{
+		Usage: instances, License: licenses, Rebuild: instances, Version: versions, ManualRebuild: upgradeMode == projection.UpgradeManual,
+		IsAdmin: func(email string, verified bool) bool { return auth.IsInstanceAdmin(admins, email, verified) },
+	})
+	notifications.Register(contract, notices)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
-	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	executions, err := newExecutions(ctx, pool, bg, logger, cfg, offline)
 	if err != nil {
 		return nil, err
 	}
-	if !offline { // the offline build has no configuration: it registers no kind
-		if _, err := runs.RegisterHistory(executions, cfg.JobsHistoryDays); err != nil {
-			return nil, err
-		}
+	priceList, err := newPriceList(ctx, cfg, bg, logger, offline)
+	if err != nil {
+		return nil, err
 	}
 	activity := func() {
 		trigger.Kick()
 		executions.Activity()
+		priceList.Activity()
 	}
 	authenticator.SetActivity(activity)
 	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, bg)
 	if err != nil {
 		return nil, err
 	}
+	models := llmconnections.NewService(pool,
+		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter)
+	llmconnections.Register(contract, models)
+	modelprices.Register(contract, modelprices.NewService(pool, licenses, priceList))
+	promptService := prompts.NewService(pool)
+	prompts.Register(contract, promptService)
+	prompts.RegisterDownload(contract, promptService, apikeys.NewService(pool), bg, logger)
 	purger := tenancy.purger
-	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, activity)
+	ingester, err := registerIngest(ctx, logger, upgradeMode, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
 	if err != nil {
 		return nil, err
 	}
-	accounts := auth.NewAccounts(pool, st.accounts, st.mailer, purger, logger)
+	accounts := auth.NewAccounts(pool, st.accounts, st.mailer, purger, bg, logger)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, st.oauth, authenticator, logger, offline)
 	if err != nil {
 		return nil, err
 	}
 	authenticator.SetBearerResolver(oauthSvc.ResolveOAuthBearer)
+	if err := versions.RegisterJob(runner); err != nil {
+		return nil, err
+	}
 	orgs := organizations.NewService(pool, licenses, st.mailer, cfg.BaseURL, logger)
 	organizations.RegisterAuth(contract, orgs, authenticator, logger)
 	organizations.Register(contract, orgs, purger)
@@ -352,30 +373,36 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
+	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays, st.mailer.Configured())
 	credentials.Register(contract, credentialService)
-	analytics.Register(contract, analytics.NewService(pool))
+	views, err := registerReads(contract, pool, tenancy.evals, models, executions, modelprices.Books{List: priceList}, logger)
+	if err != nil {
+		return nil, err
+	}
+	tenancy.evals.WithTraceTurns(views)
 	export.Register(contract, export.NewService(pool), meter, logger)
-	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
+	demoagent.Register(contract, demoagent.NewService(pool, demoClient, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
-	traces := trace.NewService(pool)
+	traces := trace.NewService(pool, tenancy.evals)
 	trace.Register(contract, traces)
+	evals.RegisterQueues(contract, evals.NewQueueService(tenancy.evals, traces, conversationTurns{views}))
 	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledgerService := ledger.NewService(pool).WithVerifyDeadline(cfg.StatementTimeout())
-	verifications, err := ledger.NewVerifications(ledgerService, executions)
+	verifications, err := ledger.NewVerifications(ledgerService, executions, notices)
 	if err != nil {
 		return nil, err
 	}
 	ledger.Register(contract, ledgerService, meter, verifications)
 	records.Register(contract, records.NewService(pool))
-	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(st.oauth.Enabled, oauth.NewIdentity(cfg.BaseURL))})
+	mcp.Register(contract, mcp.Config{Version: version, Challenge: bearerChallenge(st.oauth.Enabled, oauthID, true)})
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle:     purger.WhenIdle,
 		CIMDDocument:  oauthSvc.RegisterTestDocument,
 		RevokeConsent: oauthSvc.RevokeConsent,
 		Entitler:      licenses,
+		Gate:          licenses.Gate(),
 		RunExecution: func(ctx context.Context, kind string, tenantID, projectID, environmentID string, input json.RawMessage) (json.RawMessage, error) {
 			return runExecution(ctx, executions, kind, runs.EnvironmentScope(tenantID, projectID, environmentID), input)
 		},
@@ -384,7 +411,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, trigger: trigger, executions: executions, purger: purger, ingester: ingester, bg: bg}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, prices: priceList, trigger: trigger, executions: executions, purger: purger, ingester: ingester, bg: bg}, nil
 }
 
 // listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open
@@ -403,6 +430,8 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 		// An upgrade leaves chains to rebuild: that work does not wait for the first request.
 		a.trigger.RunAtStart(projection.JobName)
 		a.executions.Boot()
+		// A list that is already old does not wait for the first request either.
+		a.prices.Activity()
 		a.bg.Go(func() { a.trigger.WarnMissingRows(txmode.Background(runCtx)) })
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
@@ -417,21 +446,41 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 	return nil
 }
 
+// newWebApp is the web app the server answers with; a server that has none says so.
+func newWebApp(cfg config.Serve, logger *slog.Logger, offline bool) *spa.Handler {
+	webApp := spa.New(spa.Files(cfg.SPADir))
+	if !offline && !webApp.HasApp() {
+		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
+	}
+	return webApp
+}
+
+// newPriceList loads the list prices the process has; it does not call the hub. The offline build has none.
+func newPriceList(ctx context.Context, cfg config.Serve, bg *background.Group, logger *slog.Logger, offline bool) (*modelprices.Catalog, error) {
+	if offline {
+		return nil, nil
+	}
+	client, err := hub.New(cfg.HubURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	list := modelprices.NewCatalog(ctx, client, modelprices.DefaultCatalogConfig(cfg.PriceListFile, cfg.PriceListDays()), bg, logger)
+	list.Load()
+	return list, nil
+}
+
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, bg *background.Group, activity func()) (*ingest.Service, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, mode projection.UpgradeMode, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, scorer ingest.Scorer, bg *background.Group, activity func()) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
-	if err == nil {
-		err = ingest.ValidateLimits(os.Getenv)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	projections := projection.NewService(pool, logger)
-	if err := registerProjection(ctx, logger, instances, runner, projections, bg); err != nil {
+	if err := registerProjection(ctx, logger, mode, instances, runner, projections, bg); err != nil {
 		return nil, err
 	}
-	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook)
+	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), scorer, ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook)
 	handler := ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger)
 	handler.SetActivity(activity)
 	handler.Register(contract)
@@ -504,11 +553,7 @@ func drain(logger *slog.Logger, a *assembly, deadline time.Time) {
 // rebuild` does it). The process runs it once at start (Trigger.RunAtStart, skipped by CTXFLOW_JOBS=off). The status
 // request kicks it when chains are pending: that catches chains an older instance appended after the start run, while
 // old and new versions overlap in a rolling deploy.
-func registerProjection(ctx context.Context, logger *slog.Logger, instances *instance.Service, runner *jobs.Runner, projections *projection.Service, bg *background.Group) error {
-	mode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
-	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
-	}
+func registerProjection(ctx context.Context, logger *slog.Logger, mode projection.UpgradeMode, instances *instance.Service, runner *jobs.Runner, projections *projection.Service, bg *background.Group) error {
 	kicker := projection.NewKicker(ctx, bg, func(ctx context.Context) error {
 		_, err := runner.Run(ctx, projection.JobName)
 		return err
@@ -528,17 +573,32 @@ func registerProjection(ctx context.Context, logger *slog.Logger, instances *ins
 const runsSweepName = "runs"
 
 // sweepRuns builds the runner of the background executions for the sweep command, with every kind registered.
-func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, historyDays int) (*runs.Runner, error) {
+func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, &background.Group{}, logger, runs.Config{})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+	if err := registerCleanups(executions, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
-	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions); err != nil {
+	// A step of a verification only records its failure, so the notifications need no sources here.
+	notices := notifications.NewService(pool, notifications.Sources{})
+	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions, notices); err != nil {
 		return nil, err
 	}
+	if cfg.AuthSecret == "" {
+		return executions, nil
+	}
+	models := llmconnections.NewService(pool, llmconnections.Config{
+		AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.AllowPrivateModelEndpoints == "1",
+	}, nil)
+	// The steps of a run read no limit, so the services need no entitlements here.
+	scores := evals.NewService(pool, nil)
+	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores, modelprices.Books{}), models, executions, logger)
+	if err != nil {
+		return nil, err
+	}
+	judge.FromCommand()
 	return executions, nil
 }
 
@@ -564,7 +624,7 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
-	executions, err := sweepRuns(ctx, pool, logger, cfg.JobsHistoryDays)
+	executions, err := sweepRuns(ctx, pool, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -576,6 +636,13 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	if err := oauth.NewService(pool, oauthCfg, oauth.Identity{}, "", nil, logger).RegisterJob(runner); err != nil {
+		return err
+	}
+	versions, err := versionSettings()
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if err := versioncheck.NewService(pool, versions, logger).RegisterJob(runner); err != nil {
 		return err
 	}
 	return sweepNamed(ctx, runner, executions, names)
@@ -616,12 +683,52 @@ func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner
 	return svc, svc.RegisterJob(runner)
 }
 
+// versionSettings is the configuration of the version check of this build.
+func versionSettings() (versioncheck.Config, error) {
+	hub, err := license.HubFromEnv(os.Getenv)
+	if err != nil {
+		return versioncheck.Config{}, err
+	}
+	return versioncheck.ConfigFromEnv(os.Getenv, hub, version, devVersion)
+}
+
 // tenancy is what registerTenancy built and other modules use: the purge service (which also runs the sweep), the
 // projects and the ingest keys of the environments.
 type tenancy struct {
 	purger   *purge.Service
 	projects *projects.Service
 	keys     *envkeys.Service
+	evals    *evals.Service
+}
+
+// registerCleanups registers the daily clean-ups: the history of executions and the notifications past keeping.
+func registerCleanups(executions *runs.Runner, historyDays int) error {
+	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
+		return err
+	}
+	return notifications.RegisterPurge(executions)
+}
+
+// newExecutions is the runner of the background executions of the server, with its daily clean-ups.
+func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
+	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
+	if err != nil || offline { // the offline build has no configuration: it registers no kind
+		return executions, err
+	}
+	return executions, registerCleanups(executions, cfg.JobsHistoryDays)
+}
+
+// registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
+// through them, with their background kind on the runner.
+func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, models evals.Models, executions *runs.Runner, books modelprices.Books, logger *slog.Logger) (*analytics.Service, error) {
+	reads := analytics.NewService(pool, scores, books)
+	analytics.Register(contract, reads)
+	judge, err := evals.NewJudge(scores, reads, models, executions, logger)
+	if err != nil {
+		return nil, err
+	}
+	evals.RegisterJudge(contract, judge)
+	return reads, nil
 }
 
 // registerTenancy declares the operations of projects, environments and their ingest keys.
@@ -634,12 +741,14 @@ func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API
 	if err != nil {
 		return tenancy{}, err
 	}
-	projectService := projects.NewService(pool, ent, purger, ledgerRetention)
+	evalService := evals.NewService(pool, ent)
+	projectService := projects.NewService(pool, ent, purger, evalService, ledgerRetention)
 	keyService := envkeys.NewService(pool)
 	projects.Register(contract, projectService)
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
 	envkeys.Register(contract, keyService)
-	return tenancy{purger: purger, projects: projectService, keys: keyService}, nil
+	evals.Register(contract, evalService)
+	return tenancy{purger: purger, projects: projectService, keys: keyService, evals: evalService}, nil
 }
 
 // accountSettings reads the sign-in, sign-up and mail settings and refuses an invalid combination.
@@ -687,11 +796,11 @@ func verifySchema(ctx context.Context, logger *slog.Logger, url string) error {
 	return nil
 }
 
-// mcpChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint: an access token was sent when the bearer has
-// the shape of one.
-func mcpChallenge(enabled bool, id oauth.Identity) func(r *http.Request) string {
+// bearerChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint (onMCP) or on the API: an access token was
+// sent when the bearer has the shape of one.
+func bearerChallenge(enabled bool, id oauth.Identity, onMCP bool) func(r *http.Request) string {
 	return func(r *http.Request) string {
 		secret, ok := auth.BearerSecret(r.Header.Get("Authorization"))
-		return oauth.Challenge(enabled, id, ok && auth.LooksLikeJWT(secret))
+		return oauth.Challenge(enabled, id, onMCP, ok && auth.LooksLikeJWT(secret))
 	}
 }

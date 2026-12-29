@@ -11,3 +11,7 @@ export function chipClass(on: boolean): string[] {
       : "border-border text-muted-foreground hover:text-foreground",
   ];
 }
+
+/** The look of a small button that opens one filter of a view. */
+export const FILTER_BUTTON =
+  "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";

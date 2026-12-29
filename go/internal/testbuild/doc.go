@@ -8,6 +8,8 @@ package testbuild
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 )
 
 // Hooks are what the test routes call into: the modules hand them over, so this package imports none of them.
@@ -23,6 +25,8 @@ type Hooks struct {
 	CIMDDocument func(clientID string, document []byte)
 	// RevokeConsent revokes a consent of a user, as the connected apps screen does, with any user id.
 	RevokeConsent func(ctx context.Context, userID, consentID string) error
-	// Entitler gives the entitlements of an organization, for the paid-feature and limit routes.
+	// Entitler gives the entitlements of an organization, for the limit route.
 	Entitler Entitler
+	// Gate is the license gate of the instance, for the paid routes (enterprise code never builds one).
+	Gate license.Gate
 }

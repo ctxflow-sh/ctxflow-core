@@ -215,10 +215,11 @@ func (f *membersSuite) lowRolesRefused(t *testing.T, role harness.Role) {
 	}
 }
 
-// signUpByMagicLink asks for a magic link for email, follows it and returns where the server sends the browser.
+// signUpByMagicLink asks for a magic link for email with the sign-up intent, follows it and returns where the server
+// sends the browser.
 func (f *membersSuite) signUpByMagicLink(t *testing.T, email string) string {
 	t.Helper()
-	asked := f.post(t, harness.Anonymous, "/api/v1/auth/sign-in/magic-link", map[string]any{"email": email})
+	asked := f.post(t, harness.Anonymous, "/api/v1/auth/sign-in/magic-link", map[string]any{"email": email, "intent": "signup", "name": "Sign Up"})
 	if asked.Status != http.StatusOK {
 		t.Fatalf("magic-link -> %d: %s", asked.Status, asked.Body)
 	}
@@ -236,6 +237,20 @@ func (f *membersSuite) closedSignUp(t *testing.T) {
 		return len(harness.Rows[string](t, `select id from "user" where email = $1`, email))
 	}
 
+	// On /login (intent signin) a stranger creates nothing and gets the "no account" mail, not a sign-in link.
+	signin := f.post(t, harness.Anonymous, "/api/v1/auth/sign-in/magic-link", map[string]any{"email": stranger, "intent": "signin"})
+	if signin.Status != http.StatusOK {
+		t.Fatalf("magic-link with intent signin -> %d: %s", signin.Status, signin.Body)
+	}
+	f.s.LoggedLink(t, stranger, "No ctxflow account for this email")
+	if got := f.s.LoggedMailCount(stranger, "Your ctxflow sign-in link"); got != 0 {
+		t.Errorf("%d sign-in mails to a stranger with intent signin, want none", got)
+	}
+	if got := users(stranger); got != 0 {
+		t.Errorf("%d users for the stranger after a signin request, want 0", got)
+	}
+
+	// With intent signup the closed sign-up still refuses the stranger and lets the invited one in.
 	if got := f.signUpByMagicLink(t, stranger); !strings.Contains(got, "error=signup_closed") {
 		t.Errorf("stranger is sent to %q, want error=signup_closed", got)
 	}

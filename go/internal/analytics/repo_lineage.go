@@ -72,6 +72,7 @@ type itemBody struct {
 	T          *float64        `json:"t"`
 	StartedAt  *time.Time      `json:"started_at"`
 	CallsCut   bool            `json:"calls_cut"`
+	CutAt      *time.Time      `json:"cut_at"`
 }
 
 // sliceItemOf is the slice item of a row of the slice or probe query.
@@ -86,37 +87,58 @@ func sliceItemOf(b itemBody) sliceItem {
 	return sliceItem{LineageItem: item, turn: b.TraceID, occurredAt: b.StartedAt}
 }
 
-// sliceItemsOf decodes the rows of the slice or probe query, and whether any row says the read of calls was cut.
-func sliceItemsOf(bodies [][]byte, what string) (items []sliceItem, callsCut bool, err error) {
+// sliceItemsOf decodes the rows of the slice or probe query, and when any row says the read of calls was cut, the
+// start of the oldest call that was looked at.
+func sliceItemsOf(bodies [][]byte, what string) (items []sliceItem, callsCut bool, cutAt *time.Time, err error) {
 	rows, err := jsonx.DecodeAll[itemBody](bodies, what)
 	if err != nil {
-		return nil, false, err
+		return nil, false, nil, err
 	}
 	items = make([]sliceItem, len(rows))
 	for i, r := range rows {
-		callsCut = callsCut || r.CallsCut
+		if r.CallsCut {
+			callsCut, cutAt = true, r.CutAt
+		}
 		items[i] = sliceItemOf(r)
 	}
-	return items, callsCut, nil
+	return items, callsCut, cutAt, nil
 }
 
-// loadSliceItems is the retrieved items of the scope, one per (turn, item): the newest first, at most limit; truncated
-// is true when the slice has more items, or more tool spans than the read looks at (callsPerItem times the limit).
-func loadSliceItems(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, limit, callsPerItem int) ([]sliceItem, bool, error) {
-	bodies, err := New(db.Q(tx)).LineageSliceItems(ctx, LineageSliceItemsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
-		FromAt: raisedFrom(env, scope.From), ToAt: scope.To, Agent: scope.Agent,
-		CallLimit: int64(callsPerItem*limit + 1), CallBudget: int64(callsPerItem * limit), RowLimit: int64(limit + 1),
+// sliceRead is the retrieved items of a slice. Truncated is true when the slice has more items, or more tool spans than
+// the read looks at; unevaluated is then the latest time of what was left out, nil when no time tells.
+type sliceRead struct {
+	items       []sliceItem
+	truncated   bool
+	unevaluated *time.Time
+}
+
+// loadSliceItems is the retrieved items of the scope, one per (turn, item): the newest first, at most limit; the read
+// looks at callsPerItem times limit tool spans.
+func loadSliceItems(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, limit, callsPerItem int) (sliceRead, error) {
+	var bodies [][]byte
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
+		bodies, err = New(db.Q(tx)).LineageSliceItems(ctx, LineageSliceItemsParams{
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
+			FromAt: raisedFrom(env, scope.From), ToAt: scope.To, Agent: scope.Agent,
+			CallLimit: int64(callsPerItem*limit + 1), CallBudget: int64(callsPerItem * limit), RowLimit: int64(limit + 1),
+		})
+		return err
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("lineage slice items: %w", err)
+		return sliceRead{}, fmt.Errorf("lineage slice items: %w", err)
 	}
-	items, callsCut, err := sliceItemsOf(bodies, "lineage slice items")
+	items, callsCut, cutAt, err := sliceItemsOf(bodies, "lineage slice items")
 	if err != nil {
-		return nil, false, err
+		return sliceRead{}, err
 	}
-	truncated := len(items) > limit || callsCut
-	return items[:min(len(items), limit)], truncated, nil
+	out := sliceRead{items: items[:min(len(items), limit)], truncated: len(items) > limit || callsCut, unevaluated: cutAt}
+	if len(items) > limit {
+		// Items with no start come last: one of them first left out says nothing about a day.
+		if at := items[limit].occurredAt; at != nil && (out.unevaluated == nil || at.After(*out.unevaluated)) {
+			out.unevaluated = at
+		}
+	}
+	return out, nil
 }
 
 // loadProbeItems is the items of the newest tool spans of the scope by arrival, at most limit.
@@ -128,7 +150,7 @@ func loadProbeItems(ctx context.Context, tx db.TenantTx, env db.Environment, sco
 	if err != nil {
 		return nil, fmt.Errorf("lineage probe items: %w", err)
 	}
-	items, _, err := sliceItemsOf(bodies, "lineage probe items")
+	items, _, _, err := sliceItemsOf(bodies, "lineage probe items")
 	if err != nil {
 		return nil, err
 	}

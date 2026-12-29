@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -28,23 +28,30 @@ const (
 // DetailSpan is a latest span version with the columns the turn readers use: the labelling ones and what a page shows.
 type DetailSpan struct {
 	trace.LabelSpan
-	ID                int64
-	Seq               int64
-	ReceivedAt        time.Time
-	Name              string
-	ServiceName       *string
-	ConversationTitle *string
-	ToolName          *string
-	PipelineName      *string
-	StepKind          *string
-	StepAttempt       *int32
-	StepStatus        *string
-	ToolSide          *string
-	ToolRemote        *bool
-	ToolStatus        *string
-	ToolServer        *string
-	ToolDeclaredOp    *string
-	PairID            *string
+	// What the cost of a call needs besides the columns of the labelling.
+	LlmProvider         *string
+	LlmTokensCacheRead  *int64
+	LlmTokensCacheWrite *int64
+	ID                  int64
+	Seq                 int64
+	ReceivedAt          time.Time
+	Name                string
+	ServiceName         *string
+	ConversationTitle   *string
+	ToolName            *string
+	PipelineName        *string
+	StepKind            *string
+	StepAttempt         *int32
+	StepStatus          *string
+	ToolSide            *string
+	ToolRemote          *bool
+	ToolStatus          *string
+	ToolServer          *string
+	ToolDeclaredOp      *string
+	PairID              *string
+	// The prompt a model call used; see promptsOfTurn.
+	PromptName    *string
+	PromptVersion *int32
 	// The operation columns (HTTP, database and MCP calls) and the record write marker.
 	AppProtocol        *string
 	AppSide            *string
@@ -65,6 +72,10 @@ type DetailSpan struct {
 	AppProtocolCall    *bool
 	ObsKind            *string
 	ObsDataSource      *string
+	// The columns of a selection step (a rerank or a select); nil on any other span.
+	SelectionName     *string
+	SelectionReason   *string
+	SelectionReceived *int32
 }
 
 // DetailTrace is a trace of latest span versions with the labels the per-trace rules give them.
@@ -155,21 +166,9 @@ func shownStatus(status *string, endedAt *time.Time) *string {
 	return status
 }
 
-func isoPtr(t *time.Time) *string {
-	if t == nil {
-		return nil
-	}
-	s := wire.ISO(*t)
-	return &s
-}
-
-// agentRefOf is an agent as the read API names it; the service falls back to the id.
-func agentRefOf(id string, service, name *string) AgentRef {
-	ref := AgentRef{ID: id, ServiceName: id, Name: name}
-	if service != nil {
-		ref.ServiceName = *service
-	}
-	return ref
+// agentRefOf is an agent as the read API names it: its declared id and its name, never a service.
+func agentRefOf(id string, name *string) AgentRef {
+	return AgentRef{ID: id, Name: name}
 }
 
 // turnSpanLink is the link of the turn span; its ledger seq is null when the span is not among the trace spans read.
@@ -182,16 +181,16 @@ func turnSpanLink(environmentID string, v TurnView) trace.SpanLink {
 	return link
 }
 
-// agentRefOfTurn is the agent of a turn from its turn span: its name, else its service.
+// agentRefOfTurn is the agent of a turn from its turn span: its id and its name.
 func agentRefOfTurn(v TurnView) *AgentRef {
 	if v.AgentID == nil {
 		return nil
 	}
-	var service, name *string
+	var name *string
 	if s := v.Trace.ByID[v.Turn.TurnSpanID]; s != nil {
-		service, name = s.ServiceName, s.AgentName
+		name = s.AgentName
 	}
-	ref := agentRefOf(*v.AgentID, service, name)
+	ref := agentRefOf(*v.AgentID, name)
 	return &ref
 }
 
@@ -213,6 +212,14 @@ func callNameOf(s *DetailSpan) string {
 		return *s.ToolName
 	}
 	return unnamedTool
+}
+
+// shownCallName is the name a reader sees of a call: a retrieval that names no tool goes by the name of its span.
+func shownCallName(s *DetailSpan) string {
+	if s.ToolName == nil && callKindOf(s) == semconv.ToolKindRetrieval && s.Name != "" {
+		return s.Name
+	}
+	return callNameOf(s)
 }
 
 // isToolRowOf is the one definition of a tool row (not a generic retrieval span or a rerank): kind `tool`, or a
@@ -245,10 +252,16 @@ func logicalKeys(calls []*DetailSpan) map[string]string {
 
 // callsOfTurn is the tool call spans of a turn, in order: the tool spans the labels assign to the turn.
 func callsOfTurn(t *DetailTrace, turnSpanID string) []*DetailSpan {
+	return spansOfTurn(t, turnSpanID, isToolSpan)
+}
+
+// spansOfTurn are the spans of a turn that keep accepts, in call order. The spans of a trace are already the latest
+// version of each.
+func spansOfTurn(t *DetailTrace, turnSpanID string, keep func(*DetailSpan) bool) []*DetailSpan {
 	var out []*DetailSpan
 	for i := range t.Spans {
 		s := &t.Spans[i]
-		if !isToolSpan(s) {
+		if !keep(s) {
 			continue
 		}
 		if l, ok := t.Labels.Spans[s.SpanID]; ok && l.Turn.Value != nil && *l.Turn.Value == turnSpanID {
@@ -311,7 +324,10 @@ type ItemRow struct {
 	Identified  bool
 }
 
-const declaredSourceID = "ctxflow.source_id"
+const (
+	declaredSourceID   = "ctxflow.source_id"
+	declaredDataSource = "ctxflow.data.source"
+)
 
 // turnCalls is a turn with its tool call spans.
 type turnCalls struct {

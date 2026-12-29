@@ -84,7 +84,7 @@ func gapsOf(ctx context.Context, tx db.TenantTx, env db.Environment, walked []*w
 			runs = append(runs, *w.row.PipelineRef)
 		}
 	}
-	runs = slicesx.Distinct(runs, func(s string) string { return s })
+	runs = slicesx.Distinct(runs, slicesx.Self)
 	// A run is its traces (a worker's spans carry no mark); a step with no run joins the others of its trace.
 	traces := slicesx.Distinct(walked, func(w *walkStep) string { return w.row.TraceID })
 	if len(runs) == 0 && len(traces) == 0 {
@@ -159,9 +159,14 @@ func turnOfSpan(t *labeledTrace, spanID string) *trace.Turn {
 	if id == nil {
 		return nil
 	}
-	for i := range t.Labels.Turns {
-		if t.Labels.Turns[i].TurnSpanID == *id {
-			return &t.Labels.Turns[i]
+	return labeledTurn(t.Labels, *id)
+}
+
+// labeledTurn is the turn of the labelled trace that starts at the span, nil when there is none.
+func labeledTurn(labels trace.Labels, turnSpanID string) *trace.Turn {
+	for i := range labels.Turns {
+		if labels.Turns[i].TurnSpanID == turnSpanID {
+			return &labels.Turns[i]
 		}
 	}
 	return nil

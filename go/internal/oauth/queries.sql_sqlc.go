@@ -55,6 +55,7 @@ const countDynamicClients = `-- name: CountDynamicClients :one
 SELECT count(*) FROM oauth_client
 WHERE client_discovery_id IS NULL
   AND (metadata->>'registration') IS DISTINCT FROM 'cli'
+  AND (metadata->>'registration') IS DISTINCT FROM 'builtin'
   AND created_at > $1 AND created_at <= $2
 `
 
@@ -63,8 +64,8 @@ type CountDynamicClientsParams struct {
 	Until *time.Time
 }
 
-// The clients that registered themselves through the registration endpoint (not by document, not by the CLI)
-// in the window (since, until].
+// The clients that registered themselves through the registration endpoint (not by document, not by the CLI, not
+// the built-in one) in the window (since, until].
 func (q *Queries) CountDynamicClients(ctx context.Context, arg CountDynamicClientsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countDynamicClients, arg.Since, arg.Until)
 	var count int64
@@ -222,29 +223,36 @@ func (q *Queries) FindConsent(ctx context.Context, arg FindConsentParams) (FindC
 	return i, err
 }
 
-const findLiveConsentScopes = `-- name: FindLiveConsentScopes :one
-SELECT c.scopes FROM oauth_consent c
+const findLiveConsent = `-- name: FindLiveConsent :one
+SELECT c.id, c.scopes FROM oauth_consent c
 JOIN oauth_client k ON k.client_id = c.client_id
 WHERE c.user_id = $1 AND c.client_id = $2 AND c.reference_id = $3 AND COALESCE(k.disabled, false) = false
 `
 
-type FindLiveConsentScopesParams struct {
+type FindLiveConsentParams struct {
 	UserID      *string
 	ClientID    string
 	ReferenceID *string
 }
 
-// The scopes of a consent whose client is not disabled.
-func (q *Queries) FindLiveConsentScopes(ctx context.Context, arg FindLiveConsentScopesParams) ([]string, error) {
-	row := q.db.QueryRow(ctx, findLiveConsentScopes, arg.UserID, arg.ClientID, arg.ReferenceID)
-	var scopes []string
-	err := row.Scan(&scopes)
-	return scopes, err
+type FindLiveConsentRow struct {
+	ID     string
+	Scopes []string
+}
+
+// A consent whose client is not disabled.
+func (q *Queries) FindLiveConsent(ctx context.Context, arg FindLiveConsentParams) (FindLiveConsentRow, error) {
+	row := q.db.QueryRow(ctx, findLiveConsent, arg.UserID, arg.ClientID, arg.ReferenceID)
+	var i FindLiveConsentRow
+	err := row.Scan(&i.ID, &i.Scopes)
+	return i, err
 }
 
 const findMembership = `-- name: FindMembership :one
-SELECT role, ctxflow_organization_deleted(organization_id) AS deleted
-FROM member WHERE user_id = $1 AND organization_id = $2 LIMIT 1
+SELECT m.role, ctxflow_organization_deleted(m.organization_id) AS deleted, u.email_verified
+FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.user_id = $1 AND m.organization_id = $2 LIMIT 1
 `
 
 type FindMembershipParams struct {
@@ -253,14 +261,15 @@ type FindMembershipParams struct {
 }
 
 type FindMembershipRow struct {
-	Role    string
-	Deleted bool
+	Role          string
+	Deleted       bool
+	EmailVerified bool
 }
 
 func (q *Queries) FindMembership(ctx context.Context, arg FindMembershipParams) (FindMembershipRow, error) {
 	row := q.db.QueryRow(ctx, findMembership, arg.UserID, arg.OrganizationID)
 	var i FindMembershipRow
-	err := row.Scan(&i.Role, &i.Deleted)
+	err := row.Scan(&i.Role, &i.Deleted, &i.EmailVerified)
 	return i, err
 }
 
@@ -496,34 +505,6 @@ func (q *Queries) InsertClient(ctx context.Context, arg InsertClientParams) erro
 		arg.Metadata,
 		arg.Jwks,
 		arg.JwksUri,
-		arg.Now,
-	)
-	return err
-}
-
-const insertConsent = `-- name: InsertConsent :exec
-INSERT INTO oauth_consent (id, client_id, user_id, reference_id, resources, scopes, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-`
-
-type InsertConsentParams struct {
-	ID          string
-	ClientID    string
-	UserID      *string
-	ReferenceID *string
-	Resources   []string
-	Scopes      []string
-	Now         time.Time
-}
-
-func (q *Queries) InsertConsent(ctx context.Context, arg InsertConsentParams) error {
-	_, err := q.db.Exec(ctx, insertConsent,
-		arg.ID,
-		arg.ClientID,
-		arg.UserID,
-		arg.ReferenceID,
-		arg.Resources,
-		arg.Scopes,
 		arg.Now,
 	)
 	return err
@@ -794,6 +775,67 @@ func (q *Queries) ListLiveMemberships(ctx context.Context, userID string) ([]Lis
 	return items, nil
 }
 
+const lockClientKey = `-- name: LockClientKey :one
+SELECT id FROM oauth_client WHERE client_id = $1 FOR KEY SHARE
+`
+
+func (q *Queries) LockClientKey(ctx context.Context, clientID string) (string, error) {
+	row := q.db.QueryRow(ctx, lockClientKey, clientID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockLiveConsent = `-- name: LockLiveConsent :one
+SELECT c.id, c.scopes FROM oauth_consent c
+JOIN oauth_client k ON k.client_id = c.client_id
+WHERE c.user_id = $1 AND c.client_id = $2 AND c.reference_id = $3 AND COALESCE(k.disabled, false) = false
+FOR SHARE OF c
+`
+
+type LockLiveConsentParams struct {
+	UserID      *string
+	ClientID    string
+	ReferenceID *string
+}
+
+type LockLiveConsentRow struct {
+	ID     string
+	Scopes []string
+}
+
+// FindLiveConsent, holding the consent row until the transaction ends: a revocation waits, and then also deletes what
+// the transaction stored.
+func (q *Queries) LockLiveConsent(ctx context.Context, arg LockLiveConsentParams) (LockLiveConsentRow, error) {
+	row := q.db.QueryRow(ctx, lockLiveConsent, arg.UserID, arg.ClientID, arg.ReferenceID)
+	var i LockLiveConsentRow
+	err := row.Scan(&i.ID, &i.Scopes)
+	return i, err
+}
+
+const lockOrganizationKey = `-- name: LockOrganizationKey :one
+SELECT id FROM organization WHERE id = $1 FOR KEY SHARE
+`
+
+func (q *Queries) LockOrganizationKey(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationKey, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const lockUserKey = `-- name: LockUserKey :one
+SELECT id FROM "user" WHERE id = $1 FOR KEY SHARE
+`
+
+// With LockOrganizationKey and LockClientKey: holds the rows a new refresh token refers to until the transaction ends.
+func (q *Queries) LockUserKey(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockUserKey, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const revokeRefresh = `-- name: RevokeRefresh :execrows
 UPDATE oauth_refresh_token SET revoked = $1 WHERE id = $2 AND revoked IS NULL
 `
@@ -901,6 +943,7 @@ const sweepIdleClients = `-- name: SweepIdleClients :execrows
 DELETE FROM oauth_client WHERE id IN (
   SELECT k.id FROM oauth_client k
   WHERE (k.client_discovery_id IS NOT NULL OR (k.metadata->>'registration') IS DISTINCT FROM 'cli')
+    AND (k.metadata->>'registration') IS DISTINCT FROM 'builtin'
     AND k.created_at < $1
     AND NOT EXISTS (SELECT 1 FROM oauth_consent c WHERE c.client_id = k.client_id AND c.updated_at >= $1)
     AND NOT EXISTS (SELECT 1 FROM oauth_refresh_token t WHERE t.client_id = k.client_id AND t.created_at >= $1)
@@ -1005,23 +1048,77 @@ func (q *Queries) UpdateClientFromDocument(ctx context.Context, arg UpdateClient
 	return err
 }
 
-const updateConsent = `-- name: UpdateConsent :exec
-UPDATE oauth_consent SET resources = $1, scopes = $2, updated_at = $3 WHERE id = $4
+const upsertBuiltinClient = `-- name: UpsertBuiltinClient :exec
+INSERT INTO oauth_client (
+  id, client_id, disabled, name, redirect_uris, grant_types, response_types, token_endpoint_auth_method,
+  application_type, scopes, require_pkce, metadata, created_at, updated_at
+) VALUES (
+  $1, $2, false, $3, $4, $5, $6, $7,
+  $8, $9, true, '{"registration":"builtin"}'::jsonb, now(), now()
+)
+ON CONFLICT (client_id) DO UPDATE SET
+  client_secret = NULL, client_discovery_id = NULL, name = EXCLUDED.name, redirect_uris = EXCLUDED.redirect_uris,
+  grant_types = EXCLUDED.grant_types, response_types = EXCLUDED.response_types,
+  token_endpoint_auth_method = EXCLUDED.token_endpoint_auth_method, application_type = EXCLUDED.application_type,
+  scopes = EXCLUDED.scopes, require_pkce = EXCLUDED.require_pkce, metadata = EXCLUDED.metadata, updated_at = now()
 `
 
-type UpdateConsentParams struct {
-	Resources []string
-	Scopes    []string
-	Now       time.Time
-	ID        string
+type UpsertBuiltinClientParams struct {
+	ID                      string
+	ClientID                string
+	Name                    *string
+	RedirectUris            []string
+	GrantTypes              []string
+	ResponseTypes           []string
+	TokenEndpointAuthMethod *string
+	ApplicationType         *string
+	Scopes                  []string
 }
 
-func (q *Queries) UpdateConsent(ctx context.Context, arg UpdateConsentParams) error {
-	_, err := q.db.Exec(ctx, updateConsent,
+// The client the server creates itself, marked `registration: builtin`. A second call restores its definition and
+// leaves `disabled` as it is.
+func (q *Queries) UpsertBuiltinClient(ctx context.Context, arg UpsertBuiltinClientParams) error {
+	_, err := q.db.Exec(ctx, upsertBuiltinClient,
+		arg.ID,
+		arg.ClientID,
+		arg.Name,
+		arg.RedirectUris,
+		arg.GrantTypes,
+		arg.ResponseTypes,
+		arg.TokenEndpointAuthMethod,
+		arg.ApplicationType,
+		arg.Scopes,
+	)
+	return err
+}
+
+const upsertConsent = `-- name: UpsertConsent :exec
+INSERT INTO oauth_consent (id, client_id, user_id, reference_id, resources, scopes, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+ON CONFLICT (user_id, client_id, reference_id)
+DO UPDATE SET resources = EXCLUDED.resources, scopes = EXCLUDED.scopes, updated_at = EXCLUDED.updated_at
+`
+
+type UpsertConsentParams struct {
+	ID          string
+	ClientID    string
+	UserID      *string
+	ReferenceID *string
+	Resources   []string
+	Scopes      []string
+	Now         time.Time
+}
+
+// One statement, so that simultaneous approvals cannot both insert. An existing consent keeps its id and creation time.
+func (q *Queries) UpsertConsent(ctx context.Context, arg UpsertConsentParams) error {
+	_, err := q.db.Exec(ctx, upsertConsent,
+		arg.ID,
+		arg.ClientID,
+		arg.UserID,
+		arg.ReferenceID,
 		arg.Resources,
 		arg.Scopes,
 		arg.Now,
-		arg.ID,
 	)
 	return err
 }

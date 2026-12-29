@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -20,16 +22,7 @@ import (
 // span_identity_idx. A trace with no span is absent from the map.
 func loadDetailTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]*DetailTrace, error) {
 	out := map[string]*DetailTrace{}
-	seen := map[string]bool{}
-	unique := make([]string, 0, len(traceIDs))
-	for _, id := range traceIDs {
-		if !seen[id] {
-			seen[id] = true
-			unique = append(unique, id)
-		}
-	}
-	for start := 0; start < len(unique); start += maxTracesPerLoad {
-		batch := unique[start:min(start+maxTracesPerLoad, len(unique))]
+	for batch := range slices.Chunk(slicesx.Distinct(traceIDs, slicesx.Self), maxTracesPerLoad) {
 		rows, err := New(db.Q(tx)).DetailSpans(ctx, DetailSpansParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: batch, Floor: env.ReceivedFrom(),
 		})
@@ -49,8 +42,9 @@ func loadDetailTraces(ctx context.Context, tx db.TenantTx, env db.Environment, t
 
 func detailSpanOf(r DetailSpansRow) DetailSpan {
 	return DetailSpan{
-		LabelSpan: labelSpanOf(r),
-		ID:        r.ID, Seq: r.Seq, ReceivedAt: r.ReceivedAt, Name: r.Name, ServiceName: r.ServiceName,
+		LabelSpan:   labelSpanOf(r),
+		LlmProvider: r.LlmProvider, LlmTokensCacheRead: r.LlmTokensCacheRead, LlmTokensCacheWrite: r.LlmTokensCacheWrite,
+		ID: r.ID, Seq: r.Seq, ReceivedAt: r.ReceivedAt, Name: r.Name, ServiceName: r.ServiceName,
 		ConversationTitle: r.ConversationTitle, ToolName: r.ToolName, PipelineName: r.PipelineName, StepKind: r.StepKind,
 		StepAttempt: r.StepAttempt, StepStatus: r.StepStatus, ToolSide: r.ToolSide, ToolRemote: r.ToolRemote,
 		ToolStatus: r.ToolStatus, ToolServer: r.ToolServer, ToolDeclaredOp: r.ToolDeclaredOp, PairID: r.PairID,
@@ -59,6 +53,8 @@ func detailSpanOf(r DetailSpansRow) DetailSpan {
 		AppSystem: r.AppSystem, AppServer: r.AppServer, AppStatusCode: r.AppStatusCode, AppStatus: r.AppStatus,
 		AppDeclaredOp: r.AppDeclaredOp, AppAccess: r.AppAccess, AppAccessBasis: r.AppAccessBasis, AppProtocolCall: r.AppProtocolCall,
 		ObsKind: r.ObsKind, ObsDataSource: r.ObsDataSource,
+		SelectionName: r.SelectionName, SelectionReason: r.SelectionReason, SelectionReceived: r.SelectionReceived,
+		PromptName: r.PromptName, PromptVersion: r.PromptVersion,
 	}
 }
 
@@ -85,13 +81,71 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 		if !ok {
 			continue
 		}
-		declared := declaredOf(r.Declared)
-		out[spanID] = append(out[spanID], ItemRow{
-			CallSpanID: spanID, Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
-			TextHash: r.TextHash, Declared: declared, Verifiable: r.Verifiable, Identified: r.Identified,
+		item := itemRowOf(r)
+		item.CallSpanID = spanID
+		out[spanID] = append(out[spanID], item)
+	}
+	return out, nil
+}
+
+// loadItemKeys is what the delivery rule reads of every item row of these spans, by span row id, in rank order.
+func loadItemKeys(ctx context.Context, tx db.TenantTx, env db.Environment, spans []*DetailSpan) (map[int64][]deliveryRow, error) {
+	out := map[int64][]deliveryRow{}
+	if len(spans) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, len(spans))
+	for i, s := range spans {
+		ids[i] = s.ID
+	}
+	rows, err := New(db.Q(tx)).ItemKeys(ctx, ItemKeysParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("item keys: %w", err)
+	}
+	for _, r := range rows {
+		out[r.SpanID] = append(out[r.SpanID], deliveryRow{
+			Key: itemKey{Kind: r.Kind, Ref: r.ItemRef}, Rank: int(r.Rank), TextHash: r.TextHash, Dropped: r.Dropped,
 		})
 	}
 	return out, nil
+}
+
+// itemPosition is one item row: its span row id and its rank.
+type itemPosition struct {
+	SpanRowID int64
+	Rank      int
+}
+
+// loadItemsAt is the item rows at these positions.
+func loadItemsAt(ctx context.Context, tx db.TenantTx, env db.Environment, at []itemPosition) (map[itemPosition]ItemRow, error) {
+	out := map[itemPosition]ItemRow{}
+	if len(at) == 0 {
+		return out, nil
+	}
+	ids, ranks := make([]int64, len(at)), make([]int32, len(at))
+	for i, p := range at {
+		ids[i], ranks[i] = p.SpanRowID, wire.Int32(p.Rank)
+	}
+	rows, err := New(db.Q(tx)).ItemsAt(ctx, ItemsAtParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids, Ranks: ranks,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("items at: %w", err)
+	}
+	for _, r := range rows {
+		out[itemPosition{r.SpanID, int(r.Rank)}] = itemRowOf(CallItemsRow(r))
+	}
+	return out, nil
+}
+
+// itemRowOf is an item row as read, with no call span id.
+func itemRowOf(r CallItemsRow) ItemRow {
+	return ItemRow{
+		Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
+		TextHash: r.TextHash, Declared: declaredOf(r.Declared), Verifiable: r.Verifiable, Identified: r.Identified,
+	}
 }
 
 // declaredOf is the declared source attributes of an item; nil when it declared none.
@@ -127,6 +181,8 @@ type candidateFilters struct {
 	Agent    string
 	User     string
 	Document string
+	// Keys, when not nil, keeps only these conversations.
+	Keys []string
 }
 
 // timeOfValue is the time a timestamptz expression scanned into an interface holds; nil for NULL.
@@ -144,6 +200,7 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		HasFloor: env.Floor != nil, Floor: env.ReceivedFrom(),
 		HasAgent: f.Agent != "", Agent: f.Agent, HasUser: f.User != "", EndUser: f.User, HasDocument: f.Document != "", Document: f.Document,
 		FromAt: f.From, ToAt: f.To, MaxRows: wire.Int32(limit),
+		Keys: f.Keys,
 	}
 	if after != nil {
 		p.HasAfter, p.AfterFirst, p.AfterKey = true, after.First, after.Key
@@ -157,6 +214,45 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		out[i] = candidate{Key: r.ConversationKey, FirstSeen: timeOfValue(r.FirstSeen), LastSeen: timeOfValue(r.LastSeen)}
 	}
 	return out, nil
+}
+
+// loadPromptKeys is the conversations with a model call of [from, to) that used the prompt, among `among` when it is not
+// nil. The calls give the traces and the spans of the traces give the keys, as a call may carry none. The result is never
+// nil.
+func loadPromptKeys(ctx context.Context, tx db.TenantTx, env db.Environment, f promptFilter, from, to time.Time, among []string) ([]string, error) {
+	traces, err := New(db.Q(tx)).PromptTraces(ctx, PromptTracesParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
+		FromAt: from, ToAt: to, PromptName: f.Name, PromptVersion: f.Version,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("traces of a prompt: %w", err)
+	}
+	if len(traces) == 0 {
+		return []string{}, nil
+	}
+	keys, err := loadKeysOfTraces(ctx, tx, env, traces)
+	if err != nil {
+		return nil, err
+	}
+	if among != nil {
+		wanted := make(map[string]bool, len(among))
+		for _, key := range among {
+			wanted[key] = true
+		}
+		keys = slices.DeleteFunc(keys, func(key string) bool { return !wanted[key] })
+	}
+	return slicesx.NonNil(keys), nil
+}
+
+// loadKeysOfTraces is the conversation keys of the spans of the traces.
+func loadKeysOfTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]string, error) {
+	keys, err := New(db.Q(tx)).TraceConversationKeys(ctx, TraceConversationKeysParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs, Floor: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("conversations of traces: %w", err)
+	}
+	return keys, nil
 }
 
 // loadTracesOfKeys is the trace ids that carry each conversation key.

@@ -7,6 +7,7 @@
 
 import { RouterLink } from "vue-router";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
+import { recordTo } from "@/lib/trace-links";
 import {
   Table,
   TableBody,
@@ -24,7 +25,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import { writtenVersion } from "@/lib/turn-view";
+import { writtenVersion } from "@/lib/operation-text";
 import type { AnalyticsRecordVersionsPage as RecordVersionsPage } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
@@ -53,10 +54,7 @@ defineProps<{ page: RecordVersionsPage }>();
         >
           <TableCell :class="CARD_CELL" class="max-md:col-span-2">
             <RouterLink
-              :to="{
-                path: pathOf('records/detail'),
-                query: { source: r.source, id: r.id },
-              }"
+              :to="recordTo(pathOf, r)"
               class="font-mono text-[13px] break-all underline-offset-2 hover:underline"
               data-testid="record-version-id"
               >{{ r.source }} · {{ r.id }}</RouterLink

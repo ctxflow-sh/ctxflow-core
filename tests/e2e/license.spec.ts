@@ -1,11 +1,14 @@
 import { z } from "zod";
-import { zGetLicenseStatusResponse } from "../../app/src/generated/api/zod.gen";
+import {
+  zGetLicenseStatusResponse,
+  zLicenseAdminStatusBody,
+} from "../../app/src/generated/api/zod.gen";
 import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 import { expect, test } from "./fixtures.ts";
 
 const FEATURE = "ctxflow_test_paid_feature";
 
-/** POSTs to the control API of the license-server stub that the built server talks to. */
+/** POSTs to the control API of the license stub that the built server talks to. */
 async function control(path: string, body: unknown): Promise<unknown> {
   const base = process.env[E2E_ENV.licenseStubUrl];
   if (base === undefined) throw new Error("the license stub is not running");
@@ -136,4 +139,45 @@ test("the activation link asks for confirmation and activates only after the adm
     await (await page.request.get("/api/v1/license")).json(),
   );
   expect(after).toMatchObject({ state: "active", plan: "plan_a" });
+});
+
+test("an instance admin gets a Buy a license link to {hub}/buy with the instance id, and Manage plan to {hub}/ once licensed", async ({
+  page,
+  context,
+  seed,
+}) => {
+  await seed.signIn(
+    context,
+    await seed.emptyTenant("e2e-license-buy"),
+    E2E_INSTANCE_ADMIN_EMAIL,
+  );
+  const hubUrl = process.env[E2E_ENV.hubUrl];
+  if (hubUrl === undefined) throw new Error("the hub is not set");
+  const base = new URL(hubUrl).origin;
+
+  await page.goto("/license");
+  await expect(page.getByTestId("license-unlicensed")).toBeVisible();
+  const buy = page.getByTestId("license-buy");
+  await expect(buy).toHaveText("Buy a license");
+  await expect(page.getByTestId("license-manage")).toHaveCount(0);
+  const { instanceId } = zLicenseAdminStatusBody.parse(
+    await (await page.request.get("/api/v1/license")).json(),
+  );
+  // The instance of the run is served over http, so the link has no instance_url.
+  await expect(buy).toHaveAttribute(
+    "href",
+    `${base}/buy?instance_id=${instanceId}`,
+  );
+  await expect(buy).toHaveAttribute("target", "_blank");
+  await expect(buy).toHaveAttribute("rel", "noopener noreferrer");
+
+  await page.getByTestId("license-key").fill(await newLicense());
+  await page.getByTestId("license-activate").click();
+  await expect(page.getByTestId("license-active")).toBeVisible();
+  const manage = page.getByTestId("license-manage");
+  await expect(manage).toHaveText("Manage plan");
+  await expect(page.getByTestId("license-buy")).toHaveCount(0);
+  await expect(manage).toHaveAttribute("href", `${base}/`);
+  await expect(manage).toHaveAttribute("target", "_blank");
+  await expect(manage).toHaveAttribute("rel", "noopener noreferrer");
 });

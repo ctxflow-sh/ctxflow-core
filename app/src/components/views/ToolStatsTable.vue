@@ -25,24 +25,38 @@ import {
   CARD_TABLE,
   TIGHT,
 } from "@/lib/table-cards";
-import { formatStat, targetText, toolLabel } from "@/lib/turn-view";
+import { formatStat, targetText, toolLabel } from "@/lib/operation-text";
 import { listToolTargetsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type {
   AnalyticsToolStatsPageBody as ToolStatsPage,
   AnalyticsToolTargetBody as ToolTarget,
 } from "@/generated/api/types.gen";
 
-const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
+const props = defineProps<{
+  page: ToolStatsPage;
+  environmentId: string;
+  /** The tool a link points at; empty for none. */
+  linked?: string;
+}>();
+/** The linked row is brought into view when it shows up. */
+const vReveal = {
+  mounted: (el: Element) => el.scrollIntoView({ block: "center" }),
+};
 const queryClient = useQueryClient();
 
 /** The destinations of a tool read past the ones the page embeds (none is out of reach). */
 const more = ref(
   new Map<string, { items: ToolTarget[]; failed: boolean; loading: boolean }>(),
 );
+/** Number of the response the folds belong to: an answer asked for another one is dropped. */
+let asked = 0;
 // The window object is the one of the response: a new response (range, refresh) starts the folds again.
 watch(
   () => props.page.window,
-  () => (more.value = new Map()),
+  () => {
+    asked++;
+    more.value = new Map();
+  },
 );
 
 /** Identity of a destination line: what makes it distinct in the list the API returns. */
@@ -65,6 +79,7 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
     loading: false,
   };
   if (state.loading) return;
+  const turn = asked;
   more.value = new Map(more.value).set(t.toolName, {
     ...state,
     failed: false,
@@ -83,12 +98,14 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
       }),
       staleTime: 0,
     });
+    if (turn !== asked) return;
     more.value = new Map(more.value).set(t.toolName, {
       items: [...state.items, ...next.items],
       failed: false,
       loading: false,
     });
   } catch {
+    if (turn !== asked) return;
     more.value = new Map(more.value).set(t.toolName, {
       ...state,
       failed: true,
@@ -121,12 +138,16 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
         <TableRow
           v-for="t in page.items"
           :key="t.toolName"
-          :class="CARD_ROW"
+          :class="[CARD_ROW, t.toolName === linked && 'bg-accent']"
           class="align-top"
+          :aria-current="t.toolName === linked ? 'true' : undefined"
           data-testid="tool-stats-row"
           :data-tool="t.toolName"
         >
           <TableCell :class="CARD_CELL" class="max-md:col-span-2">
+            <span v-if="t.toolName === linked" v-reveal class="sr-only"
+              >Linked tool:
+            </span>
             <span class="font-mono text-[13px]" data-testid="tool-stats-name">{{
               toolLabel(t.toolName)
             }}</span>

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
@@ -87,8 +88,12 @@ type usageBody struct {
 	Spans int64  `json:"spans" minimum:"0"`
 	// Quota is spans.per_month; null when unset.
 	Quota *int64 `json:"quota" nullable:"true" exclusiveMinimum:"0"`
-	// HardCap is spans.per_month times spans.hard_cap_factor; null when either is unset.
-	HardCap *int64 `json:"hardCap" nullable:"true" exclusiveMinimum:"0"`
+	// HardCap is spans.per_month times spans.hard_cap_factor; null when either is unset or the organization is metered.
+	HardCap *int64 `json:"hardCap" nullable:"true" exclusiveMinimum:"0" doc:"Spans per month at or over which ingest answers 429 (spans.per_month times spans.hard_cap_factor, rounded up); null when either is unset, and always null when metered: a metered organization has no hard cap."`
+	// Metered is true when the organization has the spans_metered feature: usage over the quota is billed and no hard cap applies.
+	Metered bool `json:"metered" doc:"True when the usage of the organization is metered: ingest is never refused for volume, and hardCap and warnAt are null."`
+	// WarnAt is the spans at which the early warning of the quota starts (spans.per_month times spans.warn_percent over 100, rounded up); null when there is no quota, the organization is metered or the warning is off.
+	WarnAt *int64 `json:"warnAt" nullable:"true" exclusiveMinimum:"0" doc:"Spans at which the early warning of the quota starts (quota times spans.warn_percent over 100, rounded up); null when there is no quota, the organization is metered or the warning is off."`
 	// ResetsAt is the start of the next UTC month: when the counter resets.
 	ResetsAt string      `json:"resetsAt" format:"date-time"`
 	Exports  exportsBody `json:"exports"`
@@ -117,10 +122,9 @@ type entitlementsBody struct {
 	// Limits are the named limits that have a value; one that is absent has no limit.
 	Limits map[string]float64 `json:"limits"`
 	// License is the cert the plan comes from (or the last org cert, when it expired); null when there is none.
-	License api.Nullable[entitlementLicenseBody] `json:"license"`
-	// LicenseSource says whether a license source is configured (a license key or server URL in the environment, or a
-	// cert of the instance or of this organization): the UI shows the license page and the plan only then.
-	LicenseSource bool `json:"licenseSource"`
+	License     api.Nullable[entitlementLicenseBody] `json:"license"`
+	PurchaseURL *string                              `json:"purchaseUrl" nullable:"true" doc:"Quick purchase page of the ctxflow hub for the active organization. Only the owner of the organization gets it: null for anyone else, and when the public URL of the instance (CTXFLOW_BASE_URL) is not https."`
+	AccountURL  *string                              `json:"accountUrl" nullable:"true" doc:"Account page of the ctxflow hub, where the buyer manages licenses. Only the owner of the active organization gets it: null for anyone else."`
 }
 
 type entitlementsOutput struct{ Body entitlementsBody }
@@ -232,7 +236,7 @@ func registerOrganization(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "getUsage", Method: http.MethodGet, Path: "/usage", Tags: []string{"Usage"},
 		Summary:     "Span usage of the active organization this month",
-		Description: "Counted against its effective limits (license first, then configuration). Any member may read it.",
+		Description: "Counted against its effective limits (license first, then configuration). Any member may read it. When `metered` is true, ingest is never refused for volume, and `hardCap` and `warnAt` are null. Otherwise `hardCap` is the spans at which ingest answers 429 (null for no cap) and `warnAt` is the spans at which the early warning of the quota starts (null for no warning).",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeOrganization, MCP: &api.MCP{Expose: true},
 	}, guard.Can("project", "read"),
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*usageOutput, error) {
@@ -241,30 +245,36 @@ func registerOrganization(a *api.API, svc *Service) {
 				return nil, err
 			}
 			return &usageOutput{Body: usageBody{
-				Month: u.Month, Spans: u.Spans, Quota: u.Quota, HardCap: u.HardCap, ResetsAt: wire.ISO(u.ResetsAt),
+				Month: u.Month, Spans: u.Spans, Quota: u.Quota, HardCap: u.HardCap, Metered: u.Metered, WarnAt: u.WarnAt, ResetsAt: wire.ISO(u.ResetsAt),
 				Exports: exportsBody{Used: u.Exports.Used, Limit: u.Exports.Limit, ResetsAt: wire.ISO(u.Exports.ResetsAt)},
 			}}, nil
 		})
 
 	api.Register(a, api.Operation{
 		ID: "getEntitlements", Method: http.MethodGet, Path: "/entitlements", Tags: []string{"Entitlements"},
-		Summary:     "What the active organization may use",
-		Description: "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit.",
-		Audience:    api.AudienceInternal, Status: api.StatusDone,
+		Summary: "What the active organization may use",
+		Description: "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit. " +
+			"The owner of the organization also gets `purchaseUrl`, the quick purchase page of the ctxflow hub.",
+		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.OptionalTenant(), func(ctx context.Context, s guard.SessionTenant, _ *struct{}) (*entitlementsOutput, error) {
 		ent, err := svc.ent.Entitlements(ctx, s.TenantID)
 		if err != nil {
 			return nil, err
 		}
-		source, err := svc.ent.SourceConfigured(ctx, ent.License != nil)
-		if err != nil {
-			return nil, err
+		body := entitlementsBodyOf(ent)
+		if s.TenantID != "" && s.Role == string(auth.RoleOwner) {
+			status, err := svc.ent.LicenseStatus(ctx)
+			if err != nil {
+				return nil, err
+			}
+			body.PurchaseURL = svc.ent.OrgBuyURL(status.InstanceID, s.TenantID)
+			body.AccountURL = svc.ent.AccountURL()
 		}
-		return &entitlementsOutput{Body: entitlementsBodyOf(ent, source)}, nil
+		return &entitlementsOutput{Body: body}, nil
 	})
 }
 
-func entitlementsBodyOf(ent license.Entitlements, source bool) entitlementsBody {
+func entitlementsBodyOf(ent license.Entitlements) entitlementsBody {
 	labels := map[string]string{}
 	for _, f := range license.ActiveFeatures() {
 		labels[f.Name] = f.Label
@@ -277,7 +287,7 @@ func entitlementsBodyOf(ent license.Entitlements, source bool) entitlementsBody 
 		}
 		features = append(features, featureBody{Name: name, Label: label})
 	}
-	body := entitlementsBody{Plan: ent.Plan, Features: features, Limits: ent.Limits, LicenseSource: source}
+	body := entitlementsBody{Plan: ent.Plan, Features: features, Limits: ent.Limits}
 	if body.Limits == nil {
 		body.Limits = map[string]float64{}
 	}

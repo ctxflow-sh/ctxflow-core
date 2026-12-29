@@ -1,14 +1,15 @@
 package analytics
 
-// The read models of the conversations and turns pages. The wire bodies that need a nullable object are in
-// http_body_turns.go.
+import "github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
+
+// The read models of the conversations and turns pages. The wire bodies that need a nullable object are in the
+// http_body_*.go files.
 
 // AgentRef is an agent as the read API names it. It has no row of its own: ID is the agent name of its turn spans, else
-// their agent key (the value of the `agent` filter), ServiceName the service of one of them.
+// their agent key (the value of the `agent` filter). The service is never an agent.
 type AgentRef struct {
-	ID          string  `json:"id"`
-	ServiceName string  `json:"serviceName"`
-	Name        *string `json:"name" nullable:"true"`
+	ID   string  `json:"id"`
+	Name *string `json:"name" nullable:"true"`
 }
 
 // ConversationTopics are raw facts for the name of a conversation: the documents it retrieved and the tools it called,
@@ -36,8 +37,8 @@ type UnavailableOmissionKind struct {
 	UnlockedBy *string `json:"unlockedBy" nullable:"true"`
 }
 
-// TurnSummary is a turn as the lists show it.
-type TurnSummary struct {
+// TurnFields is what a turn says on the wire, but its cost.
+type TurnFields struct {
 	ID              string         `json:"id"`
 	Ref             string         `json:"ref"`
 	ConversationRef *string        `json:"conversationRef" nullable:"true"`
@@ -66,6 +67,8 @@ type ConversationSummary struct {
 	Title                    *string
 	OmissionsByKind          OmissionCounts
 	OmissionKindsUnavailable []UnavailableOmissionKind
+	// Cost adds up every turn; nil when none has a cost.
+	Cost *modelprices.Cost
 }
 
 // ConversationPage is one page of conversations.
@@ -73,12 +76,23 @@ type ConversationPage struct {
 	Items                    []ConversationSummary
 	NextCursor               *string
 	OmissionKindsUnavailable []UnavailableOmissionKind
+	// after is positionsAfter of Items.
+	after []string
+	// traces is the traces of the turns of each of Items, in turn order.
+	traces [][]string
 }
 
-// TurnPage is one page of the turns of a conversation.
-type TurnPage struct {
-	Items      []TurnSummary `json:"items"`
-	NextCursor *string       `json:"nextCursor" nullable:"true" minLength:"1"`
+// TurnRow is a turn as the lists show it.
+type TurnRow struct {
+	TurnFields
+	// Cost is nil for a turn with no LLM call.
+	Cost *modelprices.Cost
+}
+
+// TurnRows is one page of the turns of a conversation.
+type TurnRows struct {
+	Items      []TurnRow
+	NextCursor *string
 }
 
 // ConversationContext is where a turn sits in its conversation, computed for the open turn.
@@ -93,4 +107,6 @@ type ConversationContext struct {
 	Topics          ConversationTopics
 	Title           *string
 	OmissionsByKind OmissionCounts
+	// Cost adds up every turn of the conversation; nil when none has a cost.
+	Cost *modelprices.Cost
 }

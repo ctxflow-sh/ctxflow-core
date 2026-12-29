@@ -22,7 +22,7 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime, formatDay, plural } from "@/lib/format";
+import { DAY_MS, formatDateTime, formatDay, plural } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 import type {
   AnalyticsDerivedCapability as DerivedCapability,
@@ -49,31 +49,10 @@ const AGENT: readonly SignalId[] = [
 ];
 const INGESTION: readonly SignalId[] = ["index-writes", "source-reads"];
 
-const groups = computed(() =>
-  [
-    {
-      id: "agent",
-      side: "agent" as const,
-      label: "From the agent",
-      signals: AGENT,
-    },
-    {
-      id: "ingestion",
-      side: "ingestion" as const,
-      label: "From the ingestion",
-      signals: INGESTION,
-    },
-  ].map((g) => ({
-    ...g,
-    rows: props.caps.signals.filter((s) => g.signals.includes(s.signal)),
-    derived: props.caps.derived.filter((d) => d.side === g.side),
-  })),
-);
 const notCollected = computed(() =>
   props.caps.signals.filter((s) => s.state === "not_collected"),
 );
 
-const DAY_MS = 86_400_000;
 /**
  * The one state word of a row and its tone. The age rule is the one of the status line: a signal
  * whose last event is over `SILENT_AFTER_MS` old is silent (amber for the agent outside
@@ -111,30 +90,58 @@ function derivedAs(
     lastSeen: d.lastSeen,
   };
 }
+/** The two groups; each row with the word and tone it shows. */
+const groups = computed(() =>
+  [
+    {
+      id: "agent",
+      side: "agent" as const,
+      label: "From the agent",
+      signals: AGENT,
+    },
+    {
+      id: "ingestion",
+      side: "ingestion" as const,
+      label: "From the ingestion",
+      signals: INGESTION,
+    },
+  ].map((g) => ({
+    ...g,
+    rows: props.caps.signals
+      .filter((s) => g.signals.includes(s.signal))
+      .map((s) => ({ ...s, shown: stateOf(s, g.side) })),
+    derived: props.caps.derived
+      .filter((d) => d.side === g.side)
+      .map((d) => {
+        const derived = derivedAs(d);
+        return {
+          ...d,
+          dataState: derived.state,
+          shown: stateOf(derived, g.side),
+        };
+      }),
+  })),
+);
 /** "8/9": the rows of a group that are receiving, over all its rows (signals and derived). */
-function receivingOf(g: {
-  side: "agent" | "ingestion";
-  rows: SignalCapability[];
-  derived: DerivedCapability[];
-}): string {
-  const states = [
-    ...g.rows.map((r) => stateOf(r, g.side)),
-    ...g.derived.map((d) => stateOf(derivedAs(d), g.side)),
-  ];
-  return `${states.filter((t) => t.tone === "ok").length}/${states.length}`;
+function receivingOf(g: (typeof groups.value)[number]): string {
+  const rows = [...g.rows, ...g.derived];
+  return `${rows.filter((r) => r.shown.tone === "ok").length}/${rows.length}`;
 }
+const ROW_CLASS =
+  "grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] sm:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem] lg:grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]";
 const DOT: Record<StateTone, string> = {
   ok: "bg-success",
   attention: "border-2 border-warning",
   failed: "bg-destructive",
   neutral: "border-2 border-muted-foreground/60",
 };
-/** Attributes the ingest left out in the period: one line, the why behind the (i). */
+/** What the ingest left out in the period: one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
-const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items, or a URL attribute (url.full and the like) whose value is not a string.`;
+const LIMITS_LINE = `a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB, or a URL attribute (url.full and the like) whose value is not a string.`;
 const IGNORED_REASON: Record<AnalyticsIgnoredAttributeKey["reason"], string> = {
   unknown_key: "unknown key",
   over_limit: "over a limit",
+  unusable_evaluation: "no score",
 };
 const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
   metric: "metric",
@@ -162,19 +169,19 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           <li
             v-for="s in g.rows"
             :key="s.signal"
-            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] sm:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem] lg:grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
+            :class="ROW_CLASS"
             :data-testid="`received-row-${s.signal}`"
             :data-state="s.state"
           >
             <span
-              :class="['size-2 rounded-full', DOT[stateOf(s, g.side).tone]]"
+              :class="['size-2 rounded-full', DOT[s.shown.tone]]"
               aria-hidden="true"
             />
             <span class="truncate">{{ s.name }}</span>
             <span
-              :class="['tabular-nums', TONE_TEXT[stateOf(s, g.side).tone]]"
+              :class="['tabular-nums', TONE_TEXT[s.shown.tone]]"
               data-testid="received-state"
-              >{{ stateOf(s, g.side).text }}</span
+              >{{ s.shown.text }}</span
             >
             <span
               class="hidden text-muted-foreground tabular-nums sm:inline lg:hidden xl:inline"
@@ -240,25 +247,19 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           <li
             v-for="d in g.derived"
             :key="d.id"
-            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] sm:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem] lg:grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
+            :class="ROW_CLASS"
             :data-testid="`received-row-${d.id}`"
-            :data-state="derivedAs(d).state"
+            :data-state="d.dataState"
           >
             <span
-              :class="[
-                'size-2 rounded-full',
-                DOT[stateOf(derivedAs(d), g.side).tone],
-              ]"
+              :class="['size-2 rounded-full', DOT[d.shown.tone]]"
               aria-hidden="true"
             />
             <span class="truncate">{{ d.name }}</span>
             <span
-              :class="[
-                'tabular-nums',
-                TONE_TEXT[stateOf(derivedAs(d), g.side).tone],
-              ]"
+              :class="['tabular-nums', TONE_TEXT[d.shown.tone]]"
               data-testid="received-state"
-              >{{ stateOf(derivedAs(d), g.side).text }}</span
+              >{{ d.shown.text }}</span
             >
             <span
               class="hidden text-muted-foreground tabular-nums sm:inline lg:hidden xl:inline"
@@ -290,9 +291,9 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
       :data-total="ignored.total"
     >
       {{ ignored.total.toLocaleString("en-US") }}
-      {{ ignored.total === 1 ? "attribute" : "attributes" }} ignored in the last
+      {{ ignored.total === 1 ? "item" : "items" }} ignored in the last
       {{ IGNORED_ATTRIBUTES_DAYS }} days
-      <InfoPopover label="ignored attributes" testid="ignored-attributes-info">
+      <InfoPopover label="ignored data" testid="ignored-attributes-info">
         <p
           v-if="ignored.byReason.unknown_key > 0"
           data-testid="ignored-reason"
@@ -309,6 +310,15 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
         >
           {{ ignored.byReason.over_limit.toLocaleString("en-US") }} over a
           limit: {{ LIMITS_LINE }}
+        </p>
+        <p
+          v-if="ignored.byReason.unusable_evaluation > 0"
+          data-testid="ignored-reason"
+          data-reason="unusable_evaluation"
+        >
+          {{ ignored.byReason.unusable_evaluation.toLocaleString("en-US") }}
+          evaluation results with no score: a score needs a name and a number
+          from 0 to 1 that fits its field. Their events stay in the span.
         </p>
         <ul class="flex flex-col gap-0.5" data-testid="ignored-keys">
           <li

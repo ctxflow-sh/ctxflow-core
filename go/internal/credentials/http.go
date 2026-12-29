@@ -135,10 +135,11 @@ type createPersonalTokenInput struct {
 func Register(a *api.API, svc *Service) {
 	registerServiceKeys(a, svc)
 	registerPersonalTokens(a, svc)
+	registerIdentity(a, svc)
 }
 
 func creatorOf(t guard.Tenant) Creator {
-	c := Creator{TenantID: t.TenantID, Role: t.Role}
+	c := Creator{TenantID: t.TenantID, Role: t.Role, EmailVerified: t.EmailVerified}
 	if t.Actor.Kind == guard.ActorUser {
 		c.UserID = t.Actor.ID
 	}
@@ -223,7 +224,8 @@ func registerPersonalTokens(a *api.API, svc *Service) {
 		ID: "createPersonalToken", Method: http.MethodPost, Path: personalPath, Tags: []string{personalTokensTag},
 		Summary: "Creates a personal access token",
 		Description: "Fixed to the active organization of the session and acting with the caller's role there. " +
-			"It expires in 1 to 365 days. The full secret is in this response only.",
+			"It expires in 1 to 365 days. The full secret is in this response only. " +
+			"With a mail transport configured, the caller must have confirmed the email.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.Can("project", "read"), // membership is the only requirement: the token acts with the caller's own role
 		func(ctx context.Context, t guard.Tenant, in *createPersonalTokenInput) (*createPersonalOutput, error) {
