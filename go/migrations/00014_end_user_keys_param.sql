@@ -317,8 +317,11 @@ REVOKE ALL ON FUNCTION public.ctxflow_end_user_traces(p_tenant text, p_project t
 GRANT ALL ON FUNCTION public.ctxflow_end_user_traces(p_tenant text, p_project text, p_env text, p_user text, p_keys text[]) TO ctxflow_app;
 GRANT ALL ON FUNCTION public.ctxflow_end_user_traces(p_tenant text, p_project text, p_env text, p_user text, p_keys text[]) TO ctxflow_purger;
 
+-- Only its owner may drop a function when ctxflow does not own the schema (managed Postgres).
+SET LOCAL ROLE ctxflow_purger;
 DROP FUNCTION public.ctxflow_erasure_request(p_tenant text, p_project text, p_user text, p_by text);
 DROP FUNCTION public.ctxflow_erasure_step(p_id text, p_batch integer);
+RESET ROLE;
 DROP FUNCTION public.ctxflow_end_user_traces(p_tenant text, p_project text, p_env text, p_user text);
 DROP FUNCTION public.ctxflow_trace_names_user(p_tenant text, p_project text, p_env text, p_trace text, p_user text);
 REVOKE CREATE ON SCHEMA public FROM ctxflow_purger;
