@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
+import { useSession } from "@/composables/useSession";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import type { ProjectKind } from "#shared/project-kind";
@@ -25,9 +26,18 @@ export function useDemoAgentStatus() {
   });
 }
 
-/** The live demo project (kind `demo`) of the active organization (the shell's projects query), or undefined. */
+/**
+ * The live demo project (kind `demo`) of the active organization (the shell's projects query), or undefined; not read
+ * without an organization.
+ */
 export function useDemoProject() {
-  const projects = useQuery(listProjectsOptions());
+  const session = useSession();
+  const projects = useQuery({
+    ...listProjectsOptions(),
+    enabled: computed(
+      () => session.value?.session.activeOrganizationId != null,
+    ),
+  });
   return {
     query: projects,
     project: computed(() => projects.data.value?.find((p) => isDemoProject(p))),

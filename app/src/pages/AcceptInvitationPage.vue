@@ -4,7 +4,7 @@
  * from the session. A new person creates their account here (password sign-in); someone with an
  * account signs in as the invited email; the invited user accepts or declines.
  */
-import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -12,16 +12,14 @@ import AuthCard from "@/components/auth/AuthCard.vue";
 import InvitationJoinForm from "@/components/auth/InvitationJoinForm.vue";
 import { Button } from "@/components/ui/button";
 import { useResendVerification } from "@/composables/useResendVerification";
-import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import {
   getInvitationPreview,
   joinWithInvitation,
-  signOut as signOutRequest,
 } from "@/generated/api/sdk.gen";
 import { useAnswerInvitation } from "@/composables/useAnswerInvitation";
 import { loadSession, useSession } from "@/composables/useSession";
+import { useSignOut } from "@/composables/useSignOut";
 import { useTerms } from "@/composables/useTerms";
-import { abortWindowReads } from "@/composables/useWindowRead";
 import LoginPage from "@/pages/LoginPage.vue";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
@@ -32,9 +30,7 @@ const MISSING_TEXT =
   "This invitation is invalid, expired or was sent to another email.";
 
 const router = useRouter();
-const queryClient = useQueryClient();
 const session = useSession();
-const { clear: forgetEnvironment } = useActiveEnvironment();
 const invitationId = String(useRoute().params.id);
 
 const {
@@ -126,14 +122,7 @@ async function respond(accept: boolean): Promise<void> {
   }
 }
 
-async function signOut(): Promise<void> {
-  const { error } = await signOutRequest();
-  if (error) return;
-  forgetEnvironment();
-  abortWindowReads();
-  queryClient.clear();
-  session.value = null;
-}
+const signOut = useSignOut();
 </script>
 
 <template>

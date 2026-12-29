@@ -7,26 +7,12 @@
  * opened from the context bar.
  */
 import type { Shell } from "@/composables/useShell";
-import { useThemeToggle } from "@/composables/useThemeToggle";
-import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
-import { useSession } from "@/composables/useSession";
-import { abortWindowReads } from "@/composables/useWindowRead";
-import { signOut as signOutRequest } from "@/generated/api/sdk.gen";
-import { useQueryClient } from "@tanstack/vue-query";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { computed, ref, watch } from "vue";
 import { useStorage } from "@vueuse/core";
-import { toast } from "vue-sonner";
-import {
-  Check,
-  ChevronRight,
-  ChevronsUpDown,
-  LogOut,
-  Moon,
-  Sun,
-} from "@lucide/vue";
+import { ChevronRight } from "@lucide/vue";
 import {
   CollapsibleContent,
   CollapsibleRoot,
@@ -45,12 +31,10 @@ import {
 } from "@/lib/nav";
 import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import UserIdentity from "@/components/app/UserIdentity.vue";
+import UserMenuContent from "@/components/app/UserMenuContent.vue";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
@@ -74,12 +58,8 @@ const props = defineProps<{
   shell: Shell;
 }>();
 
-const session = useSession();
-const { clear: forgetEnvironment } = useActiveEnvironment();
 const { isMobile, setOpenMobile } = useSidebar();
 const route = useRoute();
-const router = useRouter();
-const queryClient = useQueryClient();
 // The sheet closes when a link is followed.
 watch(
   () => route.fullPath,
@@ -88,7 +68,6 @@ watch(
   },
 );
 
-const { isDark, toggle: toggleTheme } = useThemeToggle();
 const { can } = useOrgRole();
 /** The project pages the role may open. */
 const projectItems = computed(() =>
@@ -173,19 +152,6 @@ const activeSettings = computed(() =>
     (item) => item.id === props.shell.activeId.value,
   ),
 );
-
-async function signOut(): Promise<void> {
-  const { error } = await signOutRequest();
-  if (error) {
-    toast.error("Could not sign out. Please try again.");
-    return;
-  }
-  forgetEnvironment();
-  abortWindowReads();
-  queryClient.clear();
-  session.value = null;
-  await router.push("/login");
-}
 </script>
 
 <template>
@@ -383,63 +349,16 @@ async function signOut(): Promise<void> {
                   activeSettings !== undefined
                 "
               >
-                <Avatar class="size-5 shrink-0">
-                  <AvatarFallback class="text-[10px] uppercase">{{
-                    session?.user.email.slice(0, 1)
-                  }}</AvatarFallback>
-                </Avatar>
-                <span
-                  class="min-w-0 flex-1 truncate text-xs"
-                  data-testid="user-email"
-                  >{{ session?.user.email }}</span
-                >
-                <ChevronsUpDown class="ml-auto" />
+                <UserIdentity />
               </SidebarMenuButton>
             </DropdownMenuTrigger>
-            <DropdownMenuContent
+            <UserMenuContent
               side="top"
               align="start"
               class="w-(--reka-dropdown-menu-trigger-width) min-w-56"
-            >
-              <DropdownMenuItem
-                v-for="item in userMenuItems"
-                :key="item.id"
-                as-child
-                :data-testid="`nav-${item.id}`"
-              >
-                <RouterLink
-                  v-if="item.href.startsWith('/')"
-                  :to="item.href"
-                  :aria-current="
-                    item.id === shell.activeId.value ? 'page' : undefined
-                  "
-                  ><component :is="item.icon" />{{ item.label
-                  }}<Check
-                    v-if="item.id === shell.activeId.value"
-                    class="ml-auto"
-                /></RouterLink>
-                <a
-                  v-else
-                  :href="item.href"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  ><component :is="item.icon" />{{ item.label
-                  }}<span class="sr-only">(opens in a new tab)</span></a
-                >
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                data-testid="theme-menu-item"
-                @select="toggleTheme"
-              >
-                <Sun v-if="isDark" /><Moon v-else />{{
-                  isDark ? "Light theme" : "Dark theme"
-                }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem data-testid="sign-out" @select="signOut">
-                <LogOut />Sign out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
+              :items="userMenuItems"
+              :active-id="shell.activeId.value"
+            />
           </DropdownMenu>
         </SidebarMenuItem>
       </SidebarMenu>

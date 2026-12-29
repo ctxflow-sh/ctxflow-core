@@ -14,8 +14,10 @@ import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import BlockingBanner from "@/components/app/BlockingBanner.vue";
+import ConfirmEmailNotice from "@/components/app/ConfirmEmailNotice.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
+import SetupUserMenu from "@/components/app/SetupUserMenu.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import { Button } from "@/components/ui/button";
@@ -301,6 +303,10 @@ async function submitSetUp(): Promise<void> {
   <!-- Over the padding of the auth layout, so the banner is as wide as the window. -->
   <div class="-mx-4 flex min-w-0 flex-1 flex-col self-stretch">
     <BlockingBanner v-if="securityBanner" :item="securityBanner" :more="0" />
+    <!-- In the flow, under the banner, so it covers neither the banners nor the card. -->
+    <div v-if="!leaving" class="flex justify-end px-2 pt-2">
+      <SetupUserMenu />
+    </div>
     <div class="flex flex-1 items-center justify-center px-4">
       <div
         v-if="!leaving && wantsNew"
@@ -313,6 +319,7 @@ async function submitSetUp(): Promise<void> {
             Create your organization. Projects, members and keys live inside it.
           </p>
         </div>
+        <ConfirmEmailNotice class="mb-4" />
         <form class="space-y-3" @submit.prevent="submitOrganization">
           <Label for="org-name" class="sr-only">Organization name</Label>
           <Input
@@ -455,6 +462,8 @@ async function submitSetUp(): Promise<void> {
             </li>
           </ul>
         </div>
+
+        <ConfirmEmailNotice v-if="created === null" />
 
         <form
           v-if="created === null"

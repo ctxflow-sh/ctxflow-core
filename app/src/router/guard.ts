@@ -10,6 +10,8 @@ const OPEN_PATHS = new Set(["/forgot-password", "/reset-password"]);
 /** Pages that work with or without a session: the invitation page decides from what it finds. */
 const OPEN_PREFIXES = ["/accept-invitation/"];
 const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/", "/oauth/consent"];
+/** The pages of the user alone, matched whole: they work without an organization. */
+const ACCOUNT_PATHS = new Set(["/account", "/notifications"]);
 
 /**
  * Where the public sign-in pages send a visitor: `/login` and `/register` to `/setup` while the instance waits for
@@ -37,7 +39,7 @@ async function setupRedirect(
  * `?next` (or `/`). While the instance waits for its first administrator (`setupOpen`) `/login` is
  * `/setup`, and `/setup` is `/login` once it does not. `/accept-invitation/:id` serves a visitor with
  * or without a session. A signed-in user without an active organization is sent to `/onboarding` to
- * create one. The session is loaded again on every navigation.
+ * create one, except on `/account` and `/notifications`. The session is loaded again on every navigation.
  */
 export async function authGuard(
   to: RouteLocationNormalized,
@@ -66,6 +68,7 @@ export async function authGuard(
   const hasOrg = session.session.activeOrganizationId != null;
   // A deleted organization can be restored before the user has any active one.
   const orgOptional =
+    ACCOUNT_PATHS.has(to.path) ||
     NO_ORG_PATHS.some((p) => to.path.startsWith(p)) ||
     to.path.startsWith("/pending-organization/");
   if (!hasOrg && !orgOptional) return "/onboarding";
