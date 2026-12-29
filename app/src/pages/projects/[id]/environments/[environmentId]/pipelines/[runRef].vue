@@ -54,6 +54,7 @@ import {
   listPipelineRunItemsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import type { AnalyticsRunItem as RunItem } from "@/generated/api/types.gen";
+import { pipelineRunName } from "@/lib/pipeline-list";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -97,15 +98,7 @@ const {
 const failure = pageFailure(view, error);
 const failed = computed(() => error.value !== null && !isAbort(error.value));
 const name = computed(() =>
-  run.value === undefined
-    ? "Pipeline run"
-    : displayName({
-        kind: "pipeline",
-        sdkName: run.value.name,
-        stepNames: run.value.stepNames,
-        stepNameCount: run.value.stepNameCount,
-        startedAt: run.value.startedAt,
-      }).label,
+  run.value === undefined ? "Pipeline run" : pipelineRunName(run.value).label,
 );
 useTitle(() => `${name.value} · Pipelines · ctxflow`);
 

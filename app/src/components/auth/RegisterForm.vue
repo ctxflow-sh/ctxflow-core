@@ -12,10 +12,11 @@ import PasswordField from "@/components/auth/PasswordField.vue";
 import SocialButtons from "@/components/auth/SocialButtons.vue";
 import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
 import { Button } from "@/components/ui/button";
-import { focusId, useAccountFields } from "@/composables/useAccountFields";
+import { useAccountFields } from "@/composables/useAccountFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { useTermsCheck } from "@/composables/useTermsCheck";
 import { emailError } from "@/lib/validation";
 import { PASSWORD_MIN_LENGTH } from "#shared/instance";
 
@@ -111,7 +112,6 @@ const {
   emailInvalid,
   passwordInvalid,
   passwordLengthError,
-  termsWarning,
   creating,
   validate,
 } = useAccountFields(accepted, () => props.pending, props.initialEmail);
@@ -121,6 +121,11 @@ watch(
 );
 
 const termsRequired = computed(() => props.termsUrl !== "");
+const { termsWarning, ensureTerms } = useTermsCheck(
+  accepted,
+  () => termsRequired.value,
+  TERMS_ID,
+);
 
 /** The user went back from the "sent" message to the form (fields kept). */
 const backToForm = ref(false);
@@ -140,14 +145,6 @@ const errorMessage = computed(() => {
     ? ERROR_MESSAGES[props.error as RegisterErrorCode]
     : ERROR_MESSAGES.failed;
 });
-
-/** True when the terms are accepted (or not required); otherwise shows the warning and focuses the checkbox. */
-function ensureTerms(): boolean {
-  if (!termsRequired.value || accepted.value) return true;
-  termsWarning.value = true;
-  focusId(TERMS_ID);
-  return false;
-}
 
 function submit(): void {
   if (props.pending) return;

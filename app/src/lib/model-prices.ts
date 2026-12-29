@@ -1,5 +1,6 @@
 /** Model prices of a project: the providers by name, the day a price starts and where the prices are managed. */
 import type { ModelpricesListModelPriceBody as ListPrice } from "@/generated/api/types.gen";
+import { UTC_DATE } from "@/lib/format";
 import { MODEL_PRICES_SETTINGS_NAV, projectPath } from "@/lib/nav";
 
 /** Names of the providers as `gen_ai.provider.name` writes them. */
@@ -54,16 +55,9 @@ export function providerLabel(provider: string): string {
   return PROVIDER_LABELS[provider] ?? provider;
 }
 
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
 /** `1 Dec 2026`: a price starts at 00:00 UTC of a day, and is that day in every time zone. */
 export function priceDay(validFrom: string): string {
-  return DAY.format(new Date(validFrom));
+  return UTC_DATE.format(new Date(validFrom));
 }
 
 const FIRST_DAY = "2020-01-01";

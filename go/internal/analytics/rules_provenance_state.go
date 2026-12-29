@@ -27,19 +27,18 @@ import (
 // Comparable: both labels (v:) or both hashes (h:).
 
 const (
-	maxJudged      = 500
-	reasonNoRead   = "no_retrieval_time"
-	stateUnknown   = "unknown"
-	stateCurrent   = "current"
-	stateStale     = "stale"
-	reasonLatest   = "latest_at_read"
-	reasonNewer    = "newer_version"
-	reasonDeleted  = "deleted"
-	reasonNoVer    = "no_version"
-	reasonNotYet   = "not_written_before_read"
-	reasonUnclear  = "unclear_later_write"
-	versionPrefix  = "v:"
-	artifactPrefix = "artifact:"
+	maxJudged     = 500
+	reasonNoRead  = "no_retrieval_time"
+	stateUnknown  = "unknown"
+	stateCurrent  = "current"
+	stateStale    = "stale"
+	reasonLatest  = "latest_at_read"
+	reasonNewer   = "newer_version"
+	reasonDeleted = "deleted"
+	reasonNoVer   = "no_version"
+	reasonNotYet  = "not_written_before_read"
+	reasonUnclear = "unclear_later_write"
+	versionPrefix = "v:"
 )
 
 // stateNode is a version to judge: the artifact, the version key ("" for none) and its distance from the start.

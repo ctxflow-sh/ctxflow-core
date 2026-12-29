@@ -116,20 +116,9 @@ type (
 		ConnectionID string `path:"connectionId" minLength:"1" doc:"The connection: an id from listLlmConnections."`
 		Body         ConnectionPatchBody
 	}
-	listOutput       struct{ Body []ConnectionBody }
-	connectionOutput struct{ Body ConnectionBody }
-	testOutput       struct{ Body TestBody }
-	modelsOutput     struct{ Body ModelsBody }
-	emptyOutput      struct{}
+	testOutput  struct{ Body TestBody }
+	emptyOutput struct{}
 )
-
-// answer is the response with one connection, or the failure of the use case.
-func answer(c Connection, err error) (*connectionOutput, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &connectionOutput{Body: toBody(c)}, nil
-}
 
 const (
 	connectionsPath = "/projects/{projectId}/llm-connections"
@@ -137,12 +126,7 @@ const (
 	resource        = "llmConnection"
 )
 
-func operation(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
-	return api.Operation{
-		ID: id, Method: method, Path: path, Tags: []string{"Model connections"}, Summary: summary, Description: description,
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false}, Errors: errs,
-	}
-}
+var operation = api.ProjectOperations("Model connections")
 
 // Register declares the operations of the model connections on a.
 func Register(a *api.API, s *Service) {
@@ -153,32 +137,31 @@ func Register(a *api.API, s *Service) {
 }
 
 func registerRead(a *api.API, s *Service) {
+	list := func(ctx context.Context, c tenant.Context, in *listInput) ([]Connection, error) {
+		return s.List(ctx, c, in.ProjectID)
+	}
 	api.Register(a, operation("listLlmConnections", http.MethodGet, connectionsPath, "Model connections of a project",
 		"Oldest first. A key is never returned.", apierr.NotFound).
 		Columns("id", "name", "provider", "baseUrl", "keyLast4", "keyState", "lastUsedAt"),
-		guard.Can(resource, "read"), func(ctx context.Context, t guard.Tenant, in *listInput) (*listOutput, error) {
-			rows, err := s.List(ctx, tenant.From(t), in.ProjectID)
-			if err != nil {
-				return nil, err
-			}
-			return &listOutput{Body: slicesx.Map(rows, toBody)}, nil
-		})
+		guard.Can(resource, "read"), api.RespondList(list, toBody))
 }
 
 func registerChanges(a *api.API, s *Service) {
+	add := func(ctx context.Context, c tenant.Context, in *createInput) (Connection, error) {
+		return s.Create(ctx, c, in.ProjectID, NewConnection{
+			Name: in.Body.Name, Provider: llm.Provider(in.Body.Provider), BaseURL: in.Body.BaseURL, APIKey: in.Body.APIKey,
+		})
+	}
 	api.Register(a, operation("createLlmConnection", http.MethodPost, connectionsPath, "Add a model connection",
 		"409 `CONFLICT` when the name is in use. Owner and admin.", apierr.NotFound, apierr.Conflict),
-		guard.Can(resource, "configure"), func(ctx context.Context, t guard.Tenant, in *createInput) (*connectionOutput, error) {
-			return answer(s.Create(ctx, tenant.From(t), in.ProjectID, NewConnection{
-				Name: in.Body.Name, Provider: llm.Provider(in.Body.Provider), BaseURL: in.Body.BaseURL, APIKey: in.Body.APIKey,
-			}))
-		})
+		guard.Can(resource, "configure"), api.Respond(add, toBody))
+	change := func(ctx context.Context, c tenant.Context, in *updateInput) (Connection, error) {
+		return s.Update(ctx, c, in.ProjectID, in.ConnectionID,
+			Patch{Name: in.Body.Name, BaseURL: in.Body.BaseURL, APIKey: in.Body.APIKey})
+	}
 	api.Register(a, operation("updateLlmConnection", http.MethodPatch, connectionPathT, "Change a model connection",
 		"Name, base URL and key. A new base URL needs the key in the same request. Owner and admin.", apierr.NotFound, apierr.Conflict),
-		guard.Can(resource, "configure"), func(ctx context.Context, t guard.Tenant, in *updateInput) (*connectionOutput, error) {
-			return answer(s.Update(ctx, tenant.From(t), in.ProjectID, in.ConnectionID,
-				Patch{Name: in.Body.Name, BaseURL: in.Body.BaseURL, APIKey: in.Body.APIKey}))
-		})
+		guard.Can(resource, "configure"), api.Respond(change, toBody))
 }
 
 // registerUse declares the delete and the test of a connection.
@@ -205,20 +188,13 @@ func registerUse(a *api.API, s *Service) {
 		})
 }
 
-// answerModels is the response with the models of a connection, or the failure of the use case.
-func answerModels(list ModelList, err error) (*modelsOutput, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &modelsOutput{Body: toModels(list)}, nil
-}
-
 // registerModels declares the list of models of a connection, for those who can launch a judge run.
 func registerModels(a *api.API, s *Service) {
+	list := func(ctx context.Context, c tenant.Context, in *connectionPath) (ModelList, error) {
+		return s.Models(ctx, c, in.ProjectID, in.ConnectionID)
+	}
 	api.Register(a, operation("listLlmConnectionModels", http.MethodGet, connectionPathT+"/models", "Models of a connection",
 		"The models the provider lists, asked now. A failed read is a 200 with `failure`; 429 `RATE_LIMITED` at "+
 			"`model_lists.per_day`. Those who can launch a run.", apierr.NotFound, apierr.RateLimited),
-		guard.Can("evaluator", "run"), func(ctx context.Context, t guard.Tenant, in *connectionPath) (*modelsOutput, error) {
-			return answerModels(s.Models(ctx, tenant.From(t), in.ProjectID, in.ConnectionID))
-		})
+		guard.Can("evaluator", "run"), api.Respond(list, toModels))
 }

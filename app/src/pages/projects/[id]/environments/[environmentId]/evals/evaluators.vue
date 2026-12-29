@@ -29,9 +29,8 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useEvaluatorRights } from "@/composables/useEvaluatorRights";
 import { usePersonName } from "@/composables/usePersonName";
 import { useUrlCursor } from "@/composables/useUrlCursor";
-import { formatDateTime } from "@/lib/format";
+import { formatCount, formatDateTime } from "@/lib/format";
 import {
-  formatCount,
   isLive,
   isSettling,
   judgeField,

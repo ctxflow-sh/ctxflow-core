@@ -28,7 +28,7 @@ func readError(what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// projectionLag says whether the span projection of the chain has reached its ledger head. Read only.
+// projectionReady says whether the span projection of the chain has reached its ledger head. Read only.
 func projectionReady(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
 	row, err := New(db.Q(tx)).ProjectionState(ctx, ProjectionStateParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
@@ -340,7 +340,7 @@ func walkMatched(ctx context.Context, tx db.TenantTx, env db.Environment, plan P
 	return timeOf(r.EdgeAt), int(r.Traces), nil
 }
 
-// traceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.
+// readTraceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.
 func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef string) (Summary, bool, error) {
 	r, err := New(db.Q(tx)).TraceSummary(ctx, TraceSummaryParams{
 		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
@@ -354,7 +354,7 @@ func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, t
 	return traceCols(r).summary(), true, nil
 }
 
-// traceSpans reads the latest version of the spans of a trace by span id: only spanRef, or every span but it, or all.
+// readTraceSpans reads the latest version of the spans of a trace by span id: only spanRef, or every span but it, or all.
 func readTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef, spanRef string, only, without bool, maxRows int32) ([]SpanSummary, error) {
 	rows, err := New(db.Q(tx)).TraceSpans(ctx, TraceSpansParams{
 		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
@@ -436,7 +436,7 @@ func loadTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 	return out, nil
 }
 
-// pipelineNames are the names of the pipelines the spans of a trace name, by pipeline ref.
+// readPipelineNames are the names of the pipelines the spans of a trace name, by pipeline ref.
 func readPipelineNames(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (map[string]string, error) {
 	rows, err := New(db.Q(tx)).PipelineNames(ctx, PipelineNamesParams{
 		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: traceID,

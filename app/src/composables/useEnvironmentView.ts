@@ -20,6 +20,7 @@ import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { readCookie, writeCookie } from "@/lib/cookie";
 import { errorStatus, isNotFound, ApiError } from "@/lib/errors";
 import { environmentKeysPath, environmentPath } from "@/lib/nav";
+import { omitParams } from "@/lib/route-query";
 import {
   DEFAULT_RANGE_PRESET,
   fromDateInput,
@@ -335,16 +336,15 @@ export function useEnvironmentView(options: { anySpan?: boolean } = {}) {
 
   /** The URL query without the range, the cursors and the trails: what a new range starts from. */
   function queryWithoutRange(): Record<string, unknown> {
-    return Object.fromEntries(
-      Object.entries(route.query).filter(
-        ([key]) =>
-          key !== "range" &&
-          key !== "from" &&
-          key !== "to" &&
-          key !== "cursor" &&
-          !key.endsWith("_trail") &&
-          !key.endsWith("cursor"),
-      ),
+    return omitParams(
+      route.query,
+      (key) =>
+        key === "range" ||
+        key === "from" ||
+        key === "to" ||
+        key === "cursor" ||
+        key.endsWith("_trail") ||
+        key.endsWith("cursor"),
     );
   }
 

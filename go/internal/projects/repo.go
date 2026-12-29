@@ -3,11 +3,11 @@ package projects
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -27,13 +27,7 @@ func list(ctx context.Context, tx db.TenantTx, tenantID, onlyProjectID string) (
 // find returns one project of the tenant, or a NOT_FOUND domain error.
 func find(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (Project, error) {
 	p, err := New(db.Q(tx)).GetProject(ctx, GetProjectParams{TenantID: tenantID, ID: projectID})
-	if errors.Is(err, db.ErrNoRows) {
-		return Project{}, apierr.NewNotFound(notFoundMessage)
-	}
-	if err != nil {
-		return Project{}, fmt.Errorf("get project: %w", err)
-	}
-	return p, nil
+	return lookup.Or(p, err, "get project", apierr.NewNotFound(notFoundMessage))
 }
 
 // notFoundMessage is the message of the 404 of a project.
@@ -112,13 +106,7 @@ func insertEnvironments(ctx context.Context, tx db.TenantTx, tenantID, projectID
 // rename renames a project; NOT_FOUND when it does not exist.
 func rename(ctx context.Context, tx db.TenantTx, tenantID, projectID, name string) (Project, error) {
 	p, err := New(db.Q(tx)).RenameProject(ctx, RenameProjectParams{TenantID: tenantID, ID: projectID, Name: name})
-	if errors.Is(err, db.ErrNoRows) {
-		return Project{}, apierr.NewNotFound(notFoundMessage)
-	}
-	if err != nil {
-		return Project{}, fmt.Errorf("rename project: %w", err)
-	}
-	return p, nil
+	return lookup.Or(p, err, "rename project", apierr.NewNotFound(notFoundMessage))
 }
 
 // updateSettings applies a patch of the text settings; NOT_FOUND when the project does not exist.
@@ -126,11 +114,5 @@ func updateSettings(ctx context.Context, tx db.TenantTx, tenantID, projectID str
 	row, err := New(db.Q(tx)).UpdateProjectSettings(ctx, UpdateProjectSettingsParams{
 		TenantID: tenantID, ID: projectID, StoreText: patch.StoreText, TextRetentionDays: wire.Int32Ptr(patch.TextRetentionDays),
 	})
-	if errors.Is(err, db.ErrNoRows) {
-		return UpdateProjectSettingsRow{}, apierr.NewNotFound(notFoundMessage)
-	}
-	if err != nil {
-		return UpdateProjectSettingsRow{}, fmt.Errorf("update project settings: %w", err)
-	}
-	return row, nil
+	return lookup.Or(row, err, "update project settings", apierr.NewNotFound(notFoundMessage))
 }

@@ -82,7 +82,7 @@ func loadAgentTurns(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 }
 
 // loadCallReadings is the model calls received in the window [from, to): in total, per UTC day, per provider and model,
-// and per provider, model and day. With groupBy (groupByAgent or groupByService) they also come per group and per group
+// and per provider, model and day. With groupBy (groupByAgent or "service") they also come per group and per group
 // and day. The window starts no earlier than the retention floor.
 func loadCallReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, groupBy string) ([]callReading, error) {
 	var rows []ModelCallFiguresRow

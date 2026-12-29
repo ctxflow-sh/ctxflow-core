@@ -10,6 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -78,14 +79,7 @@ type ClientInfo struct {
 }
 
 func (c ClientInfo) ptrs() (*string, *string) {
-	var ip, ua *string
-	if c.IP != "" {
-		ip = &c.IP
-	}
-	if c.UserAgent != "" {
-		ua = &c.UserAgent
-	}
-	return ip, ua
+	return ptrx.NilIfZero(c.IP), ptrx.NilIfZero(c.UserAgent)
 }
 
 func (s *Accounts) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {

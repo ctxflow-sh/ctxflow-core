@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  SCORE_SOURCES,
-  type ScoreFilterValue,
+  BOUNDS_HINT,
+  boundsInvalid,
   LIKE_OPTIONS,
   parseBound,
+  SCORE_SOURCES,
   SOURCE_OPTIONS,
+  type ScoreFilterValue,
 } from "@/lib/scores";
 import type { EvalsFieldBody } from "@/generated/api/types.gen";
 
@@ -54,13 +56,10 @@ const fieldOptions = computed(() => [
   })),
 ]);
 
-const invalid = computed(() => {
-  if (type.value !== "number") return false;
-  const min = parseBound(draft.value.min);
-  const max = parseBound(draft.value.max);
-  if (min === undefined || max === undefined) return true;
-  return min !== null && max !== null && min > max;
-});
+const invalid = computed(
+  () =>
+    type.value === "number" && boundsInvalid(draft.value.min, draft.value.max),
+);
 
 function apply(): void {
   if (invalid.value) return;
@@ -153,7 +152,7 @@ function onEnter(event: KeyboardEvent): void {
         </div>
       </div>
       <p v-if="invalid" role="alert" class="text-xs text-destructive">
-        Give numbers from 0 to 1, the first not above the second.
+        {{ BOUNDS_HINT }}
       </p>
     </template>
     <div class="flex gap-2">

@@ -26,17 +26,19 @@ import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { formatDateTime } from "@/lib/format";
 import {
+  BOUNDS_HINT,
+  boundsInvalid,
+  LIKE_OPTIONS,
+  parseBound,
+  parseScoreFilter,
   SCORE_FILTER_KEYS,
   SCORE_SOURCES,
-  parseScoreFilter,
   scoreAuthor,
   scoreFilterParams,
   scoreFilterQuery,
   scoreValueText,
-  type ScoreFilterValue,
-  LIKE_OPTIONS,
-  parseBound,
   SOURCE_OPTIONS,
+  type ScoreFilterValue,
 } from "@/lib/scores";
 import {
   CARD_BODY,
@@ -138,12 +140,7 @@ watch(
   },
   { immediate: true },
 );
-const invalid = computed(() => {
-  const min = parseBound(from.value);
-  const max = parseBound(to.value);
-  if (min === undefined || max === undefined) return true;
-  return min !== null && max !== null && min > max;
-});
+const invalid = computed(() => boundsInvalid(from.value, to.value));
 function applyBounds(): void {
   const min = parseBound(from.value);
   const max = parseBound(to.value);
@@ -263,7 +260,7 @@ defineExpose({ focus: () => heading.value?.focus() });
         />
       </div>
       <p v-if="invalid" role="alert" class="text-xs text-destructive">
-        Give numbers from 0 to 1, the first not above the second.
+        {{ BOUNDS_HINT }}
       </p>
       <p class="ml-auto flex flex-wrap items-baseline gap-x-2 text-sm">
         <RouterLink

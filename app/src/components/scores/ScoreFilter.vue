@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/popover";
 import { SOURCE_LABELS, type ScoreFilterValue } from "@/lib/scores";
 import { listScoreConfigsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { FILTER_BUTTON } from "@/lib/chip";
 
 const props = defineProps<{
   projectId: string;
@@ -71,9 +72,6 @@ async function removeChip(): Promise<void> {
     .find((b) => b.offsetParent !== null)
     ?.focus();
 }
-
-const BUTTON =
-  "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 </script>
 
 <template>
@@ -98,7 +96,7 @@ const BUTTON =
       <PopoverTrigger as-child>
         <button
           type="button"
-          :class="[BUTTON, 'max-md:hidden']"
+          :class="[FILTER_BUTTON, 'max-md:hidden']"
           data-testid="score-filter-open"
         >
           Score<ChevronDown class="size-3.5" aria-hidden="true" />

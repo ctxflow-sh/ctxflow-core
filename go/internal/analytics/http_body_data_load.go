@@ -77,11 +77,7 @@ func stepLoadBody(s StepLoad) StepLoadBody {
 }
 
 func stepsFigureBody(f Figure[[]StepLoad]) FigureBody[[]StepLoadBody] {
-	var rows *[]StepLoadBody
-	if f.Value != nil {
-		rows = new(slicesx.Map(*f.Value, stepLoadBody))
-	}
-	return figureBody(Figure[[]StepLoadBody]{Status: f.Status, Value: rows, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath})
+	return figureBody(mapFigure(f, func(steps []StepLoad) []StepLoadBody { return slicesx.Map(steps, stepLoadBody) }))
 }
 
 func pipelineMetricsBody(r Range, p PipelineLoad) PipelineMetricsBody {

@@ -9,7 +9,7 @@ import ScoresEmpty from "@/components/scores/ScoresEmpty.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDate } from "@/lib/format";
+import { DAY_MS, formatDate } from "@/lib/format";
 import { listScoresOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
@@ -23,7 +23,6 @@ const emit = defineEmits<{
   show: [from: string, to: string];
 }>();
 
-const DAY_MS = 86_400_000;
 /** The newest score of the last year (a list reads at most 366 days). */
 const newest = useQuery(
   listScoresOptions({

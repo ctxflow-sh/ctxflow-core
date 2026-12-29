@@ -3,7 +3,7 @@
  * Work on one annotation queue (route `/evals/queues/:queueId`): the list of its conversations, the chat of the
  * one that is open and the annotation beside it. The scores of others can be consulted once the person finishes it.
  */
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/vue-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/vue-query";
 import { useEventListener, useTitle } from "@vueuse/core";
 import { computed, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -21,31 +21,22 @@ import { provideAnnotationDrafts } from "@/composables/useAnnotationDrafts";
 import { useChat, type ChatSource } from "@/composables/useChat";
 import { useKeptText } from "@/composables/useKeptText";
 import { useLeaveWarning } from "@/composables/useLeaveWarning";
-import { useRereadScores } from "@/composables/useRereadScores";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { usePersonName } from "@/composables/usePersonName";
 import { useQueueConversation } from "@/composables/useQueueConversation";
+import { useQueueMoves } from "@/composables/useQueueMoves";
 import { useSession } from "@/composables/useSession";
-import { errorMessage, errorStatus } from "@/lib/errors";
-import { isNotHeld, shortTrace } from "@/lib/queues";
-import { saveDraft } from "@/lib/save-draft";
-import { isNoReply, NO_REPLY, timeLimit, within } from "@/lib/time-limit";
+import { cursorPages } from "@/lib/cursor-pages";
+import { shortTrace } from "@/lib/queues";
 import {
   listAnnotationQueueConversationsInfiniteQueryKey,
   listAnnotationQueuesOptions,
-  listScoreConfigsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import {
-  completeAnnotationQueueConversation,
-  listAnnotationQueueConversations,
-  releaseAnnotationQueueConversation,
-  skipAnnotationQueueConversation,
-} from "@/generated/api/sdk.gen";
+import { listAnnotationQueueConversations } from "@/generated/api/sdk.gen";
 import type {
   EvalsQueueBody as Queue,
   EvalsQueueConversationBody as Conversation,
-  ConversationsOutputBody,
 } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
@@ -90,27 +81,15 @@ const deleted = computed(
 
 const list = useInfiniteQuery({
   queryKey: listAnnotationQueueConversationsInfiniteQueryKey({ path }),
-  queryFn: async ({
-    pageParam,
-    signal,
-  }: {
-    pageParam: string | undefined;
-    signal: AbortSignal;
-  }) =>
-    (
-      await listAnnotationQueueConversations({
-        path,
-        query: {
-          limit: 50,
-          ...(pageParam === undefined ? {} : { cursor: pageParam }),
-        },
-        signal,
-        throwOnError: true,
-      })
-    ).data,
-  initialPageParam: undefined as string | undefined,
-  getNextPageParam: (last: ConversationsOutputBody) =>
-    last.nextCursor ?? undefined,
+  ...cursorPages(async (at, signal) => {
+    const { data } = await listAnnotationQueueConversations({
+      path,
+      query: { limit: 50, ...at },
+      signal,
+      throwOnError: true,
+    });
+    return data;
+  }),
   refetchOnMount: "always",
 });
 const rows = computed(
@@ -139,24 +118,13 @@ const canWork = computed(
     !nothingToAsk.value,
 );
 
-const {
-  wanted,
-  phase,
-  conversation,
-  held,
-  failure,
-  lost,
-  open,
-  next,
-  released,
-  ended,
-  readAgain,
-} = useQueueConversation({
+const work = useQueueConversation({
   path,
   ready: () => role.value !== null && found.value !== undefined,
   canWork: () => canWork.value,
   changed: refresh,
 });
+const { wanted, phase, conversation, held, failure, lost, open, next } = work;
 useTitle(() => `${queue.value?.name ?? "Queue"} · ctxflow`);
 
 const mine = computed(
@@ -209,21 +177,8 @@ const targets = computed(() => {
     ...(ref == null ? [] : [ref]),
   ];
 });
-const unsaved = (): boolean =>
-  drafts.touched().some((key) => targets.value.includes(key));
 
 const workspace = ref<InstanceType<typeof ChatWorkspace> | null>(null);
-const notice = ref("");
-const moveFailure = ref("");
-watch(wanted, () => (moveFailure.value = ""));
-
-const configs = useQuery(
-  listScoreConfigsOptions({ path: { projectId: env.projectId } }),
-);
-const reread = useRereadScores({
-  projectId: env.projectId,
-  environmentId: env.environmentId,
-});
 const kept = useKeptText({
   projectId: env.projectId,
   drafts,
@@ -240,183 +195,30 @@ const kept = useKeptText({
   },
 });
 
-/**
- * Saves what is typed on the conversation and its answers, before it is closed. What was saved is told in
- * `saved`, one entry per answer or conversation, also when a later one fails.
- */
-async function saveAll(saved: string[]): Promise<void> {
-  const all = configs.data.value ?? (await configs.refetch()).data ?? [];
-  const noText = chat.head.value?.storeText === false;
-  const asked = all.filter(
-    (f) => f.archivedAt === null && (!noText || f.valueType !== "text"),
-  );
-  const open = [...answerable.value, conversation.value?.conversationRef];
-  try {
-    for (const key of drafts.touched().filter((k) => open.includes(k))) {
-      const ofConversation = key === conversation.value?.conversationRef;
-      const draft = drafts.of(key);
-      draft.failed = undefined;
-      const done = await saveDraft({
-        path: { projectId: env.projectId, environmentId: env.environmentId },
-        target: ofConversation ? { conversationRef: key } : { traceId: key },
-        draft,
-        fields: asked.filter((f) =>
-          ofConversation
-            ? f.appliesTo === "conversation" && f.annotatable
-            : fieldIds.value.includes(f.id),
-        ),
-        author: userId.value,
-        noText,
-      }).catch((e: unknown) => {
-        const noReply = isNoReply(e);
-        draft.failed = {
-          message: noReply ? NO_REPLY : errorMessage(e, "Could not save."),
-          noReply,
-        };
-        throw e;
-      });
-      if (done.names.length > 0)
-        saved.push(
-          `${kept.nameOf(key).split(",")[0]}: ${done.names.join(", ")}`,
-        );
-      if (done.commentDropped)
-        notice.value =
-          "A comment was not kept: this project does not store text.";
-    }
-  } finally {
-    // The forms show what the server now has.
-    await reread();
-  }
-}
-
-const sentence = (text: string): string =>
-  /[.!?]$/.test(text) ? text : `${text}.`;
-
-const nameOf = (key: string): string => kept.nameOf(key).split(",")[0] ?? "";
-
-/** What of these targets was not saved, and what got no reply. */
-function unsent(keys: readonly string[]): string {
-  const noReply = keys.filter((k) => drafts.of(k).failed?.noReply === true);
-  const refused = keys.filter((k) => !noReply.includes(k));
-  return [
-    refused.length > 0 ? `Not saved: ${refused.map(nameOf).join("; ")}.` : "",
-    noReply.length > 0
-      ? `No reply: ${noReply.map(nameOf).join("; ")} (it may or may not have been saved).`
-      : "",
-  ]
-    .filter((part) => part !== "")
-    .join(" ");
-}
-
-/** What is true of each value after a move that did not happen. */
-function outcome(saved: readonly string[]): string {
-  const left = drafts.touched().filter((k) => targets.value.includes(k));
-  return [saved.length > 0 ? `Saved: ${saved.join("; ")}.` : "", unsent(left)]
-    .filter((part) => part !== "")
-    .join(" ");
-}
-
-type Move = "done" | "skip" | "release";
-const MOVES: Record<Move, typeof skipAnnotationQueueConversation> = {
-  done: completeAnnotationQueueConversation,
-  skip: skipAnnotationQueueConversation,
-  release: releaseAnnotationQueueConversation,
-};
-const move = useMutation({
-  // Offline too it is sent, and ends: a paused request would block the page.
-  networkMode: "always",
-  mutationFn: async (input: { move: Move; conversationId: string }) => {
-    await MOVES[input.move]({
-      path: { ...path, conversationId: input.conversationId },
-      signal: timeLimit(),
-      throwOnError: true,
-    });
-  },
+const {
+  notice,
+  moveFailure,
+  busy,
+  movable,
+  asked,
+  askOpen,
+  DISCARD,
+  ask,
+  confirmMove,
+} = useQueueMoves({
+  path,
+  work,
+  drafts,
+  chat,
+  kept,
+  fieldIds: () => fieldIds.value,
+  answerable: () => answerable.value,
+  targets: () => targets.value,
+  canWork: () => canWork.value,
+  refetchQueue: () => queues.refetch(),
+  refresh,
+  closing: () => (arriving = true),
 });
-const saving = ref(false);
-const busy = computed(() => saving.value || move.isPending.value);
-const movable = computed(
-  () => held.value && canWork.value && !busy.value && !lost.value,
-);
-/** The move that waits for the person to accept losing what cannot be saved. */
-const asked = ref<{ move: Move; id: string } | null>(null);
-const askOpen = computed({
-  get: () => asked.value !== null,
-  set: (isOpen) => {
-    if (!isOpen) asked.value = null;
-  },
-});
-watch(wanted, () => (asked.value = null));
-const DISCARD: Record<Move, { title: string; text: string; label: string }> = {
-  done: {
-    title: "Finish this conversation?",
-    text: "Some of what you wrote cannot be saved (a comment needs a value) and is lost.",
-    label: "Finish",
-  },
-  skip: {
-    title: "Skip this conversation?",
-    text: "What you wrote and did not save is lost.",
-    label: "Skip",
-  },
-  release: {
-    title: "Release this conversation?",
-    text: "What you wrote is not saved. It stays only while this page is open, if the conversation comes to you again.",
-    label: "Release",
-  },
-};
-
-async function apply(
-  wantedMove: Move,
-  id: string,
-  saved: readonly string[] = [],
-): Promise<void> {
-  moveFailure.value = "";
-  try {
-    await move.mutateAsync({ move: wantedMove, conversationId: id });
-  } catch (e) {
-    if (conversation.value?.id !== id) return;
-    if (isNotHeld(e)) lost.value = true;
-    moveFailure.value = [
-      isNoReply(e)
-        ? NO_REPLY
-        : `${sentence(errorMessage(e, "Could not do that."))} The conversation is not closed.`,
-      outcome(saved),
-    ].join(" ");
-    // The queue can be archived or deleted by now: what the page says must follow.
-    await within(queues.refetch());
-    if (errorStatus(e) === 409 && canWork.value) await within(sayPending(id));
-    return;
-  }
-  if (conversation.value?.id !== id) return void refresh();
-  arriving = true;
-  // What the person accepted to lose is gone; a release keeps it for when it comes back.
-  if (wantedMove !== "release") targets.value.forEach(drafts.discard);
-  ended();
-  notice.value = {
-    done: "Done. Open it in the list to compare under All scores and history.",
-    skip: "Skipped.",
-    release: "Released. The conversation is free again.",
-  }[wantedMove];
-  if (wantedMove === "release") released();
-  else await next();
-  await refresh();
-}
-
-/** A move was refused: reads the conversation again and says which answers still wait. */
-async function sayPending(id: string): Promise<void> {
-  const row = await readAgain(id);
-  if (row === undefined || row.pending === 0) return;
-  await reread();
-  const waiting = row.turns
-    .filter((t) => t.status === "pending")
-    .map((t) => chat.turns.value.find((c) => c.traceId === t.traceId)?.seq);
-  const which = waiting.every((seq) => seq !== undefined)
-    ? ` (answer ${waiting.join(", ")})`
-    : "";
-  moveFailure.value = `${moveFailure.value} Still pending: ${row.pending} ${
-    row.pending === 1 ? "answer" : "answers"
-  }${which}. Reserve the conversation again to annotate what is new or was freed.`;
-}
 
 /** The area of the conversation: after a move the focus goes there, as the button that had it is gone. */
 const stage = ref<HTMLElement | null>(null);
@@ -430,47 +232,6 @@ watch(
   },
   { flush: "post" },
 );
-
-/** Done saves what is typed first; every move asks before it leaves something behind. */
-async function ask(wantedMove: Move): Promise<void> {
-  const id = conversation.value?.id;
-  if (id === undefined || !movable.value) return;
-  notice.value = "";
-  moveFailure.value = "";
-  const saved: string[] = [];
-  // With nothing to wait for or to save, the buttons stay as they are and keep the focus.
-  saving.value = wantedMove === "done" || drafts.writing();
-  try {
-    // What is on its way can change what the move records: it is waited for.
-    const failed = (await drafts.settled()).filter((key) =>
-      targets.value.includes(key),
-    );
-    if (conversation.value?.id !== id) return;
-    if (failed.length > 0) {
-      moveFailure.value = `${unsent(failed)} The conversation is not closed.`;
-      return;
-    }
-    if (wantedMove === "done") await saveAll(saved);
-  } catch (e) {
-    moveFailure.value = [
-      `${sentence(isNoReply(e) ? NO_REPLY : errorMessage(e, "Could not save."))} The conversation is not closed.`,
-      outcome(saved),
-    ].join(" ");
-    void queues.refetch();
-    return;
-  } finally {
-    saving.value = false;
-  }
-  if (conversation.value?.id !== id) return;
-  if (unsaved()) asked.value = { move: wantedMove, id };
-  else await apply(wantedMove, id, saved);
-}
-function confirmMove(): void {
-  const waiting = asked.value;
-  asked.value = null;
-  if (waiting === null || conversation.value?.id !== waiting.id) return;
-  void apply(waiting.move, waiting.id);
-}
 
 /** After the reservation ran out: takes the same conversation again, keeping what was written. */
 async function reserveAgain(): Promise<void> {

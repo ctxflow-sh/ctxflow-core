@@ -49,16 +49,7 @@ func (s *Service) ReadTurns(ctx context.Context, tx db.TenantTx, env db.Environm
 
 // turnOfKey is the turn a key names: the one of its span, or the first of its trace.
 func turnOfKey(traces map[string]*DetailTrace, key evals.TurnKey) (TurnView, bool) {
-	t, ok := traces[key.TraceID]
-	if !ok {
-		return TurnView{}, false
-	}
-	for _, v := range turnViewsOf(t) {
-		if key.SpanID == "" || v.SpanID == key.SpanID {
-			return v, true
-		}
-	}
-	return TurnView{}, false
+	return firstTurnView(traces, key.TraceID, func(id string) bool { return key.SpanID == "" || id == key.SpanID })
 }
 
 // partOf is a shown text as a judge takes it: whole, or why it is missing.

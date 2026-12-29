@@ -1,14 +1,9 @@
 package analytics
 
-import (
-	"context"
-	"time"
+import "time"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-)
-
-// The contract between the lineage engine and the readers that use it (omissions, metrics, health). This file is the
-// agreed seam: the engine replaces the bodies, the names, fields and signatures stay.
+// The types the lineage engine shares with its readers (omissions, metrics, health, turn detail): the slice and the
+// aggregate of stale context, and the retrieved items it judges with their verdicts.
 
 // StaleContextScope is a slice of the environment: a window on the arrival of the tool spans (nil means unbounded) and an agent.
 type StaleContextScope struct {
@@ -82,16 +77,6 @@ type StaleContextAggregate struct {
 	StaleTurns []string
 }
 
-// staleContextAggregate is the stale context of the retrieved items of the slice, one per (turn, item), the turn being the trace.
-func staleContextAggregate(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, opts StaleContextOptions) (StaleContextAggregate, error) {
-	return aggregateStaleContext(ctx, tx, env, scope, opts, nil)
-}
-
-// staleContextAvailability is why stale context cannot be shown in the scope, or nil when some retrieved item has a known state.
-func staleContextAvailability(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope) (*unavailability, error) {
-	return availabilityOfStaleContext(ctx, tx, env, scope)
-}
-
 // LineageItem is a retrieved item as the engine judges it.
 type LineageItem struct {
 	Kind       string
@@ -159,9 +144,4 @@ type EvaluatedItem struct {
 	Verdict Verdict
 	// Latest is the newest source event of its source (context, not a verdict); nil when the source was never observed.
 	Latest *SourceEvent
-}
-
-// evaluateItems is the verdicts of the items, with the events read once for all of them.
-func evaluateItems(ctx context.Context, tx db.TenantTx, env db.Environment, items []LineageItem) ([]EvaluatedItem, error) {
-	return evaluateWith(ctx, tx, env, items, nil)
 }

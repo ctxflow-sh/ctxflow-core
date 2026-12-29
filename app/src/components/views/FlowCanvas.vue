@@ -49,7 +49,9 @@ import {
   watch,
 } from "vue";
 import { RouterLink } from "vue-router";
+import { DIRECTIONS, neighbour, type Stop } from "@/lib/canvas-keys";
 import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
+import { overlaySpot, type Box } from "@/lib/canvas-overlay";
 import { DOTTED_DASH } from "@/lib/graph-style";
 import {
   CANVAS_INSETS,
@@ -63,6 +65,7 @@ import {
   type PlacedNode,
 } from "@/lib/graph-canvas";
 import "@xyflow/vue/dist/base.css";
+import "./flow-canvas.css";
 
 const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
   height: undefined,
@@ -90,8 +93,8 @@ defineSlots<FlowCanvasSlots<N, E>>();
 
 /** The tag of a node: an anchor with a destination, a button when it acts, else a labelled image. */
 const TAGS = { link: RouterLink, button: "button", div: "div" } as const;
-function tagOf(node: N): keyof typeof TAGS {
-  if (props.hrefOf?.(node) !== undefined) return "link";
+function tagOf(node: N, href: string | undefined): keyof typeof TAGS {
+  if (href !== undefined) return "link";
   return props.pressable(node) ? "button" : "div";
 }
 
@@ -107,10 +110,8 @@ const PRO_OPTIONS: ProOptions = { hideAttribution: true };
 const DRAG_THRESHOLD = 4;
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2;
-/** Size of an arrowhead (its length) and the gap an overlay keeps from the label it is anchored to, in canvas pixels / pixels. */
+/** Size of an arrowhead (its length), in canvas pixels. */
 const ARROW = 9;
-const OVERLAY_GAP = 16;
-const OVERLAY_MARGIN = 8;
 /** Height of the canvas when its parent gives none and no `height` range is set. */
 const DEFAULT_MIN_HEIGHT = 320;
 /** The minimap: its size and the gap to the corner of the box, in pixels. */
@@ -560,11 +561,6 @@ const absoluteById = computed(
 );
 
 /** What the keys move between: the nodes (their centres) and, when pressable, the edges (their middles). */
-interface Stop {
-  key: string;
-  x: number;
-  y: number;
-}
 const stops = computed<Stop[]>(() => {
   const out: Stop[] = [];
   for (const p of sorted.value) {
@@ -653,29 +649,6 @@ const focusNode = (id: string): Promise<void> => focusKey(id);
 const focusEdge = (id: string): Promise<void> => focusKey(edgeKeyOf(id));
 defineExpose({ focusNode, focusEdge, fit: (): void => fit() });
 
-const DIRECTIONS: Record<string, [number, number]> = {
-  ArrowRight: [1, 0],
-  ArrowLeft: [-1, 0],
-  ArrowDown: [0, 1],
-  ArrowUp: [0, -1],
-};
-/** The nearest stop in the direction of the key, favouring the one in line with the current. */
-function neighbour(from: Stop, [dx, dy]: [number, number]): string | null {
-  let best: string | null = null;
-  let bestScore = Infinity;
-  for (const t of stops.value) {
-    const ax = t.x - from.x;
-    const ay = t.y - from.y;
-    const along = ax * dx + ay * dy;
-    const across = Math.abs(ax * dy) + Math.abs(ay * dx);
-    const score = along + 2 * across;
-    if (t.key !== from.key && along > 1 && score < bestScore) {
-      best = t.key;
-      bestScore = score;
-    }
-  }
-  return best;
-}
 function onKey(e: KeyboardEvent): void {
   // The overlay is a panel of its own: its keys are not the graph's.
   if (e.target instanceof Element && e.target.closest(".fc-overlay")) return;
@@ -686,7 +659,7 @@ function onKey(e: KeyboardEvent): void {
   if (e.key === "Home") next = all[0]?.node.id;
   else if (e.key === "End") next = all.at(-1)?.node.id;
   else if (here !== undefined && e.key in DIRECTIONS) {
-    next = neighbour(here, DIRECTIONS[e.key] ?? [0, 0]);
+    next = neighbour(stops.value, here, DIRECTIONS[e.key] ?? [0, 0]);
   }
   if (next === null || next === undefined) return;
   e.preventDefault();
@@ -713,6 +686,29 @@ function lineOf(
   const grabbed =
     dragging.value.has(p.edge.from) || dragging.value.has(p.edge.to);
   return (grabbed ? getSmoothStepPath : getBezierPath)(positions)[0];
+}
+
+/** A node as the template reads it: its place and where it leads. */
+function nodeView(
+  id: string,
+): (PlacedNode<N> & { href: string | undefined }) | undefined {
+  const p = placedById.value.get(id);
+  return p === undefined ? undefined : { ...p, href: props.hrefOf?.(p.node) };
+}
+/** An edge as the template reads it: as drawn now, with its line, whether it is a button and whether it fades in. */
+function edgeView(id: string, positions: Parameters<typeof getBezierPath>[0]) {
+  const p = drawnById(id);
+  if (p === undefined) return undefined;
+  const { edge } = p;
+  return {
+    ...p,
+    pressable: edgePressable(edge),
+    appearing:
+      fresh.value.has(edge.to) ||
+      fresh.value.has(edge.from) ||
+      settled.value.has(edge.id),
+    line: lineOf(p, positions),
+  };
 }
 
 /** Tab or a click puts the focus on a stop out of view: the box never scrolls itself, the canvas pans to it. */
@@ -751,89 +747,31 @@ const overlayAnchor = computed(() => {
 });
 const overlayBox = ref<HTMLElement | null>(null);
 const { width: overlayW, height: overlayH } = useElementSize(overlayBox);
-/** Half the width of an edge button: the side placements start past it, so the overlay never covers its anchor. */
-const OVERLAY_SIDE = 56;
-interface Spot {
-  left: number;
-  top: number;
-  maxHeight: number;
+/** The cards of the graph, at their places on the canvas (the boxes that hold others are not cards). */
+function cardBoxes(): Box[] {
+  return sorted.value.flatMap((p) => {
+    const at = absoluteById.value.get(p.node.id);
+    return p.container || at === undefined
+      ? []
+      : [{ x: at.x, y: at.y, width: p.width, height: p.height }];
+  });
 }
-/** Area of the cards of the graph (at screen scale) that a box of `w` x `h` at `at` covers. */
-function coveredBy(at: Spot, w: number, h: number): number {
-  const view = current.value;
-  const hh = Math.min(h, at.maxHeight);
-  let area = 0;
-  for (const p of sorted.value) {
-    const abs = absoluteById.value.get(p.node.id);
-    if (p.container || abs === undefined) continue;
-    const x = view.x + abs.x * view.zoom;
-    const y = view.y + abs.y * view.zoom;
-    const dx =
-      Math.min(at.left + w, x + p.width * view.zoom) - Math.max(at.left, x);
-    const dy =
-      Math.min(at.top + hh, y + p.height * view.zoom) - Math.max(at.top, y);
-    if (dx > 0 && dy > 0) area += dx * dy;
-  }
-  return area;
-}
-/** The places the overlay (`w` x `h`) may take around its anchor at (`sx`, `sy`): below, above, right and left of it, inside the canvas. */
-function overlaySpots(sx: number, sy: number, w: number, h: number): Spot[] {
-  const bottom = roomHeight.value - CANVAS_INSETS.bottom;
-  const across = (x: number): number =>
-    Math.min(
-      Math.max(x, OVERLAY_MARGIN),
-      Math.max(room.value - w - OVERLAY_MARGIN, OVERLAY_MARGIN),
-    );
-  const tall = bottom - OVERLAY_MARGIN;
-  const middle = Math.min(
-    Math.max(sy - h / 2, OVERLAY_MARGIN),
-    Math.max(bottom - Math.min(h, tall), OVERLAY_MARGIN),
-  );
-  const roomAbove = sy - OVERLAY_GAP - OVERLAY_MARGIN;
-  const spots: Spot[] = [
-    {
-      left: across(sx - w / 2),
-      top: sy + OVERLAY_GAP,
-      maxHeight: bottom - sy - OVERLAY_GAP,
-    },
-    {
-      left: across(sx - w / 2),
-      top: Math.max(sy - OVERLAY_GAP - Math.min(h, roomAbove), OVERLAY_MARGIN),
-      maxHeight: roomAbove,
-    },
-    { left: across(sx + OVERLAY_SIDE), top: middle, maxHeight: tall },
-    { left: across(sx - OVERLAY_SIDE - w), top: middle, maxHeight: tall },
-  ];
-  // A spot the canvas pushed back over the anchor, or with no room to read, is no spot.
-  const clear = (c: Spot): boolean =>
-    c.maxHeight >= 120 &&
-    (c.top >= sy + OVERLAY_GAP / 2 ||
-      c.top + Math.min(h, c.maxHeight) <= sy - OVERLAY_GAP / 2 ||
-      c.left >= sx + OVERLAY_SIDE ||
-      c.left + w <= sx - OVERLAY_SIDE);
-  return spots.filter(clear);
-}
-/** The overlay takes the side of its anchor where it covers the fewest cards; it never covers its anchor, and scrolls when the room is short. */
 const overlayStyle = computed(() => {
   const anchor = overlayAnchor.value;
   if (anchor === null) return {};
-  const view = current.value;
-  const sx = view.x + anchor.x * view.zoom;
-  const sy = view.y + anchor.y * view.zoom;
   const w = overlayW.value;
-  const h = overlayH.value;
-  const cost = (c: Spot): number =>
-    coveredBy(c, w, h) + Math.max(0, h - c.maxHeight) * w;
-  const ranked = overlaySpots(sx, sy, w, h).sort((p, q) => cost(p) - cost(q));
-  const best = ranked[0] ?? {
-    left: Math.max(sx - w / 2, OVERLAY_MARGIN),
-    top: sy + OVERLAY_GAP,
-    maxHeight: 120,
-  };
+  const spot = overlaySpot({
+    anchor,
+    view: current.value,
+    cards: cardBoxes(),
+    room: room.value,
+    height: roomHeight.value,
+    size: { width: w, height: overlayH.value },
+  });
   const visibility: "visible" | "hidden" = w > 0 ? "visible" : "hidden";
   return {
-    transform: `translate(${best.left}px, ${best.top}px)`,
-    maxHeight: `${Math.max(best.maxHeight, 120)}px`,
+    transform: `translate(${spot.left}px, ${spot.top}px)`,
+    maxHeight: `${spot.maxHeight}px`,
     visibility,
   };
 });
@@ -854,7 +792,7 @@ function arrowPath(
   return `M${bx - a.dy * wing} ${by + a.dx * wing} L${a.x} ${a.y} L${bx + a.dy * wing} ${by - a.dx * wing}`;
 }
 
-/** The minimap colours come from the theme (see the style block). */
+/** The minimap colours come from the theme (see `flow-canvas.css`). */
 const MINIMAP_NODE_CLASS = (n: Node): string =>
   placedById.value.get(n.id)?.container ? "fc-mini-container" : "fc-mini-node";
 </script>
@@ -970,7 +908,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       </Controls>
 
       <template #node-canvas="{ id }">
-        <template v-for="p in [placedById.get(id)]" :key="p?.node.id">
+        <template v-for="p in [nodeView(id)]" :key="p?.node.id">
           <template v-if="p">
             <Handle
               type="target"
@@ -978,12 +916,10 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               class="fc-handle"
             />
             <component
-              :is="TAGS[tagOf(p.node)]"
-              :to="hrefOf?.(p.node)"
+              :is="TAGS[tagOf(p.node, p.href)]"
+              :to="p.href"
               :type="
-                hrefOf?.(p.node) === undefined && pressable(p.node)
-                  ? 'button'
-                  : undefined
+                p.href === undefined && pressable(p.node) ? 'button' : undefined
               "
               :tabindex="tabOf(p.node.id)"
               :role="pressable(p.node) ? undefined : 'img'"
@@ -1009,7 +945,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               :data-container="p.container ? 'true' : undefined"
               :data-dim="dimmed(p.node.id, 'nodes') ? 'true' : undefined"
               v-bind="nodeAttrs?.(p.node)"
-              @click="hrefOf?.(p.node) === undefined && $emit('press', p.node)"
+              @click="p.href === undefined && $emit('press', p.node)"
             >
               <slot
                 name="node"
@@ -1037,20 +973,23 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
           targetPosition,
         }"
       >
-        <template v-for="p in [drawnById(id)]" :key="p?.edge.id">
+        <template
+          v-for="p in [
+            edgeView(id, {
+              sourceX,
+              sourceY,
+              targetX,
+              targetY,
+              sourcePosition,
+              targetPosition,
+            }),
+          ]"
+          :key="p?.edge.id"
+        >
           <template v-if="p">
             <path
-              v-if="edgePressable(p.edge)"
-              :d="
-                lineOf(p, {
-                  sourceX,
-                  sourceY,
-                  targetX,
-                  targetY,
-                  sourcePosition,
-                  targetPosition,
-                })
-              "
+              v-if="p.pressable"
+              :d="p.line"
               fill="none"
               stroke="transparent"
               stroke-width="14"
@@ -1061,16 +1000,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
             />
             <path
               :ref="measure"
-              :d="
-                lineOf(p, {
-                  sourceX,
-                  sourceY,
-                  targetX,
-                  targetY,
-                  sourcePosition,
-                  targetPosition,
-                })
-              "
+              :d="p.line"
               fill="none"
               stroke-width="2"
               :class="[
@@ -1079,11 +1009,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 p.edge.dotted ? 'fc-dotted' : '',
                 dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
                 lit(p.edge.id) ? 'fc-lit' : '',
-                fresh.has(p.edge.to) ||
-                fresh.has(p.edge.from) ||
-                settled.has(p.edge.id)
-                  ? 'fc-appear-fade'
-                  : '',
+                p.appearing ? 'fc-appear-fade' : '',
               ]"
               :style="{ '--c': p.column }"
               data-testid="graph-edge"
@@ -1106,27 +1032,21 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               :data-from="p.edge.from"
               :data-to="p.edge.to"
             />
-            <EdgeLabelRenderer
-              v-if="p.edge.label !== null || edgePressable(p.edge)"
-            >
+            <EdgeLabelRenderer v-if="p.edge.label !== null || p.pressable">
               <component
-                :is="edgePressable(p.edge) ? 'button' : 'span'"
-                :type="edgePressable(p.edge) ? 'button' : undefined"
+                :is="p.pressable ? 'button' : 'span'"
+                :type="p.pressable ? 'button' : undefined"
                 :class="[
                   'fc-label absolute rounded bg-card text-xs whitespace-nowrap',
-                  edgePressable(p.edge)
+                  p.pressable
                     ? 'pointer-events-auto cursor-pointer border border-border outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
                     : 'pointer-events-none',
-                  edgePressable(p.edge) && p.edge.label === null
+                  p.pressable && p.edge.label === null
                     ? 'size-3 rounded-full p-0'
                     : 'px-1',
                   labelClass,
                   dimmed(p.edge.id, 'edges') ? 'opacity-70' : '',
-                  fresh.has(p.edge.to) ||
-                  fresh.has(p.edge.from) ||
-                  settled.has(p.edge.id)
-                    ? 'fc-appear-fade'
-                    : '',
+                  p.appearing ? 'fc-appear-fade' : '',
                 ]"
                 :style="{
                   transform: `translate(-50%, -50%) translate(${
@@ -1134,25 +1054,21 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                   }px, ${p.my ?? (sourceY + targetY) / 2}px)`,
                   '--c': p.column,
                 }"
-                :aria-label="
-                  edgePressable(p.edge) ? edgeName(p.edge) : undefined
-                "
+                :aria-label="p.pressable ? edgeName(p.edge) : undefined"
                 :aria-expanded="
-                  edgePressable(p.edge) ? edgeExpandedOf?.(p.edge) : undefined
+                  p.pressable ? edgeExpandedOf?.(p.edge) : undefined
                 "
                 :tabindex="
-                  edgePressable(p.edge)
-                    ? tabOf(edgeKeyOf(p.edge.id))
-                    : undefined
+                  p.pressable ? tabOf(edgeKeyOf(p.edge.id)) : undefined
                 "
-                :data-edge-id="edgePressable(p.edge) ? p.edge.id : undefined"
-                :aria-hidden="edgePressable(p.edge) ? undefined : 'true'"
+                :data-edge-id="p.pressable ? p.edge.id : undefined"
+                :aria-hidden="p.pressable ? undefined : 'true'"
                 :data-testid="
                   p.edge.label === null
                     ? 'graph-edge-button'
                     : 'graph-edge-label'
                 "
-                @click="edgePressable(p.edge) && $emit('pressEdge', p.edge)"
+                @click="p.pressable && $emit('pressEdge', p.edge)"
                 >{{ p.edge.label }}</component
               >
             </EdgeLabelRenderer>
@@ -1179,241 +1095,3 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     </div>
   </div>
 </template>
-
-<style>
-/* The library's own look is replaced by the theme tokens of the app: its default colours are neutral greys that do not match the app's surfaces. */
-.fc-root {
-  --xy-background-color: transparent;
-  --xy-background-pattern-color: color-mix(
-    in srgb,
-    var(--muted-foreground) 30%,
-    transparent
-  );
-}
-.fc-root .vue-flow {
-  background: transparent;
-}
-.fc-root .vue-flow__pane {
-  cursor: grab;
-}
-/* Inside a page a vertical swipe on the canvas scrolls the page; a sideways swipe and a pinch move the canvas. */
-.fc-root.fc-scrolls-page .vue-flow__pane {
-  touch-action: pan-y !important;
-}
-.fc-root .vue-flow__pane.dragging {
-  cursor: grabbing;
-}
-/* The graph library turns pointer events off for nodes it does not drag or select; ours are the real controls. */
-.fc-root .fc-node {
-  pointer-events: auto;
-}
-/* A container lets the pointer through its empty body (to pan the canvas); its header content stays live. */
-.fc-root .fc-container {
-  pointer-events: none;
-}
-.fc-root .fc-container > * {
-  pointer-events: auto;
-}
-.fc-root .fc-handle {
-  opacity: 0;
-  pointer-events: none;
-}
-.fc-root .fc-edge {
-  stroke-linecap: butt;
-}
-/* The arrowhead: a chevron in the colour of its edge, not dashed, a little thicker while the edge is lit. */
-.fc-root .fc-arrow {
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-  transition: opacity var(--fc-highlight) ease-out;
-}
-.fc-root .fc-arrow.fc-lit {
-  stroke-width: 3;
-}
-/* The labels sit above every edge: the library draws the edges of nested nodes at z-index 2, and a label under its line is struck through and cannot be pressed. */
-.fc-root .vue-flow__edgelabel-renderer {
-  z-index: 10;
-}
-.fc-root .fc-edge.fc-dotted {
-  stroke-dasharray: var(--fc-dotted-dash);
-  stroke-linecap: round;
-}
-.fc-root .fc-container {
-  border-style: dashed;
-}
-
-.fc-root .vue-flow__controls {
-  box-shadow: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 0.5rem);
-  overflow: hidden;
-}
-.fc-root .vue-flow__controls-button {
-  background: var(--card);
-  border-bottom: 1px solid var(--border);
-  color: var(--foreground);
-  fill: currentColor;
-}
-.fc-root .vue-flow__controls-button svg {
-  fill: none;
-}
-.fc-root .vue-flow__controls-button:hover {
-  background: var(--accent);
-}
-.fc-root .vue-flow__controls-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-.fc-root .vue-flow__minimap {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 0.5rem);
-  overflow: hidden;
-}
-.fc-root .vue-flow__minimap-mask {
-  fill: color-mix(in srgb, var(--background) 70%, transparent);
-}
-.fc-root .vue-flow__minimap-node.fc-mini-node {
-  fill: var(--muted-foreground);
-  stroke: none;
-}
-.fc-root .vue-flow__minimap-node.fc-mini-container {
-  fill: none;
-  stroke: var(--muted-foreground);
-  stroke-opacity: 0.6;
-  stroke-width: 2;
-}
-
-/*
- * Motion. Only opacity, transform, stroke and colour move; never a layout property, and no script
- * runs per frame. The durations are the variables of `lib/canvas-motion.ts`. While the viewport
- * is dragged or zoomed (`fc-moving`) every transition and the moving dash pause, so a big graph
- * stays smooth. No `will-change` is left on the nodes.
- */
-.fc-root .fc-node {
-  transition:
-    opacity var(--fc-highlight) ease-out,
-    background-color var(--fc-hover) ease-out,
-    border-color var(--fc-hover) ease-out,
-    box-shadow var(--fc-hover) ease-out,
-    color var(--fc-hover) ease-out;
-}
-.fc-root .fc-edge {
-  transition:
-    opacity var(--fc-highlight) ease-out,
-    stroke var(--fc-highlight) ease-out,
-    stroke-width var(--fc-hover) ease-out;
-}
-.fc-root .fc-label {
-  transition: opacity var(--fc-highlight) ease-out;
-}
-.fc-root .fc-hit:hover + .fc-edge {
-  stroke-width: 3.5;
-}
-.fc-root .fc-hit ~ .fc-edge {
-  pointer-events: none;
-}
-/* A node that appears after the first layout (a group opens): fade and scale in. */
-.fc-root .fc-appear {
-  animation: fc-appear var(--fc-appear) ease-out backwards;
-}
-/* The highlighted path: a thicker line with a slow moving dash, only on these edges. */
-.fc-root .fc-edge.fc-lit {
-  stroke-width: 3;
-  stroke-dasharray: 8 6;
-  animation: fc-flow 0.9s linear infinite;
-}
-.fc-root.fc-moving .fc-node,
-.fc-root.fc-moving .fc-edge,
-.fc-root.fc-moving .fc-label {
-  transition: none;
-}
-.fc-root.fc-moving .fc-edge.fc-lit {
-  animation-play-state: paused;
-}
-
-/* A quick entrance for the whole graph (a page that opts in with `fc-enter`): one fade and scale, no stagger. */
-.fc-enter .fc-flow {
-  animation: fc-enter 0.18s ease-out backwards;
-}
-@keyframes fc-enter {
-  from {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-}
-
-/* One entrance on mount, 1.2 s at most: edges draw column by column, nodes fade in, stale pulses once. */
-.lg-animating .fc-edge:not(.fc-dotted) {
-  stroke-dasharray: var(--len, 2000);
-  animation: fc-draw 0.4s ease-out backwards;
-  animation-delay: calc(var(--c) * 0.14s);
-}
-.lg-animating .fc-dotted,
-.lg-animating .fc-label {
-  animation: fc-fade 0.4s ease-out backwards;
-  animation-delay: calc(var(--c) * 0.14s + 0.1s);
-}
-.lg-animating .fc-node {
-  animation: fc-in 0.3s ease-out backwards;
-  animation-delay: calc(var(--c) * 0.14s + 0.05s + var(--i) * 0.015s);
-}
-.lg-animating .fc-node[data-state="stale"] {
-  animation:
-    fc-in 0.3s ease-out backwards,
-    fc-pulse 0.45s ease-out 1;
-  animation-delay: calc(var(--c) * 0.14s + 0.05s + var(--i) * 0.015s), 0.7s;
-}
-@keyframes fc-appear {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-}
-/* The edges of a node that appears fade in with it. */
-.fc-root .fc-appear-fade {
-  animation: fc-fade var(--fc-appear) ease-out backwards;
-}
-@keyframes fc-flow {
-  to {
-    stroke-dashoffset: -14;
-  }
-}
-@keyframes fc-draw {
-  from {
-    stroke-dashoffset: var(--len, 2000);
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes fc-fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes fc-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-@keyframes fc-pulse {
-  40% {
-    transform: scale(1.05);
-  }
-}
-
-/* The durations are 0 through the variables; the animations are off. */
-@media (prefers-reduced-motion: reduce) {
-  .fc-enter .fc-flow,
-  .fc-root .fc-node,
-  .fc-root .fc-edge,
-  .fc-root .fc-label {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-</style>

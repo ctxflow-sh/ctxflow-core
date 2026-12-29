@@ -251,7 +251,7 @@ func chatTurnOf(environmentID string, w turnWant, f turnFound, items []shownItem
 	v := w.view
 	out := ChatTurnFields{
 		TurnRef: v.Ref, TraceID: v.TraceID, TraceRef: wire.StableRef(environmentID, v.TraceID),
-		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt),
+		StartedAt: wire.ISOPtr(v.Turn.StartedAt), EndedAt: wire.ISOPtr(v.Turn.EndedAt), Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt),
 		Model: v.Turn.Model, Question: chatText(show.question(f.prompt), chatMessageRunes),
 		Answer: chatText(show.answer(f.answer), chatMessageRunes), Thinking: chatText(show.thinking(f.thinking), chatThinkingRunes),
 		ToolCalls: []ChatToolCall{}, ToolCallsTruncated: len(w.every) > maxTextCalls, Chunks: make([]ChatChunk, len(items)), ChunksTruncated: w.context.cut,

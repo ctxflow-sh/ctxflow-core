@@ -2,9 +2,11 @@ package analytics
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -24,12 +26,8 @@ type OmissionQuery struct {
 }
 
 // window is the window of the reads: from raised to the retention floor.
-func (q OmissionQuery) window(env db.Environment) omissionWindow {
-	w := omissionWindow{From: env.RaiseToFloor(q.From), To: q.To}
-	if q.Agent != "" {
-		w.Agent = &q.Agent
-	}
-	return w
+func (q OmissionQuery) window(env db.Environment) agentWindow {
+	return agentWindowOf(env, q.From, q.To, q.Agent)
 }
 
 // scopeStaleContext is why stale context cannot be shown for `stale_context` in the scope: nil when it was not asked for, the signals are
@@ -38,7 +36,7 @@ func scopeStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if !wanted || !staleRequirementsMet(present) {
 		return nil, nil
 	}
-	return staleContextAvailability(ctx, tx, env, scope)
+	return availabilityOfStaleContext(ctx, tx, env, scope)
 }
 
 // loadKindReasons is why each kind is unavailable, from the signals and the retrieval probe of the environment.
@@ -69,11 +67,11 @@ func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 	var stale *StaleContextAggregate
 	var staleWhy *unavailability
 	if staleRequirementsMet(present) {
-		agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &w.From, To: &w.To, Agent: w.Agent}, StaleContextOptions{})
+		agg, err := aggregateStaleContext(ctx, tx, env, StaleContextScope{From: &w.From, To: &w.To, Agent: w.Agent}, StaleContextOptions{}, nil)
 		if err != nil {
 			return OmissionSummary{}, err
 		}
-		stale, staleWhy = &agg, staleContextUnavailableOf(agg.Coverage)
+		stale, staleWhy = &agg, staleContextUnavailable(agg.Coverage)
 	}
 	reasons, err := loadKindReasons(ctx, tx, env, present, staleWhy)
 	if err != nil {
@@ -86,16 +84,12 @@ func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 	if stale != nil {
 		counts["stale_context"] = stale.Stale
 	}
-	var agent *string
-	if q.Agent != "" {
-		agent = &q.Agent
-	}
-	return omissionSummaryOf(env.EnvironmentID, q.FromText, q.ToText, agent, reasons, counts, stale), nil
+	return omissionSummaryOf(env.EnvironmentID, q.FromText, q.ToText, ptrx.NilIfZero(q.Agent), reasons, counts, stale), nil
 }
 
 // sliceCounts is the omissions per kind (high confidence) over the turns of the slice, in SQL. stale_context is not
 // here: it needs the lineage of every item.
-func sliceCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, kinds []string) (map[string]int, error) {
+func sliceCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, kinds []string) (map[string]int, error) {
 	out := map[string]int{}
 	var wanted []string
 	for _, k := range kinds {
@@ -170,9 +164,9 @@ func listOmissions(ctx context.Context, tx db.TenantTx, env db.Environment, q Om
 // wantedOf is the candidate turns the available kinds look for.
 func wantedOf(kinds []string) wantedKinds {
 	return wantedKinds{
-		NoRetrieval: hasString(kinds, "no_retrieval"),
-		Failed:      hasString(kinds, "tool_failed") || hasString(kinds, "retrieval_failed"),
-		Stale:       hasString(kinds, "stale_context"),
+		NoRetrieval: slices.Contains(kinds, "no_retrieval"),
+		Failed:      slices.Contains(kinds, "tool_failed") || slices.Contains(kinds, "retrieval_failed"),
+		Stale:       slices.Contains(kinds, "stale_context"),
 	}
 }
 
@@ -181,7 +175,7 @@ type omissionScan struct {
 	tx    db.TenantTx
 	env   db.Environment
 	q     OmissionQuery
-	w     omissionWindow
+	w     agentWindow
 	kinds []string
 	want  wantedKinds
 	after *omissionPosition
@@ -294,7 +288,7 @@ func (s *omissionScan) readSlice(ctx context.Context, slice omissionSlice, first
 		tail := cands[len(cands)-1]
 		if s.scans >= maxScans {
 			// Budget spent inside a slice: the cursor is the last turn read, with no row after it.
-			s.resume = &omissionPosition{At: tail.At, Trace: tail.TraceID, Turn: valueOr(tail.TurnSpan, ""), Kind: noTime}
+			s.resume = &omissionPosition{At: tail.At, Trace: tail.TraceID, Turn: textOr(tail.TurnSpan, ""), Kind: noTime}
 			return nil
 		}
 		keyset = keysetAfter(tail, tail.At)
@@ -328,7 +322,7 @@ func (s *omissionScan) scanUndated(ctx context.Context) error {
 
 // keysetAfter is the keyset that continues strictly after a candidate.
 func keysetAfter(tail omissionCandidate, at *string) *omissionKeyset {
-	return &omissionKeyset{At: at, Trace: tail.TraceID, Turn: valueOr(tail.TurnSpan, ""), Strict: true}
+	return &omissionKeyset{At: at, Trace: tail.TraceID, Turn: textOr(tail.TurnSpan, ""), Strict: true}
 }
 
 // candidates reads one batch of candidate turns and adds their omissions to the page. The statement joins CTEs that the
@@ -347,16 +341,7 @@ func (s *omissionScan) candidates(ctx context.Context, traces []string, slice om
 
 // turnOfCandidate is the labelled turn a candidate names: its turn span, or the first turn of a synthesized one.
 func turnOfCandidate(traces map[string]*DetailTrace, c omissionCandidate) (TurnView, bool) {
-	t, ok := traces[c.TraceID]
-	if !ok {
-		return TurnView{}, false
-	}
-	for _, v := range turnViewsOf(t) {
-		if c.TurnSpan == nil || v.SpanID == *c.TurnSpan {
-			return v, true
-		}
-	}
-	return TurnView{}, false
+	return firstTurnView(traces, c.TraceID, func(id string) bool { return c.TurnSpan == nil || id == *c.TurnSpan })
 }
 
 // take reads the turns of the candidates and adds their omissions to the page. The turns arrive newest first, so the

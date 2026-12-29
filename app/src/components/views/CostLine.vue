@@ -7,7 +7,7 @@ import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import type { AnalyticsCostLine } from "@/generated/api/types.gen";
 import TokensGuideLink from "@/components/views/TokensGuideLink.vue";
-import { plural } from "@/lib/format";
+import { formatCount, plural } from "@/lib/format";
 import {
   NO_LIST_YET,
   lacksPrice,
@@ -26,7 +26,6 @@ const props = defineProps<{
   canConfigure: boolean | null;
 }>();
 
-const fmt = new Intl.NumberFormat("en-GB");
 const route = useRoute();
 
 const heading = computed(() => {
@@ -85,7 +84,7 @@ const source = computed(() => {
   const tier =
     price.aboveInputTokens === null
       ? ""
-      : ` for calls above ${fmt.format(price.aboveInputTokens)} input tokens`;
+      : ` for calls above ${formatCount(price.aboveInputTokens)} input tokens`;
   const checked =
     price.checkedAt === null ? "" : `, checked ${priceDay(price.checkedAt)}`;
   return `${of} price${tier}${checked}`;
@@ -104,7 +103,7 @@ const unpriced = computed(() => {
     case "no_price":
       return {
         label: "No price",
-        text: `${fmt.format(tokensIn)} input and ${fmt.format(tokensOut)} output tokens.`,
+        text: `${formatCount(tokensIn)} input and ${formatCount(tokensOut)} output tokens.`,
       };
     case "no_tokens":
       return {
@@ -119,7 +118,7 @@ const unpriced = computed(() => {
     case "inconsistent_tokens":
       return {
         label: "Tokens do not add up",
-        text: `${fmt.format(tokensCacheRead + tokensCacheWrite)} cached tokens are more than ${fmt.format(tokensIn)} input tokens.`,
+        text: `${formatCount(tokensCacheRead + tokensCacheWrite)} cached tokens are more than ${formatCount(tokensIn)} input tokens.`,
       };
     case "several_models":
       return {
@@ -192,7 +191,7 @@ const LINK =
           <tr v-for="row in rows" :key="row.kind" class="align-top">
             <td class="text-left text-muted-foreground">{{ row.kind }}</td>
             <td class="pl-2 text-muted-foreground">
-              {{ fmt.format(row.tokens) }}
+              {{ formatCount(row.tokens) }}
             </td>
             <td class="pl-2 text-muted-foreground">
               × {{ formatPrice(row.price) }}

@@ -15,13 +15,13 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
-// The conversation and turn pages.: a
-// conversation is the conversation label of the spans that carry its key, a turn is what the per-trace labelling finds.
+// The conversation and turn pages: a conversation is the conversation label of the spans that carry its key, a turn is
+// what the per-trace labelling finds.
 
 // noRetrievalReason is why a kind that needs retrieval calls is unavailable when the environment has none.
 const noRetrievalReason = "Needs retrieval calls: none recorded in this environment"
 
-// omissionSpec is what a kind needs: the signals, and whether it needs a retrieval call in the environment.
+// omissionSpecs is what each kind needs: the signals, and whether it needs a retrieval call in the environment.
 var omissionSpecs = map[string]struct {
 	requires       []Signal
 	needsRetrieval bool
@@ -32,7 +32,7 @@ var omissionSpecs = map[string]struct {
 	"stale_context":    {[]Signal{SignalRetrievalIDs, SignalSourceReads}, false},
 }
 
-// omissionKinds are the kinds the environment can compute and those it cannot, with their reason.
+// kindSet is the kinds the environment can compute and those it cannot, with their reason.
 type kindSet struct {
 	Available   map[string]bool
 	Unavailable []UnavailableOmissionKind
@@ -600,7 +600,7 @@ func turnRowOf(v TurnView, seq *int, counts OmissionCounts, book modelprices.Boo
 	return TurnRow{
 		Cost: costOfTurn(v, book),
 		ID:   v.Ref, Ref: v.Ref, ConversationRef: v.ConversationRef, Seq: seq, TraceID: v.TraceID,
-		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), TokensIn: v.Turn.TokensIn, TokensOut: v.Turn.TokensOut,
+		StartedAt: wire.ISOPtr(v.Turn.StartedAt), EndedAt: wire.ISOPtr(v.Turn.EndedAt), TokensIn: v.Turn.TokensIn, TokensOut: v.Turn.TokensOut,
 		Model: v.Turn.Model, Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt), OmissionsByKind: counts,
 	}
 }

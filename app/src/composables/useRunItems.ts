@@ -2,10 +2,8 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import { listPipelineRunItemsInfiniteQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
 import { listPipelineRunItems } from "@/generated/api/sdk.gen";
-import type {
-  AnalyticsRunItem as RunItem,
-  AnalyticsRunItemsPage as RunItemsPage,
-} from "@/generated/api/types.gen";
+import type { AnalyticsRunItem as RunItem } from "@/generated/api/types.gen";
+import { cursorPages } from "@/lib/cursor-pages";
 
 /** Items per page of the list under the graph. */
 const PAGE = 50;
@@ -40,26 +38,15 @@ export function useRunItems(
       };
       return {
         queryKey: listPipelineRunItemsInfiniteQueryKey(request),
-        queryFn: async ({
-          pageParam,
-          signal,
-        }: {
-          pageParam: string | undefined;
-          signal: AbortSignal;
-        }) =>
-          (
-            await listPipelineRunItems({
-              path: request.path,
-              query: {
-                ...request.query,
-                ...(pageParam === undefined ? {} : { cursor: pageParam }),
-              },
-              signal,
-              throwOnError: true,
-            })
-          ).data,
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (last: RunItemsPage) => last.nextCursor ?? undefined,
+        ...cursorPages(async (at, signal) => {
+          const { data } = await listPipelineRunItems({
+            path: request.path,
+            query: { ...request.query, ...at },
+            signal,
+            throwOnError: true,
+          });
+          return data;
+        }),
         enabled: toValue(enabled),
         // A new filter keeps the rows and kind chips on screen until its own page arrives: the chip the
         // reader pressed (and holds the focus) is not unmounted, and the table does not flash.

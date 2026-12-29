@@ -14,12 +14,11 @@ type project struct {
 	days int32
 }
 
-// cut is an environment with a ledger retention, its days and the highest seq of its ledger to delete.
+// cut is an environment with a ledger retention and the highest seq of its ledger to delete.
 type cut struct {
 	projectID     string
 	environmentID string
 	upTo          int64
-	days          int32
 }
 
 func readTenantIDs(ctx context.Context, tx db.Unscoped) ([]string, error) {
@@ -144,7 +143,7 @@ func readDueCuts(ctx context.Context, tx db.TenantTx, tenantID string) ([]cut, e
 			return nil, fmt.Errorf("find the ledger cut: %w", err)
 		}
 		if row.Due || row.OldScores {
-			out = append(out, cut{projectID: e.ProjectID, environmentID: e.ID, upTo: row.CutSeq, days: *e.LedgerRetentionDays})
+			out = append(out, cut{projectID: e.ProjectID, environmentID: e.ID, upTo: row.CutSeq})
 		}
 	}
 	return out, nil

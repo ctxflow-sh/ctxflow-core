@@ -6,9 +6,8 @@
 import type { RouteLocationRaw } from "vue-router";
 import type { DrillDown } from "@/composables/useDrillDownLinks";
 import type { Figure } from "@/lib/figure";
-import { displayName } from "#shared/display-name";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
-import { NOT_THROUGH_HINT } from "./pipeline-list";
+import { NOT_THROUGH_HINT, pipelineRunName } from "./pipeline-list";
 import { ledgerTo } from "./trace-links";
 import type { StateTone } from "./state-tone";
 import type {
@@ -260,19 +259,21 @@ function receivedTile(received: ReceivedSignals, links: KpiLinks): Kpi {
   };
 }
 
-/** The groups of the data side. */
-export function dataGroups(
-  data: HealthData,
-  links: KpiLinks,
-  received: ReceivedSignals,
-): KpiGroup[] {
-  const { range, pathOf } = links;
-  const to = (segment: string, query: Record<string, string> = {}) => ({
+/** A link to a view of the environment over the range of the page. */
+const viewLink =
+  ({ range, pathOf }: KpiLinks) =>
+  (segment: string, query: Record<string, string> = {}) => ({
     path: pathOf(segment),
     query: { ...range, ...query },
   });
-  const { ingest, pipelines, artifacts } = data;
 
+/** What arrives from the agent and the ingestion, with the rejected keys under it. */
+function ingestGroup(
+  ingest: HealthData["ingest"],
+  links: KpiLinks,
+  received: ReceivedSignals,
+): KpiGroup {
+  const to = viewLink(links);
   const rejections: KpiLine[] = (ingest.rejections.value ?? []).map((r) => ({
     id: r.keyId,
     tone: "failed",
@@ -281,201 +282,209 @@ export function dataGroups(
     when: formatDateTime(r.at),
     to: links.keysHref,
   }));
-  const lastRuns = pipelines.lastRuns.value;
-  const kinds = artifacts.created.value?.byKind ?? [];
+  return {
+    id: "ingest",
+    title: GROUPS.ingest.title,
+    kpis: [
+      tile(
+        ingest.received,
+        {
+          id: "spans",
+          label: GROUPS.ingest.labels.spans,
+          to: to("data-received"),
+        },
+        (v) => ({
+          value: String(v.spans),
+          sub: plural(v.traces, "trace"),
+          spark: v.byDay.map((d) => d.spans),
+        }),
+      ),
+      sideTile(
+        "last-agent",
+        GROUPS.ingest.labels["last-agent"],
+        ingest.lastReceived.agent,
+        "The agent has not sent a trace yet",
+        to("data-received"),
+      ),
+      sideTile(
+        "last-ingestion",
+        GROUPS.ingest.labels["last-ingestion"],
+        ingest.lastReceived.ingestion,
+        "The ingestion has not sent any data yet",
+        to("data-received"),
+      ),
+      receivedTile(received, links),
+    ],
+    linesTitle: GROUPS.ingest.linesTitle,
+    lines: rejections,
+    emptyLines:
+      ingest.rejections.status === "unavailable"
+        ? ingest.rejections.reason
+        : "No key has a rejection on record.",
+    note: null,
+    more:
+      links.lastEventSeq === null
+        ? null
+        : {
+            text: `Last event in the ledger (#${links.lastEventSeq})`,
+            to: ledgerTo(links.pathOf, { seq: links.lastEventSeq }),
+          },
+  };
+}
 
+/** The pipeline runs, with the last run of each pipeline under them. */
+function pipelinesGroup(
+  pipelines: HealthData["pipelines"],
+  links: KpiLinks,
+): KpiGroup {
+  const to = viewLink(links);
+  const lastRuns = pipelines.lastRuns.value;
+  return {
+    id: "pipelines",
+    title: GROUPS.pipelines.title,
+    kpis: [
+      tile(
+        pipelines.runs,
+        {
+          id: "runs",
+          label: GROUPS.pipelines.labels.runs,
+          to: to("pipelines"),
+        },
+        (v) => ({
+          value: String(v.total),
+          spark: v.byDay.map((d) => d.runs),
+        }),
+      ),
+      tile(
+        pipelines.failedRuns,
+        {
+          id: "failed-runs",
+          label: GROUPS.pipelines.labels["failed-runs"],
+          to: to("pipelines", { status: "failed" }),
+        },
+        (v) => ({
+          value: formatRatio(v.ratio) ?? NO_VALUE,
+          sub: `${v.numerator} of ${plural(v.denominator, "run")}`,
+          tone: v.numerator === 0 ? "ok" : "failed",
+        }),
+      ),
+      tile(
+        pipelines.notThrough,
+        {
+          id: "not-through",
+          label: GROUPS.pipelines.labels["not-through"],
+          hint: NOT_THROUGH_HINT,
+          to: to("pipelines", { groupBy: "status", open: "notThrough" }),
+        },
+        (v) => ({ value: String(v), tone: v === 0 ? "ok" : "attention" }),
+      ),
+      tile(
+        pipelines.duration,
+        {
+          id: "duration",
+          label: GROUPS.pipelines.labels.duration,
+          to: to("pipelines"),
+        },
+        (v) => ({
+          value: formatMillis(v.p50Ms),
+          sub: `p95 ${formatMillis(v.p95Ms)} · ${plural(v.runs, "run")}`,
+        }),
+      ),
+    ],
+    linesTitle: GROUPS.pipelines.linesTitle,
+    lines: (lastRuns?.runs ?? []).map((r) => ({
+      id: r.runRef,
+      tone: RUN_TONE[r.status],
+      subject: pipelineRunName(r).label,
+      what: r.status,
+      when: formatDateTime(r.startedAt),
+      to: links.pathOf(`pipelines/${encodeURIComponent(r.runRef)}`),
+    })),
+    emptyLines:
+      pipelines.lastRuns.status === "unavailable"
+        ? pipelines.lastRuns.reason
+        : null,
+    note: null,
+    more:
+      lastRuns !== null && lastRuns.more > 0
+        ? {
+            text: `${lastRuns.more} more pipelines`,
+            to: to("pipelines", { groupBy: "name" }),
+          }
+        : null,
+  };
+}
+
+/** What the ingestion created and changed. */
+function artifactsGroup(
+  artifacts: HealthData["artifacts"],
+  links: KpiLinks,
+): KpiGroup {
+  const to = viewLink(links);
+  const kinds = artifacts.created.value?.byKind ?? [];
+  /** The artifacts or the versions created, over all kinds. */
+  const countTile = (id: "artifacts" | "versions") =>
+    tile(
+      artifacts.created,
+      { id, label: GROUPS.artifacts.labels[id], to: to("documents") },
+      (v) => ({
+        value: String(v.byKind.reduce((n, k) => n + k[id], 0)),
+        spark: v.byDay.map((d) => d[id]),
+      }),
+    );
+  return {
+    id: "artifacts",
+    title: GROUPS.artifacts.title,
+    kpis: [
+      countTile("artifacts"),
+      countTile("versions"),
+      tile(
+        artifacts.documentsUpdated,
+        {
+          id: "documents-updated",
+          label: GROUPS.artifacts.labels["documents-updated"],
+          to: to("documents"),
+        },
+        (v) => ({ value: String(v) }),
+      ),
+      tile(
+        artifacts.chunks,
+        {
+          id: "chunks",
+          label: GROUPS.artifacts.labels.chunks,
+          to: to("index-health"),
+        },
+        (v) => ({
+          value: String(v.written),
+          sub: `${v.deleted} deleted`,
+        }),
+      ),
+    ],
+    linesTitle: null,
+    lines: [],
+    emptyLines: null,
+    note:
+      kinds.length === 0
+        ? null
+        : `By kind: ${kinds
+            .map(
+              (k) =>
+                `${k.kind === "" ? "plain value" : k.kind} ${k.artifacts} (${plural(k.versions, "version")})`,
+            )
+            .join(", ")}`,
+    more: null,
+  };
+}
+
+/** The groups of the data side. */
+export function dataGroups(
+  data: HealthData,
+  links: KpiLinks,
+  received: ReceivedSignals,
+): KpiGroup[] {
   return [
-    {
-      id: "ingest",
-      title: GROUPS.ingest.title,
-      kpis: [
-        tile(
-          ingest.received,
-          {
-            id: "spans",
-            label: GROUPS.ingest.labels.spans,
-            to: to("data-received"),
-          },
-          (v) => ({
-            value: String(v.spans),
-            sub: plural(v.traces, "trace"),
-            spark: v.byDay.map((d) => d.spans),
-          }),
-        ),
-        sideTile(
-          "last-agent",
-          GROUPS.ingest.labels["last-agent"],
-          ingest.lastReceived.agent,
-          "The agent has not sent a trace yet",
-          to("data-received"),
-        ),
-        sideTile(
-          "last-ingestion",
-          GROUPS.ingest.labels["last-ingestion"],
-          ingest.lastReceived.ingestion,
-          "The ingestion has not sent any data yet",
-          to("data-received"),
-        ),
-        receivedTile(received, links),
-      ],
-      linesTitle: GROUPS.ingest.linesTitle,
-      lines: rejections,
-      emptyLines:
-        ingest.rejections.status === "unavailable"
-          ? ingest.rejections.reason
-          : "No key has a rejection on record.",
-      note: null,
-      more:
-        links.lastEventSeq === null
-          ? null
-          : {
-              text: `Last event in the ledger (#${links.lastEventSeq})`,
-              to: ledgerTo(pathOf, { seq: links.lastEventSeq }),
-            },
-    },
-    {
-      id: "pipelines",
-      title: GROUPS.pipelines.title,
-      kpis: [
-        tile(
-          pipelines.runs,
-          {
-            id: "runs",
-            label: GROUPS.pipelines.labels.runs,
-            to: to("pipelines"),
-          },
-          (v) => ({
-            value: String(v.total),
-            spark: v.byDay.map((d) => d.runs),
-          }),
-        ),
-        tile(
-          pipelines.failedRuns,
-          {
-            id: "failed-runs",
-            label: GROUPS.pipelines.labels["failed-runs"],
-            to: to("pipelines", { status: "failed" }),
-          },
-          (v) => ({
-            value: formatRatio(v.ratio) ?? NO_VALUE,
-            sub: `${v.numerator} of ${plural(v.denominator, "run")}`,
-            tone: v.numerator === 0 ? "ok" : "failed",
-          }),
-        ),
-        tile(
-          pipelines.notThrough,
-          {
-            id: "not-through",
-            label: GROUPS.pipelines.labels["not-through"],
-            hint: NOT_THROUGH_HINT,
-            to: to("pipelines", { groupBy: "status", open: "notThrough" }),
-          },
-          (v) => ({ value: String(v), tone: v === 0 ? "ok" : "attention" }),
-        ),
-        tile(
-          pipelines.duration,
-          {
-            id: "duration",
-            label: GROUPS.pipelines.labels.duration,
-            to: to("pipelines"),
-          },
-          (v) => ({
-            value: formatMillis(v.p50Ms),
-            sub: `p95 ${formatMillis(v.p95Ms)} · ${plural(v.runs, "run")}`,
-          }),
-        ),
-      ],
-      linesTitle: GROUPS.pipelines.linesTitle,
-      lines: (lastRuns?.runs ?? []).map((r) => ({
-        id: r.runRef,
-        tone: RUN_TONE[r.status],
-        subject: displayName({
-          kind: "pipeline",
-          sdkName: r.name,
-          stepNames: r.stepNames,
-          stepNameCount: r.stepNameCount,
-          startedAt: r.startedAt,
-        }).label,
-        what: r.status,
-        when: formatDateTime(r.startedAt),
-        to: pathOf(`pipelines/${encodeURIComponent(r.runRef)}`),
-      })),
-      emptyLines:
-        pipelines.lastRuns.status === "unavailable"
-          ? pipelines.lastRuns.reason
-          : null,
-      note: null,
-      more:
-        lastRuns !== null && lastRuns.more > 0
-          ? {
-              text: `${lastRuns.more} more pipelines`,
-              to: to("pipelines", { groupBy: "name" }),
-            }
-          : null,
-    },
-    {
-      id: "artifacts",
-      title: GROUPS.artifacts.title,
-      kpis: [
-        tile(
-          artifacts.created,
-          {
-            id: "artifacts",
-            label: GROUPS.artifacts.labels.artifacts,
-            to: to("documents"),
-          },
-          (v) => ({
-            value: String(v.byKind.reduce((n, k) => n + k.artifacts, 0)),
-            spark: v.byDay.map((d) => d.artifacts),
-          }),
-        ),
-        tile(
-          artifacts.created,
-          {
-            id: "versions",
-            label: GROUPS.artifacts.labels.versions,
-            to: to("documents"),
-          },
-          (v) => ({
-            value: String(v.byKind.reduce((n, k) => n + k.versions, 0)),
-            spark: v.byDay.map((d) => d.versions),
-          }),
-        ),
-        tile(
-          artifacts.documentsUpdated,
-          {
-            id: "documents-updated",
-            label: GROUPS.artifacts.labels["documents-updated"],
-            to: to("documents"),
-          },
-          (v) => ({ value: String(v) }),
-        ),
-        tile(
-          artifacts.chunks,
-          {
-            id: "chunks",
-            label: GROUPS.artifacts.labels.chunks,
-            to: to("index-health"),
-          },
-          (v) => ({
-            value: String(v.written),
-            sub: `${v.deleted} deleted`,
-          }),
-        ),
-      ],
-      linesTitle: null,
-      lines: [],
-      emptyLines: null,
-      note:
-        kinds.length === 0
-          ? null
-          : `By kind: ${kinds
-              .map(
-                (k) =>
-                  `${k.kind === "" ? "plain value" : k.kind} ${k.artifacts} (${plural(k.versions, "version")})`,
-              )
-              .join(", ")}`,
-      more: null,
-    },
+    ingestGroup(data.ingest, links, received),
+    pipelinesGroup(data.pipelines, links),
+    artifactsGroup(data.artifacts, links),
   ];
 }

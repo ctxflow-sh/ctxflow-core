@@ -5,10 +5,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -28,14 +28,7 @@ func invalidGroup() error {
 	return apierr.Of(apierr.Validation, "Invalid group", apierr.ValidationData{Issues: []apierr.ValidationIssue{}})
 }
 
-func optText(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-// readSteps reads the run spans of the runs, with the lineage spans of their traces that carry no run mark.
+// readRunFacts reads the run spans of the runs, with the lineage spans of their traces that carry no run mark.
 func readRunFacts(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) (map[string]*runFacts, error) {
 	facts := map[string]*runFacts{}
 	for i := 0; i < len(refs); i += runsPerRead {
@@ -167,7 +160,7 @@ type pipelineConditions struct {
 
 func runConditions(q PipelinesQuery, unmarkedFailed []string) (pipelineConditions, error) {
 	f := runPageFilter{From: &q.From, To: &q.To, UnmarkedFailed: unmarkedFailed}
-	f.Name, f.Worker, f.Step = optText(q.Name), optText(q.Worker), optText(q.Step)
+	f.Name, f.Worker, f.Step = ptrx.NilIfZero(q.Name), ptrx.NilIfZero(q.Worker), ptrx.NilIfZero(q.Step)
 	if q.Q != "" {
 		like := likeOf(q.Q)
 		f.QLike = &like
@@ -266,7 +259,8 @@ func scanRound(ctx context.Context, tx db.TenantTx, env db.Environment, cond pip
 		return true, nil
 	}
 	last := refs[len(refs)-1]
-	c, _ := decodeRunCursor(encodedCursorText(last.OrderAt, last.Ref))
+	// The position goes through the same validation as a cursor from a client.
+	c, _ := decodeRunCursor(encodeCursor(last.OrderAt, last.Ref))
 	st.after = &c
 	st.more = true
 	return len(st.found) >= take || !cond.needsRows(), nil
@@ -277,9 +271,9 @@ func nextCursorOf(st *pageScan, page []passingRun, limit int) *string {
 	switch {
 	case len(st.found) > limit && len(page) > 0:
 		last := page[len(page)-1]
-		return encodeRunCursor(last.orderAt, last.row.Ref)
+		return new(encodeCursor(last.orderAt, last.row.Ref))
 	case st.more && st.after != nil:
-		return encodeRunCursor(st.after.Text, st.after.Ref)
+		return new(encodeCursor(st.after.Text, st.after.Ref))
 	}
 	return nil
 }
@@ -325,14 +319,6 @@ func listRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipelin
 		items[i] = p.row.summary()
 	}
 	return PipelineRunPage{Items: items, NextCursor: nextCursorOf(st, page, q.Limit), Instrumented: instrumented}, nil
-}
-
-// encodedCursorText is a cursor of a position, so that it goes through the same validation as one from a client.
-func encodedCursorText(text, ref string) string {
-	if s := encodeRunCursor(text, ref); s != nil {
-		return *s
-	}
-	return ""
 }
 
 // addToGroups counts a run in each group it belongs to.

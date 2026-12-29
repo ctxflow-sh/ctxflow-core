@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -85,7 +86,7 @@ func (t *deliveredTurn) add(r deliveredRow) {
 	row := deliveryRow{Key: itemKey{Kind: *r.kind, Ref: *r.itemRef}, Rank: int(*r.rank), TextHash: r.textHash, Dropped: *r.dropped}
 	span.Rows = append(span.Rows, row)
 	if !span.failedStep() {
-		t.declared = append(t.declared, declaredRow{key: row.Key, sourceID: deref(r.sourceID), title: deref(r.sourceName), startedAt: r.startedAt})
+		t.declared = append(t.declared, declaredRow{key: row.Key, sourceID: ptrx.Or(r.sourceID), title: ptrx.Or(r.sourceName), startedAt: r.startedAt})
 	}
 }
 
@@ -148,7 +149,7 @@ func (d *deliveredRead) take(r deliveredRow) error {
 		d.docs = append(d.docs, doc)
 		return nil
 	}
-	if traceID := deref(r.traceID); traceID != d.traceID {
+	if traceID := ptrx.Or(r.traceID); traceID != d.traceID {
 		d.endTrace()
 		d.traceID = traceID
 	}

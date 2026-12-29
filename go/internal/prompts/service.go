@@ -13,6 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -55,24 +56,20 @@ type Patch struct {
 // NewVersion is a text to add to a prompt.
 type NewVersion struct{ Text, Note string }
 
-// inProject runs fn in a transaction on a live project of the caller. A snapshot only reads.
-func (s *Service) inProject(ctx context.Context, c tenant.Context, projectID string, snapshot bool,
+// inPrompt runs fn in the scope of the project. An id the database cannot hold is NOT_FOUND before any transaction: no
+// prompt has it.
+func (s *Service) inPrompt(ctx context.Context, c tenant.Context, projectID, promptID string, snapshot bool,
 	fn func(context.Context, db.TenantTx) error,
 ) error {
-	return projectscope.Run(ctx, s.pool, c, projectID, snapshot, fn)
-}
-
-// checkPromptID is NOT_FOUND for an id the database cannot hold: no prompt has it.
-func checkPromptID(promptID string) error {
-	if !storable(promptID) {
+	if !textx.IsStorable(promptID) {
 		return apierr.NewNotFound(promptNotFoundMessage)
 	}
-	return nil
+	return projectscope.Run(ctx, s.pool, c, projectID, snapshot, fn)
 }
 
 // List returns the prompts of a project by name; the archived ones only on request.
 func (s *Service) List(ctx context.Context, c tenant.Context, projectID string, includeArchived bool) (out []Prompted, err error) {
-	err = s.inProject(ctx, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
+	err = projectscope.Run(ctx, s.pool, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
 		out, err = readPrompts(ctx, tx, ListPromptsParams{TenantID: c.TenantID, ProjectID: projectID, IncludeArchived: includeArchived})
 		return err
 	})
@@ -81,10 +78,7 @@ func (s *Service) List(ctx context.Context, c tenant.Context, projectID string, 
 
 // Get returns one prompt.
 func (s *Service) Get(ctx context.Context, c tenant.Context, projectID, promptID string) (out Prompted, err error) {
-	if err := checkPromptID(promptID); err != nil {
-		return out, err
-	}
-	err = s.inProject(ctx, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.inPrompt(ctx, c, projectID, promptID, true, func(ctx context.Context, tx db.TenantTx) error {
 		out, err = readPrompt(ctx, tx, c.TenantID, projectID, promptID)
 		return err
 	})
@@ -97,7 +91,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 		return out, err
 	}
 	id := uuid.NewString()
-	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		err := addPrompt(ctx, tx, InsertPromptParams{
 			ID: id, TenantID: c.TenantID, ProjectID: projectID, Name: n.Name, Description: n.Description,
 		})
@@ -126,10 +120,7 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, promp
 			return out, err
 		}
 	}
-	if err := checkPromptID(promptID); err != nil {
-		return out, err
-	}
-	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.inPrompt(ctx, c, projectID, promptID, false, func(ctx context.Context, tx db.TenantTx) error {
 		if _, err := lockPromptRow(ctx, tx, c.TenantID, projectID, promptID); err != nil {
 			return err
 		}
@@ -157,10 +148,7 @@ func (s *Service) Versions(ctx context.Context, c tenant.Context, ref PromptRef,
 	if err != nil {
 		return out, err
 	}
-	if err := checkPromptID(ref.PromptID); err != nil {
-		return out, err
-	}
-	err = s.inProject(ctx, c, ref.ProjectID, true, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.inPrompt(ctx, c, ref.ProjectID, ref.PromptID, true, func(ctx context.Context, tx db.TenantTx) error {
 		if err := requirePrompt(ctx, tx, c.TenantID, ref.ProjectID, ref.PromptID); err != nil {
 			return err
 		}
@@ -188,10 +176,7 @@ func (s *Service) CreateVersion(ctx context.Context, c tenant.Context, projectID
 	if err := checkStorable(textField{"text", n.Text}, textField{"note", n.Note}); err != nil {
 		return out, err
 	}
-	if err := checkPromptID(promptID); err != nil {
-		return out, err
-	}
-	err = s.inProject(ctx, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.inPrompt(ctx, c, projectID, promptID, false, func(ctx context.Context, tx db.TenantTx) error {
 		if err := lockActive(ctx, tx, c.TenantID, projectID, promptID); err != nil {
 			return err
 		}
@@ -213,10 +198,7 @@ func (s *Service) Publish(ctx context.Context, c tenant.Context, p Publication, 
 	if err := checkVariants(variants); err != nil {
 		return out, err
 	}
-	if err := checkPromptID(p.PromptID); err != nil {
-		return out, err
-	}
-	err = s.inProject(ctx, c, p.ProjectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.inPrompt(ctx, c, p.ProjectID, p.PromptID, false, func(ctx context.Context, tx db.TenantTx) error {
 		if err := requireEnvironment(ctx, tx, c.TenantID, p.ProjectID, p.EnvironmentID); err != nil {
 			return err
 		}
@@ -253,10 +235,7 @@ func (s *Service) Rollouts(ctx context.Context, c tenant.Context, p Publication,
 	if err != nil {
 		return out, err
 	}
-	if err := checkPromptID(p.PromptID); err != nil {
-		return out, err
-	}
-	err = s.inProject(ctx, c, p.ProjectID, true, func(ctx context.Context, tx db.TenantTx) error {
+	err = s.inPrompt(ctx, c, p.ProjectID, p.PromptID, true, func(ctx context.Context, tx db.TenantTx) error {
 		if err := requireEnvironment(ctx, tx, c.TenantID, p.ProjectID, p.EnvironmentID); err != nil {
 			return err
 		}

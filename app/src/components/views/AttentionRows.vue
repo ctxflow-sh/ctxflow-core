@@ -18,7 +18,7 @@ import {
 } from "@lucide/vue";
 import type { AnalyticsHealthBody } from "@/generated/api/types.gen";
 import { agentLabel, documentName, plural } from "@/lib/format";
-import { toolLabel } from "@/lib/turn-view";
+import { toolLabel } from "@/lib/operation-text";
 import { UNNAMED_TOOL } from "#shared/agent-read";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";

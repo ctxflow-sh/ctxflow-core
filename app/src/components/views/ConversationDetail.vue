@@ -26,10 +26,10 @@ import {
 } from "@/composables/useEnvironmentView";
 import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
+import { cursorPages } from "@/lib/cursor-pages";
 import { isAbort } from "@/lib/errors";
 import { listConversationTurnsInfiniteQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
 import { listConversationTurns } from "@/generated/api/sdk.gen";
-import type { AnalyticsTurnPage } from "@/generated/api/types.gen";
 
 /** Turns per page of the list. */
 const PAGE = 50;
@@ -56,29 +56,18 @@ const {
       },
       query: { limit: PAGE },
     }),
-    queryFn: async ({
-      pageParam,
-      signal,
-    }: {
-      pageParam: string | undefined;
-      signal: AbortSignal;
-    }) =>
-      (
-        await listConversationTurns({
-          path: {
-            environmentId: view.environmentId,
-            conversationRef: conversationRef.value,
-          },
-          query: {
-            limit: PAGE,
-            ...(pageParam === undefined ? {} : { cursor: pageParam }),
-          },
-          signal,
-          throwOnError: true,
-        })
-      ).data,
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last: AnalyticsTurnPage) => last.nextCursor ?? undefined,
+    ...cursorPages(async (at, signal) => {
+      const { data: page } = await listConversationTurns({
+        path: {
+          environmentId: view.environmentId,
+          conversationRef: conversationRef.value,
+        },
+        query: { limit: PAGE, ...at },
+        signal,
+        throwOnError: true,
+      });
+      return page;
+    }),
     enabled: view.ready.value,
   })),
 );

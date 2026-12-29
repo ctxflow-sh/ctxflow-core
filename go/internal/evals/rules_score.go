@@ -2,8 +2,6 @@ package evals
 
 import (
 	"cmp"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -12,12 +10,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The sources of a score.
@@ -49,7 +48,6 @@ const (
 	traceNotFoundMessage       = "Trace not found"
 	notYourScoreMessage        = "Only an owner or admin can delete a score that is not your own"
 	textNotStoredMessage       = "This project does not store text, so a text field cannot be scored"
-	conversationNotFound       = "Conversation not found"
 	conversationHeldMessage    = "This conversation cannot be scored: an end user who took part in it has a pending erasure. " +
 		"Its scores are hidden until the erasure is cancelled, and are deleted when it closes."
 	erasureStartedMessage = "No conversation of this environment can be scored while an end-user erasure is being carried out. " +
@@ -124,13 +122,6 @@ func (s issueSet) err() error {
 	return apierr.NewValidation(s)
 }
 
-// invalidAt is a VALIDATION error with one issue.
-func invalidAt(message string, path ...any) error {
-	var issues issueSet
-	issues.add(message, path...)
-	return issues.err()
-}
-
 // trimName is the name trimmed and checked: not too long, and one the database can hold.
 func trimName(name string) (string, error) {
 	name, err := names.Trim(name, maxNameLength)
@@ -140,13 +131,10 @@ func trimName(name string) (string, error) {
 	return name, checkStorable("name", name)
 }
 
-// storable reports whether the database can hold s: valid UTF-8 without U+0000.
-func storable(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
-
 // checkStorable is VALIDATION on the field name when the database cannot hold value.
 func checkStorable(name, value string) error {
-	if !storable(value) {
-		return invalidAt(unstorableMessage, name)
+	if !textx.IsStorable(value) {
+		return apierr.NewInvalid(unstorableMessage, name)
 	}
 	return nil
 }
@@ -154,9 +142,9 @@ func checkStorable(name, value string) error {
 // checkRef adds an issue when a key of a score (trace id, span id, item ref, author) cannot be stored.
 func checkRef(issues *issueSet, value string, path ...any) {
 	switch {
-	case !storable(value):
+	case !textx.IsStorable(value):
 		issues.add(unstorableMessage, path...)
-	case len(utf16.Encode([]rune(value))) > maxRefLength:
+	case wire.UTF16Len(value) > maxRefLength:
 		issues.add("expected length <= "+strconv.Itoa(maxRefLength), path...)
 	}
 }
@@ -182,7 +170,7 @@ func checkTarget(issues *issueSet, t Target, i int) {
 // checkText adds an issue when a text value or a comment cannot be stored.
 func checkText(issues *issueSet, value string, path ...any) {
 	switch {
-	case !storable(value):
+	case !textx.IsStorable(value):
 		issues.add(unstorableMessage, path...)
 	case len(value) > maxTextBytes:
 		issues.add("expected at most "+strconv.Itoa(maxTextBytes)+" bytes", path...)
@@ -332,7 +320,7 @@ func (e *RefusedError) Unwrap() error {
 		}
 		message := traceNotFoundMessage
 		if e.Conversation {
-			message = conversationNotFound
+			message = conversationNotFoundMessage
 		}
 		return apierr.NewNotFound(message + ": " + strings.Join(names, ", "))
 	}
@@ -389,14 +377,6 @@ type pageCursor struct {
 	Filters string    `json:"q"`
 }
 
-func encodePageCursor(c pageCursor) string {
-	raw, err := json.Marshal(c)
-	if err != nil {
-		return "" // unreachable: times of the database and strings
-	}
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
 // parseUUID accepts the canonical form of an id only.
 func parseUUID(id string) bool {
 	if len(id) != 36 {
@@ -411,13 +391,8 @@ func parseUUID(id string) bool {
 	return true
 }
 
-func invalidCursor() error { return invalidAt("invalid cursor", "cursor") }
+func invalidCursor() error { return apierr.NewInvalid("invalid cursor", "cursor") }
 
 func decodePageCursor(text string) (pageCursor, error) {
-	var c pageCursor
-	raw, err := base64.RawURLEncoding.DecodeString(text)
-	if err != nil || json.Unmarshal(raw, &c) != nil || !parseUUID(c.ID) || c.At.IsZero() {
-		return pageCursor{}, invalidCursor()
-	}
-	return c, nil
+	return pagecursor.Decode(text, pageCursor{}, func(c pageCursor) bool { return parseUUID(c.ID) && !c.At.IsZero() })
 }

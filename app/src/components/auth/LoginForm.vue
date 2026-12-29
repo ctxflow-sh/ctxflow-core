@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { useTermsCheck } from "@/composables/useTermsCheck";
 import { emailError } from "@/lib/validation";
 import { RouterLink } from "vue-router";
 
@@ -173,19 +174,11 @@ function useAnotherEmail(): void {
   void nextTick(() => document.getElementById(EMAIL_ID)?.focus());
 }
 
-/** The user tried to continue without the terms: show the inline warning. */
-const termsWarning = ref(false);
-watch(accepted, (value) => {
-  if (value) termsWarning.value = false;
-});
-
-/** True when the terms are accepted (or not required); otherwise shows the warning and focuses the checkbox. */
-function ensureTerms(): boolean {
-  if (!termsRequired.value || accepted.value) return true;
-  termsWarning.value = true;
-  document.getElementById(TERMS_ID)?.focus();
-  return false;
-}
+const { termsWarning, ensureTerms } = useTermsCheck(
+  accepted,
+  () => termsRequired.value,
+  TERMS_ID,
+);
 
 /** True when the email is valid; otherwise shows the inline error and focuses the field. */
 function ensureEmail(): boolean {

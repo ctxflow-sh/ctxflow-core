@@ -28,16 +28,10 @@ import type { PickedItem } from "@/composables/useTurnSelection";
 import { formatMs } from "@/lib/format";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
-import {
-  callSpanRef,
-  hasActivity,
-  itemRows,
-  RETRIEVAL_NOT_MEASURED,
-  lowNoRetrieval,
-  nounOf,
-  selectionTrail,
-  type CallRow,
-} from "@/lib/turn-view";
+import { callSpanRef, nounOf, type CallRow } from "@/lib/turn-rows";
+import { hasActivity } from "@/lib/operation-text";
+import { itemRows, selectionTrail } from "@/lib/selection-trail";
+import { RETRIEVAL_NOT_MEASURED, lowNoRetrieval } from "@/lib/turn-summary";
 import {
   DEFAULT_TEXT_SETTINGS,
   callTexts,

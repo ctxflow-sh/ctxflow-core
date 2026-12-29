@@ -25,7 +25,7 @@ import {
   CARD_TABLE,
   TIGHT,
 } from "@/lib/table-cards";
-import { formatStat, targetText, toolLabel } from "@/lib/turn-view";
+import { formatStat, targetText, toolLabel } from "@/lib/operation-text";
 import { listToolTargetsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import type {
   AnalyticsToolStatsPageBody as ToolStatsPage,

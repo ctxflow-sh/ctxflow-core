@@ -2,24 +2,12 @@ package evals
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
-
-// requireProject is a NOT_FOUND domain error when the tenant has no live project of that id.
-func requireProject(ctx context.Context, tx db.TenantTx, tenantID, projectID string) error {
-	found, err := New(db.Q(tx)).ProjectExists(ctx, ProjectExistsParams{TenantID: tenantID, ID: projectID})
-	if err != nil {
-		return fmt.Errorf("project exists: %w", err)
-	}
-	if !found {
-		return apierr.NewNotFound(projectNotFoundMessage)
-	}
-	return nil
-}
 
 // list returns the fields of a project in their order.
 func list(ctx context.Context, tx db.TenantTx, tenantID, projectID string, includeArchived bool) ([]ScoreConfig, error) {
@@ -81,11 +69,5 @@ func setArchived(ctx context.Context, tx db.TenantTx, p SetScoreConfigArchivedPa
 
 // one maps the result of a query on one field: no row is NOT_FOUND.
 func one(row ScoreConfig, err error, what string) (ScoreConfig, error) {
-	if errors.Is(err, db.ErrNoRows) {
-		return ScoreConfig{}, apierr.NewNotFound(fieldNotFoundMessage)
-	}
-	if err != nil {
-		return ScoreConfig{}, fmt.Errorf("%s: %w", what, err)
-	}
-	return row, nil
+	return lookup.Or(row, err, what, apierr.NewNotFound(fieldNotFoundMessage))
 }

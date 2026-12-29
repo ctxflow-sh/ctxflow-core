@@ -17,10 +17,12 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -230,7 +232,7 @@ func usable(v EvaluatorView) error {
 	if !v.FieldArchived && v.FieldType != TypeText {
 		return nil
 	}
-	return invalidAt("the field "+v.FieldName+" is archived", "evaluatorId")
+	return apierr.NewInvalid("the field "+v.FieldName+" is archived", "evaluatorId")
 }
 
 // unscoredOf is the field whose scored turns the filter leaves out, or "". A built-in evaluator with no field yet takes
@@ -417,7 +419,7 @@ type Expected struct {
 
 // validModel reports whether a trimmed text can be the name of a model.
 func validModel(model string) bool {
-	return model != "" && len(model) <= maxModelLength && storable(model)
+	return model != "" && len(model) <= maxModelLength && textx.IsStorable(model)
 }
 
 // Launch fixes the turns of the filter and queues their judging with the prompt in use.
@@ -430,10 +432,10 @@ func (j *Judge) Launch(ctx context.Context, c tenant.Context, projectID, environ
 	if err := issues.err(); err != nil {
 		return Run{}, err
 	}
-	if !storable(n.EvaluatorID) {
+	if !textx.IsStorable(n.EvaluatorID) {
 		return Run{}, apierr.NewNotFound(evaluatorNotFoundMessage)
 	}
-	if !storable(n.ConnectionID) {
+	if !textx.IsStorable(n.ConnectionID) {
 		return Run{}, apierr.NewNotFound(connectionNotFoundMessage)
 	}
 	filter, effective, err := j.prepare(ctx, c.TenantID, n.Filter)
@@ -479,7 +481,7 @@ func (j *Judge) choose(ctx context.Context, c tenant.Context, projectID, environ
 		if err != nil || len(traces) > 0 {
 			return err
 		}
-		return invalidAt(noTurnMessage, "filter")
+		return apierr.NewInvalid(noTurnMessage, "filter")
 	})
 	return traces, err
 }
@@ -698,7 +700,7 @@ func readRun(ctx context.Context, tx db.TenantTx, env db.Environment, id string)
 func (j *Judge) onRun(ctx context.Context, c tenant.Context, projectID, environmentID, runID string, snapshot bool,
 	fn func(context.Context, db.TenantTx, db.Environment) error,
 ) (runs.Scope, error) {
-	if !storable(runID) {
+	if !textx.IsStorable(runID) {
 		return runs.Scope{}, apierr.NewNotFound(runNotFoundMessage)
 	}
 	return j.environment(ctx, c, projectID, environmentID, snapshot, fn)
@@ -753,13 +755,11 @@ func (j *Judge) List(ctx context.Context, c tenant.Context, projectID, environme
 		if err != nil {
 			return err
 		}
-		if len(rows) > limit {
-			rows = rows[:limit]
-			last := rows[limit-1]
-			next := encodePageCursor(pageCursor{At: last.CreatedAt, ID: last.ID})
-			out.NextCursor = &next
-		}
-		out.Items, err = runsOf(ctx, tx, env, rows)
+		page := pagecursor.Cut(rows, limit, func(last ListRunsRow) string {
+			return pagecursor.Encode(pageCursor{At: last.CreatedAt, ID: last.ID})
+		})
+		out.NextCursor = page.Next
+		out.Items, err = runsOf(ctx, tx, env, page.Items)
 		return err
 	})
 	return out, err
@@ -783,7 +783,7 @@ type RunItemPage struct {
 
 // Items returns the turns of a run by trace id, of one state when status is given.
 func (j *Judge) Items(ctx context.Context, c tenant.Context, projectID, environmentID, runID, status, cursor string, limit int) (out RunItemPage, err error) {
-	if !storable(cursor) {
+	if !textx.IsStorable(cursor) {
 		return out, invalidCursor()
 	}
 	_, err = j.onRun(ctx, c, projectID, environmentID, runID, true, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
@@ -801,14 +801,9 @@ func (j *Judge) Items(ctx context.Context, c tenant.Context, projectID, environm
 		if err != nil {
 			return fmt.Errorf("list turns of run: %w", err)
 		}
-		if len(rows) > limit {
-			rows = rows[:limit]
-			out.NextCursor = &rows[limit-1].TraceID
-		}
-		out.Items = make([]RunItem, len(rows))
-		for i, r := range rows {
-			out.Items[i] = runItemOf(r, run.FinishedAt != nil)
-		}
+		page := pagecursor.Cut(rows, limit, func(last ListRunItemsRow) string { return last.TraceID })
+		out.NextCursor = page.Next
+		out.Items = slicesx.Map(page.Items, func(r ListRunItemsRow) RunItem { return runItemOf(r, run.FinishedAt != nil) })
 		return nil
 	})
 	return out, err

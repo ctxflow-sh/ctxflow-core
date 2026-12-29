@@ -317,9 +317,7 @@ func (l *labeler) hasActivity() bool {
 
 // traceRoot is the earliest span that has no parent in the trace (the earliest span when every span has one).
 func (l *labeler) traceRoot() *LabelSpan {
-	sorted := append([]*LabelSpan(nil), l.spans...)
-	sort.SliceStable(sorted, func(i, j int) bool { return l.before(sorted[i], sorted[j]) })
-	for _, s := range sorted {
+	for _, s := range l.ordered {
 		if s.ParentSpanID == nil {
 			return s
 		}
@@ -327,7 +325,7 @@ func (l *labeler) traceRoot() *LabelSpan {
 			return s
 		}
 	}
-	return sorted[0]
+	return l.ordered[0]
 }
 
 // LabelTrace labels one trace (spans: the latest versions of its spans).
@@ -605,23 +603,15 @@ func stepTurnOf(s *LabelSpan, key string, stepMark *mark) resolved {
 
 // extentOf is the first start and last end of a set of spans.
 func (l *labeler) extentOf() (first, last *time.Time) {
-	var starts, ends []*LabelSpan
+	// The order puts the spans with no start last.
+	if len(l.ordered) > 0 {
+		first = l.ordered[0].StartedAt
+	}
+	var latest *int64
 	for _, s := range l.spans {
-		n := l.times[s.SpanID]
-		if n.start != nil {
-			starts = append(starts, s)
+		if end := l.times[s.SpanID].end; end != nil && (latest == nil || *end > *latest) {
+			latest, last = end, s.EndedAt
 		}
-		if n.end != nil {
-			ends = append(ends, s)
-		}
-	}
-	sort.SliceStable(starts, func(i, j int) bool { return l.before(starts[i], starts[j]) })
-	sort.SliceStable(ends, func(i, j int) bool { return *l.times[ends[i].SpanID].end > *l.times[ends[j].SpanID].end })
-	if len(starts) > 0 {
-		first = starts[0].StartedAt
-	}
-	if len(ends) > 0 {
-		last = ends[0].EndedAt
 	}
 	return first, last
 }

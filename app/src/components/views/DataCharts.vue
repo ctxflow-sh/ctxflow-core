@@ -13,7 +13,7 @@ import type {
   AnalyticsIngestMetricsBody as IngestMetrics,
   AnalyticsPipelineMetricsBody as PipelineMetrics,
 } from "@/generated/api/types.gen";
-import { plural } from "@/lib/format";
+import { formatCount, plural } from "@/lib/format";
 import {
   axisMax,
   byDay,
@@ -22,7 +22,6 @@ import {
   daySpan,
   durationAxisMax,
   formatCompact,
-  formatCount,
   formatDuration,
   formatDurationTick,
   type BlockRead,

@@ -6,6 +6,12 @@ import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
+import {
+  RANGE_PARAMS,
+  omitParams,
+  pickParams,
+  stringParams,
+} from "@/lib/route-query";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
@@ -84,12 +90,7 @@ function versionOf(text: string): number | null {
 }
 /** The range params of the URL: a filter change keeps the range of the page. */
 function rangeParams(): Record<string, string> {
-  const q: Record<string, string> = {};
-  for (const key of ["range", "from", "to"]) {
-    const v = param(key);
-    if (v !== "") q[key] = v;
-  }
-  return q;
+  return pickParams(RANGE_PARAMS, (key) => param(key) || undefined);
 }
 /** The URL query of a filter set (empty values left out); no cursor: a filter change starts at the newest page. */
 function toQuery(f: Filters): Record<string, string> {
@@ -103,14 +104,6 @@ function toQuery(f: Filters): Record<string, string> {
   if (f.promptVersion !== null) q.promptVersion = String(f.promptVersion);
   return { ...q, ...scoreFilterQuery(f.score) };
 }
-/** The string params of the URL query: what the way back from a turn restores. */
-function stringParams(): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(route.query).flatMap(([k, v]) =>
-      typeof v === "string" ? [[k, v]] : [],
-    ),
-  );
-}
 /** The user filter needs end-user identity: without it the field is disabled, cleared and never sent (known once the environment loaded). */
 const userDisabled = computed(
   () => view.ready.value && !view.has(["identity"]),
@@ -123,7 +116,7 @@ const sameFilters = (a: Filters, b: Filters): boolean =>
 watch(
   () => route.query,
   () => {
-    listQuery.value = stringParams();
+    listQuery.value = stringParams(route.query);
     const next = fromQuery();
     if (!sameFilters(next, filters.value)) filters.value = next;
   },
@@ -149,9 +142,7 @@ watch(
   (disabled) => {
     if (disabled && param("user") !== "") {
       void router.replace({
-        query: Object.fromEntries(
-          Object.entries(route.query).filter(([k]) => k !== "user"),
-        ),
+        query: omitParams(route.query, (k) => k === "user"),
       });
     }
   },
@@ -173,7 +164,7 @@ const { data: agents } = useWindowRead(reads, {
 /** Cursor of the page shown; a filter change drops it (back to the newest page). */
 const pager = useUrlCursor("cursor");
 const cursor = pager.cursor;
-listQuery.value = stringParams();
+listQuery.value = stringParams(route.query);
 /** The filters the list and the issue counts share (the URL's `issue` is the API's `kind`, so not here). */
 const sliceQuery = computed(() => ({
   user:

@@ -26,7 +26,7 @@ import PaginationBar from "@/components/views/PaginationBar.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
-import { formatRatio, plural } from "@/lib/format";
+import { formatCount, formatRatio, plural } from "@/lib/format";
 import type {
   AnalyticsSelectionStepRow as StepRow,
   AnalyticsSelectionStepsBody as SelectionSteps,
@@ -45,8 +45,6 @@ const props = defineProps<{
 }>();
 defineEmits<{ newer: []; older: [] }>();
 
-const NUMBER = new Intl.NumberFormat("en-US");
-const count = (n: number): string => NUMBER.format(n);
 const list = computed(() => props.data.result.value);
 const rowKey = (r: StepRow): string => `${r.step}\u0000${r.reason ?? ""}`;
 
@@ -128,14 +126,14 @@ const notes = computed(() =>
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-right tabular-nums"
             data-label="Calls"
-            >{{ count(r.calls) }}</TableCell
+            >{{ formatCount(r.calls) }}</TableCell
           >
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-right tabular-nums"
             data-label="Received"
           >
-            <template v-if="counted(r)">{{ count(r.received) }}</template>
+            <template v-if="counted(r)">{{ formatCount(r.received) }}</template>
             <template v-else>
               <span aria-hidden="true">—</span>
               <span class="sr-only">Not known</span>
@@ -146,7 +144,9 @@ const notes = computed(() =>
             class="text-right tabular-nums"
             data-label="Discarded"
           >
-            <template v-if="counted(r)">{{ count(r.discarded) }}</template>
+            <template v-if="counted(r)">{{
+              formatCount(r.discarded)
+            }}</template>
             <template v-else>
               <span aria-hidden="true">—</span>
               <span class="sr-only">Not known</span>

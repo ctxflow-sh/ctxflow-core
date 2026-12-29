@@ -95,10 +95,6 @@ func siblingOf(d *draft, e ProvenanceEdge) *sibling {
 	return nil
 }
 
-func hasString(list []string, s string) bool {
-	return slices.Contains(list, s)
-}
-
 // groupArtifacts: artifacts of one kind on one side of a step above the threshold become a group; a start is never hidden.
 func groupArtifacts(d *draft, expand []string) {
 	type side struct {
@@ -131,7 +127,7 @@ func groupArtifacts(d *draft, expand []string) {
 			return collation.Compare(members[i].art.ID, members[j].art.ID) < 0
 		})
 		kind := s.kind
-		hideMembers(d, groupHead{key: key, of: "artifact", kind: &kind}, members, anchor{s.anchor, s.role}, "derivation", hasString(expand, key))
+		hideMembers(d, groupHead{key: key, of: "artifact", kind: &kind}, members, anchor{s.anchor, s.role}, "derivation", slices.Contains(expand, key))
 	}
 }
 
@@ -159,7 +155,7 @@ func groupTurns(d *draft, expand []string) {
 			}
 			return collation.Compare(sorted[i].turn.TurnRef, sorted[j].turn.TurnRef) < 0
 		})
-		hideMembers(d, groupHead{key: key, of: "turn"}, sorted, anchor{artifactID, "outputs"}, "consumption", hasString(expand, key))
+		hideMembers(d, groupHead{key: key, of: "turn"}, sorted, anchor{artifactID, "outputs"}, "consumption", slices.Contains(expand, key))
 	}
 }
 

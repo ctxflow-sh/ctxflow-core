@@ -1,4 +1,5 @@
 import { computed, ref, watch, type Ref } from "vue";
+import { useTermsWarning } from "@/composables/useTermsCheck";
 import { emailError, requiredError } from "@/lib/validation";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "#shared/instance";
 
@@ -36,10 +37,7 @@ export function useAccountFields(
       : `Use ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters.`,
   );
 
-  const termsWarning = ref(false);
-  watch(accepted, (value) => {
-    if (value) termsWarning.value = false;
-  });
+  const termsWarning = useTermsWarning(accepted);
   const creating = ref(false);
   watch(pending, (value) => {
     if (!value) creating.value = false;

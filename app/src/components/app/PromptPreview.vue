@@ -8,8 +8,8 @@ import { computed, ref, watch } from "vue";
 import SelectField from "@/components/views/SelectField.vue";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errors";
-import { formatDateTime } from "@/lib/format";
-import { formatCount, reasonText } from "@/lib/judges";
+import { DAY_MS, formatCount, formatDateTime } from "@/lib/format";
+import { reasonText } from "@/lib/judges";
 import {
   listConversationsOptions,
   listConversationTurnsOptions,
@@ -39,7 +39,7 @@ watch(
 );
 
 /** The conversations of the last 30 days. */
-const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+const since = new Date(Date.now() - 30 * DAY_MS).toISOString();
 const conversations = useQuery(
   computed(() => ({
     ...listConversationsOptions({

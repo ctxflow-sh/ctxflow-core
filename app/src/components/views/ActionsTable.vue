@@ -24,7 +24,7 @@ import {
   statusLabel,
 } from "@/lib/format";
 import { turnLabel } from "#shared/display-name";
-import { LOCAL_HINT, REMOTE_HINT, toolLabel } from "@/lib/turn-view";
+import { LOCAL_HINT, REMOTE_HINT, toolLabel } from "@/lib/operation-text";
 import LedgerSeqLink from "@/components/ledger/LedgerSeqLink.vue";
 import { spanTo } from "@/lib/trace-links";
 import { Badge } from "@/components/ui/badge";

@@ -4,6 +4,8 @@ import (
 	"context"
 	"math"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 )
 
 // HardCapSource says at how many spans per month an organization stops ingesting. The effective limits (license or
@@ -24,8 +26,7 @@ func (f HardCapFunc) HardCap(ctx context.Context, tenantID string) (int64, bool,
 
 // MonthBounds are the first day of the UTC month of at and of the next one, as `YYYY-MM-DD`.
 func MonthBounds(at time.Time) (start, next string) {
-	u := at.UTC()
-	first := time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	first := ledger.MonthStart(at)
 	return first.Format("2006-01-02"), first.AddDate(0, 1, 0).Format("2006-01-02")
 }
 

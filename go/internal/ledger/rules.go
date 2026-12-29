@@ -91,13 +91,30 @@ func spanColumns(payload any) (traceID, spanID string, eventTime *time.Time, err
 	if !hasResource || !hasScope || !okTrace || !okSpan || !okStart || !digitsRe.MatchString(start) {
 		return "", "", nil, errors.New("ledger: span payload has no ids")
 	}
-	n, _ := new(big.Int).SetString(start, 10)
-	ms := new(big.Int).Quo(n, big.NewInt(1_000_000))
-	if ms.Sign() > 0 && ms.IsInt64() {
-		t := time.UnixMilli(ms.Int64()).UTC()
+	if ms, ok := NanosToMillis(start); ok {
+		t := time.UnixMilli(ms).UTC()
 		eventTime = &t
 	}
 	return traceID, spanID, eventTime, nil
+}
+
+// NanosToMillis is a nanosecond count written in digits, in milliseconds; false when it is not positive or too large.
+func NanosToMillis(nanos string) (int64, bool) {
+	n, ok := new(big.Int).SetString(nanos, 10)
+	if !ok {
+		return 0, false
+	}
+	ms := n.Quo(n, big.NewInt(1_000_000))
+	if ms.Sign() <= 0 || !ms.IsInt64() {
+		return 0, false
+	}
+	return ms.Int64(), true
+}
+
+// MonthStart is the first instant of the UTC month of at.
+func MonthStart(at time.Time) time.Time {
+	u := at.UTC()
+	return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
 func prepareEvent(kind string, payload any) (PreparedEvent, error) {

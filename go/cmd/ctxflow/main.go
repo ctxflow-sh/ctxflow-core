@@ -473,9 +473,6 @@ func newPriceList(ctx context.Context, cfg config.Serve, bg *background.Group, l
 // status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
 func registerIngest(ctx context.Context, logger *slog.Logger, mode projection.UpgradeMode, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, scorer ingest.Scorer, bg *background.Group, activity func()) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
-	if err == nil {
-		_, err = limits.Parse(os.Getenv)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // The texts of tool calls: the lines an answer that only calls tools shows, and the input and result of a tool call as
@@ -27,13 +29,11 @@ func callLine(name string, args any, hasArgs bool) (string, bool) {
 		}
 	}
 	if encoded == "" {
-		var buf strings.Builder
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		if enc.Encode(args) != nil {
+		out, err := jsonx.Marshal(args)
+		if err != nil {
 			return "", false
 		}
-		encoded = strings.TrimSpace(buf.String())
+		encoded = string(out)
 	}
 	return "Tool call requested: " + name + " " + encoded, true
 }

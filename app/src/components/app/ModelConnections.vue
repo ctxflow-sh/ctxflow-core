@@ -11,8 +11,9 @@ import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import ModelConnectionDialog from "@/components/app/ModelConnectionDialog.vue";
 import ModelConnectionRow from "@/components/app/ModelConnectionRow.vue";
 import QueryState from "@/components/app/QueryState.vue";
+import RowsSkeleton from "@/components/app/RowsSkeleton.vue";
+import SectionNotice from "@/components/app/SectionNotice.vue";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useClientNow } from "@/composables/useClientNow";
 import { useOrgRole } from "@/composables/useOrgRole";
@@ -127,15 +128,7 @@ function restoreFocus(event: Event): void {
       }}</span>
     </p>
 
-    <p
-      role="status"
-      :class="
-        notice && 'border-b border-border px-3.5 py-2 text-sm text-success'
-      "
-      data-testid="llm-connections-notice"
-    >
-      {{ notice }}
-    </p>
+    <SectionNotice :text="notice" testid="llm-connections-notice" />
 
     <QueryState
       :pending="connections.isPending.value"
@@ -143,10 +136,7 @@ function restoreFocus(event: Event): void {
       @retry="connections.refetch()"
     >
       <template #loading>
-        <div class="flex flex-col gap-2 px-3.5 py-3" aria-busy="true">
-          <span class="sr-only">Loading…</span>
-          <Skeleton v-for="n in 2" :key="n" class="h-12 w-full" />
-        </div>
+        <RowsSkeleton :rows="2" height="h-12" />
       </template>
       <p
         v-if="connections.data.value?.length === 0"

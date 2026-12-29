@@ -4,11 +4,12 @@ package envkeys
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // scope is the environment a key belongs to: every query of a key is narrowed by all three ids.
@@ -26,11 +27,7 @@ func readKeys(ctx context.Context, tx db.TenantTx, sc scope) ([]Key, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list keys: %w", err)
 	}
-	out := make([]Key, len(rows))
-	for i, r := range rows {
-		out[i] = Key(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r ListKeysRow) Key { return Key(r) }), nil
 }
 
 // assertEnvironment is NOT_FOUND unless the project has a live environment with that id.
@@ -62,11 +59,9 @@ func storeKey(ctx context.Context, tx db.TenantTx, sc scope, id, name string, cr
 func markRevoked(ctx context.Context, tx db.TenantTx, sc scope, keyID string) (Key, error) {
 	q := New(db.Q(tx))
 	row, err := q.RevokeKey(ctx, RevokeKeyParams{TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: sc.environmentID, ID: keyID})
-	if errors.Is(err, db.ErrNoRows) {
-		return Key{}, apierr.NewNotFound("Active API key not found")
-	}
+	row, err = lookup.Or(row, err, "revoke key", apierr.NewNotFound("Active API key not found"))
 	if err != nil {
-		return Key{}, fmt.Errorf("revoke key: %w", err)
+		return Key{}, err
 	}
 	err = q.UnlinkReplaced(ctx, UnlinkReplacedParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: sc.environmentID, ReplacedByID: &keyID,
@@ -83,11 +78,9 @@ func lockRotating(ctx context.Context, tx db.TenantTx, sc scope, keyID string) e
 	row, err := New(db.Q(tx)).LockForRotation(ctx, LockForRotationParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: sc.environmentID, ID: keyID,
 	})
-	if errors.Is(err, db.ErrNoRows) {
-		return apierr.NewNotFound("API key not found")
-	}
+	row, err = lookup.Or(row, err, "lock key", apierr.NewNotFound("API key not found"))
 	if err != nil {
-		return fmt.Errorf("lock key: %w", err)
+		return err
 	}
 	if row.RevokedAt != nil || row.ReplacedByID != nil {
 		return apierr.NewConflict("API key already revoked or replaced")

@@ -9,7 +9,7 @@ import {
   turnDetailTo,
   type PathOf,
 } from "@/lib/trace-links";
-import { inChain } from "@/lib/turn-view";
+import { inChain } from "@/lib/turn-rows";
 import type {
   AnalyticsChatChunk,
   AnalyticsChatToolCall,

@@ -3,6 +3,8 @@ package analytics
 import (
 	"sort"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
 // The lineage of the steps of a pipeline: a step is the
@@ -209,7 +211,7 @@ func laterAttempt(step, later lineageStep) bool {
 func artifactsOfRow(m map[int64]*stepArtifacts, id int64) *stepArtifacts { return m[id] }
 
 // nameKey is the pipeline and step name that the attempts of a step share.
-func nameKey(s lineageStep) string { return refText(s.PipelineRef) + keySep + s.StepName }
+func nameKey(s lineageStep) string { return ptrx.Or(s.PipelineRef) + keySep + s.StepName }
 
 // attemptsOfFailed are the steps of the pipeline and name of each failed step, by that key: the only ones the retry and
 // omission rules compare with it. A step of no pipeline is in none.
@@ -227,8 +229,9 @@ func attemptsOfFailed(steps []lineageStep) map[string][]lineageStep {
 		if s.PipelineRef == nil {
 			continue
 		}
-		if group, ok := out[nameKey(s)]; ok {
-			out[nameKey(s)] = append(group, s)
+		key := nameKey(s)
+		if group, ok := out[key]; ok {
+			out[key] = append(group, s)
 		}
 	}
 	return out
@@ -262,25 +265,18 @@ func supersededSteps(steps []lineageStep, artifacts map[int64]*stepArtifacts) ma
 	return out
 }
 
-func refText(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
 // candidatesOf are the steps whose artifacts the retry and omission rules need: each failed step and the steps of its
 // name in its run.
 func candidatesOf(steps []lineageStep) []int64 {
 	failed := map[string]bool{}
 	for _, s := range steps {
 		if s.Failed {
-			failed[refText(s.PipelineRef)+keySep+s.StepName] = true
+			failed[nameKey(s)] = true
 		}
 	}
 	var ids []int64
 	for _, s := range steps {
-		if failed[refText(s.PipelineRef)+keySep+s.StepName] {
+		if failed[nameKey(s)] {
 			ids = append(ids, s.RowID)
 		}
 	}

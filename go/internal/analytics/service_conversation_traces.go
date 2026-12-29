@@ -74,15 +74,14 @@ type turnWalk struct {
 
 // take adds the turns of the conversations of a page, moving the position; true when the walk is full.
 func (w *turnWalk) take(page ConversationPage) bool {
-	turns := page.traces
 	for i, conversation := range page.Items {
 		from := 0
 		if conversation.Key == w.at.Key {
-			from = min(w.at.Taken, len(turns[i]))
+			from = min(w.at.Taken, len(page.traces[i]))
 		}
-		to := min(len(turns[i]), from+w.limit-len(w.ids))
-		w.ids = append(w.ids, turns[i][from:to]...)
-		if to < len(turns[i]) {
+		to := min(len(page.traces[i]), from+w.limit-len(w.ids))
+		w.ids = append(w.ids, page.traces[i][from:to]...)
+		if to < len(page.traces[i]) {
 			w.at.Key, w.at.Taken = conversation.Key, to
 			return true
 		}

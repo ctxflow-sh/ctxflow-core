@@ -10,11 +10,17 @@ import type {
   AnalyticsTurnMetricsBody as TurnMetrics,
 } from "@/generated/api/types.gen";
 import type { ChartGap, DayValue } from "@/components/charts/types";
-import { formatMs, formatSeconds, MS_LIVE } from "@/lib/format";
+import {
+  DAY_MS,
+  formatCount,
+  formatMs,
+  formatSeconds,
+  MS_LIVE,
+  UTC_DAY_MONTH,
+} from "@/lib/format";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
 
 /** A read of the page as the blocks that show it see it. */
 export interface BlockRead<T> {
@@ -34,15 +40,9 @@ export function daysOf(window: AppliedWindow): string[] {
   );
 }
 
-const dayMonth = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
 /** `18 Nov` of a UTC day. */
 function dayLabel(day: string): string {
-  return dayMonth.format(new Date(`${day}T00:00:00Z`));
+  return UTC_DAY_MONTH.format(new Date(`${day}T00:00:00Z`));
 }
 
 /** The labels of `days`, with the year when day and month alone would repeat. */
@@ -167,11 +167,6 @@ export function axisMax(values: readonly DayValue[]): number {
   const power = 10 ** Math.floor(Math.log10(top));
   const step = [1, 2, 3, 5, 6, 10].find((s) => s * power >= top) ?? 10;
   return step * power;
-}
-
-/** `11,025`. */
-export function formatCount(n: number): string {
-  return n.toLocaleString("en-US");
 }
 
 /** `from 90 of 100 calls`: how many of the units a partial figure covers. */

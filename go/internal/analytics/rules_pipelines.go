@@ -2,8 +2,6 @@ package analytics
 
 import (
 	"cmp"
-	"encoding/base64"
-	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,7 +14,6 @@ import (
 // about it, its status under the retry rule, the groups of the list and the keyset of its pages.
 
 const (
-	maxRunPageSize    = 50
 	runStepNamesShown = 3
 	maxRunChildren    = 50
 	maxStepNotThrough = 50
@@ -453,15 +450,6 @@ func decodeRunCursor(cursor string) (runCursor, bool) {
 		return runCursor{}, false
 	}
 	return runCursor{At: at, Ref: ref, Text: text}, true
-}
-
-func encodeRunCursor(text, ref string) *string {
-	b, err := json.Marshal([]string{text, ref})
-	if err != nil {
-		return nil
-	}
-	s := base64.RawURLEncoding.EncodeToString(b)
-	return &s
 }
 
 // likeOf: `%` and `_` of user text are plain characters in a `like` pattern.

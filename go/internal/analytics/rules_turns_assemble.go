@@ -4,6 +4,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -420,7 +421,7 @@ func declaredByGroup(tools []*DetailSpan, groupByTool map[string]string) map[str
 func orderedByStart(spans []*DetailSpan) []*DetailSpan {
 	ordered := append([]*DetailSpan(nil), spans...)
 	sort.SliceStable(ordered, func(i, j int) bool {
-		x, y := orderMs(ordered[i]), orderMs(ordered[j])
+		x, y := startMilli(ordered[i]), startMilli(ordered[j])
 		if x != y {
 			return x < y
 		}
@@ -433,16 +434,9 @@ func (in turnCallInput) toolCallOf(t *DetailSpan, group, access string, declared
 	link := trace.SpanLinkOf(in.envID, in.trace.TraceID, t.SpanID, t.Seq)
 	return ToolCall{
 		ID: t.SpanID, SpanRef: link.SpanRef, Span: link, ToolName: callNameOf(t),
-		Side: valueOr(t.ToolSide, "client"), Kind: t.ToolKind, Tool: isToolRowSpan(t), Status: shownStatus(t.ToolStatus, t.EndedAt),
-		PairID: t.PairID, CallKey: group, Remote: t.ToolRemote != nil && *t.ToolRemote, StartedAt: isoPtr(t.StartedAt), EndedAt: isoPtr(t.EndedAt),
+		Side: textOr(t.ToolSide, "client"), Kind: t.ToolKind, Tool: isToolRowSpan(t), Status: shownStatus(t.ToolStatus, t.EndedAt),
+		PairID: t.PairID, CallKey: group, Remote: t.ToolRemote != nil && *t.ToolRemote, StartedAt: wire.ISOPtr(t.StartedAt), EndedAt: wire.ISOPtr(t.EndedAt),
 		ServerName: t.ToolServer, Access: access, DeclaredOperation: parseDeclaredOperation(t.ToolDeclaredOp),
 		DeclaredMismatch: declaredMismatch(declared, access), Activity: activity,
 	}
-}
-
-func orderMs(s *DetailSpan) int64 {
-	if s.StartedAt == nil {
-		return noStartMilli
-	}
-	return s.StartedAt.UnixMilli()
 }

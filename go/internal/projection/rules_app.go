@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
@@ -113,7 +114,7 @@ func first(a *Attributes, keys ...string) *string {
 
 // portOf is the call port, when it holds an integer from 0 to 65535.
 func portOf(a *Attributes) *int {
-	if n, ok := a.number(semconv.CallPort); ok && isSafeInteger(n) && n >= 0 && n <= 65535 {
+	if n, ok := a.number(semconv.CallPort); ok && jsnum.IsSafeInteger(n) && n >= 0 && n <= 65535 {
 		return new(int(n))
 	}
 	return nil
@@ -172,7 +173,7 @@ func statusOfCall(failed bool) string {
 
 // integerCode is a status code that is an integer from lo, as a column.
 func integerCode(a *Attributes, lo int) *int {
-	if n, ok := a.number(semconv.CallStatusCode); ok && isSafeInteger(n) && n >= float64(lo) {
+	if n, ok := a.number(semconv.CallStatusCode); ok && jsnum.IsSafeInteger(n) && n >= float64(lo) {
 		return new(int(n))
 	}
 	return nil
@@ -344,7 +345,7 @@ func requestOf(kind string, a *Attributes) requestFacts {
 			facts.target = new(sliceUTF16(*target, maxTarget))
 		}
 	}
-	if n, ok := a.number(semconv.CallStatusCode); ok && isSafeInteger(n) && n >= 100 && n <= 599 {
+	if n, ok := a.number(semconv.CallStatusCode); ok && jsnum.IsSafeInteger(n) && n >= 100 && n <= 599 {
 		facts.statusCode = new(int(n))
 	}
 	return facts

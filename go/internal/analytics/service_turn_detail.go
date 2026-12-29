@@ -8,7 +8,9 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -156,27 +158,13 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 		TurnRow: turnRowOf(view, seq, omissionCountsOf(kinds.Available, countsByKind(omissions)), book),
 		Span:    turnSpanLink(env.EnvironmentID, view), Step: step, Conversation: context,
 		ConversationKey: view.ConversationKey, Agent: agentRefOfTurn(view), PrincipalRef: view.Turn.EndUser, Closed: view.Turn.EndedAt != nil,
-		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: nonNilTransport(read.ModelTransport),
+		ToolCalls: toolCalls, OutsideTool: read.OutsideTool, ProtocolCalls: read.ProtocolCalls, ModelTransport: slicesx.NonNil(read.ModelTransport),
 		Prompts:   promptsOfTurn(view.Trace, view.SpanID),
-		Omissions: nonNilOmissions(omissions), Unavailable: kinds.Unavailable, Selections: views.selections,
+		Omissions: slicesx.NonNil(omissions), Unavailable: kinds.Unavailable, Selections: views.selections,
 		Delivered: views.delivered, RetrievedItems: delivery.result.Retrieved, DeliveredItems: len(delivery.result.Delivered),
 		RetrievedComplete: delivery.result.Complete,
 	}
 	return detail, nil
-}
-
-func nonNilTransport(m []ModelTransport) []ModelTransport {
-	if m == nil {
-		return []ModelTransport{}
-	}
-	return m
-}
-
-func nonNilOmissions(o []Omission) []Omission {
-	if o == nil {
-		return []Omission{}
-	}
-	return o
 }
 
 // openTurnFacts is the facts of the conversation of the turn; nil when it names none.
@@ -384,7 +372,7 @@ func itemViewOf(f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem)
 	v := ContextItemView{
 		Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredSource: row.Declared, HasContentHash: row.ContentHash != nil,
 	}
-	v.Version = versionOf(versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash])))
+	v.Version = versionOf(versionKey(ptrx.NilIfZero(row.Declared[declaredSourceVersion]), ptrx.NilIfZero(row.Declared[declaredSourceHash])))
 	if t, ok := facts.titles[id]; ok && id != "" {
 		v.SourceTitle = &t
 	}
@@ -405,7 +393,7 @@ func viewsOfItems(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	for i, f := range flat {
 		lineage[i] = shownLineageItem(view, f)
 	}
-	evaluated, err := evaluateItems(ctx, tx, env, lineage)
+	evaluated, err := evaluateWith(ctx, tx, env, lineage, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -415,13 +403,6 @@ func viewsOfItems(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		out[i].Delivery = delivery.of(itemKey{Kind: f.row.Kind, Ref: f.row.ItemRef})
 	}
 	return out, nil
-}
-
-func nonEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }
 
 func uniqueStrings(in []string) []string {
@@ -467,11 +448,11 @@ func itemTime(view TurnView, call ToolCall) *time.Time {
 func lineageTime(view TurnView, call ToolCall) (t, origin *string) {
 	if s := view.Trace.ByID[call.ID]; s != nil && s.StartedAt != nil {
 		o := "tool_call"
-		return isoPtr(s.StartedAt), &o
+		return wire.ISOPtr(s.StartedAt), &o
 	}
 	if view.Turn.StartedAt != nil {
 		o := "turn"
-		return isoPtr(view.Turn.StartedAt), &o
+		return wire.ISOPtr(view.Turn.StartedAt), &o
 	}
 	return nil, nil
 }

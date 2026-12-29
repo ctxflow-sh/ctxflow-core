@@ -3,6 +3,7 @@ import type {
   LedgerVerificationBody,
   LedgerVerificationLimitBody,
 } from "@/generated/api/types.gen";
+import { formatCount } from "@/lib/format";
 
 /** Milliseconds between two reads of a verification that is running. */
 export const VERIFY_POLL_MS = 1500;
@@ -183,13 +184,6 @@ export function phaseProgress(run: LedgerVerificationBody): PhaseProgress {
   return { counts: true, done, total, percent };
 }
 
-const NUMBER = new Intl.NumberFormat("en-US");
-
-/** A count with thousands separators ("1,240,000"). */
-function countText(n: number): string {
-  return NUMBER.format(n);
-}
-
 /** The step line of a run: "Step 2 of 3 · Checking the chain · 1,240 of 4,918 events · about 9 min left". */
 export function stepLine(
   run: LedgerVerificationBody,
@@ -203,8 +197,8 @@ export function stepLine(
   if (progress.counts) {
     parts.push(
       progress.total === null
-        ? `${countText(progress.done)} events checked`
-        : `${countText(progress.done)} of ${countText(progress.total)} events`,
+        ? `${formatCount(progress.done)} events checked`
+        : `${formatCount(progress.done)} of ${formatCount(progress.total)} events`,
     );
     if (timeLeft !== null) parts.push(timeLeft);
   }

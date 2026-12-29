@@ -266,19 +266,6 @@ func (e Effective) CheckCeilingOrForever(name Name, value *int) error {
 	return e.CheckCeiling(name, float64(*value))
 }
 
-// CapToLimit is a default for a setting with a ceiling: value capped at the limit, and the limit itself when value is
-// nil ("no end"). Without a limit, value as it is.
-func (e Effective) CapToLimit(name Name, value *float64) *float64 {
-	ceiling, ok := e[string(name)]
-	if !ok {
-		return value
-	}
-	if value == nil || *value > ceiling {
-		return &ceiling
-	}
-	return value
-}
-
 // Cap is value capped at the limit; without a limit, value as it is.
 func (e Effective) Cap(name Name, value int) int {
 	if ceiling, ok := e[string(name)]; ok {

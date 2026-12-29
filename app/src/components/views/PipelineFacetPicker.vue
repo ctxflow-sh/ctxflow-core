@@ -7,6 +7,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { FILTER_BUTTON } from "@/lib/chip";
 
 defineProps<{
   /** Name of the filter on the button: "Pipeline". */
@@ -43,11 +44,7 @@ const ENTRY =
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
-      <button
-        type="button"
-        class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        :data-testid="testid"
-      >
+      <button type="button" :class="FILTER_BUTTON" :data-testid="testid">
         {{ label }}<ChevronDown class="size-3.5" aria-hidden="true" />
       </button>
     </PopoverTrigger>

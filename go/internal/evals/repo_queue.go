@@ -11,6 +11,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -35,10 +36,7 @@ func listQueues(ctx context.Context, tx db.TenantTx, env db.Environment, include
 
 // oneQueue maps the result of a query on one queue: no row is NOT_FOUND.
 func oneQueue(row AnnotationQueue, err error, what string) (AnnotationQueue, error) {
-	if errors.Is(err, db.ErrNoRows) {
-		return AnnotationQueue{}, apierr.NewNotFound(queueNotFoundMessage)
-	}
-	return row, db.Wrap(err, what)
+	return lookup.Or(row, err, what, apierr.NewNotFound(queueNotFoundMessage))
 }
 
 func queueByID(env db.Environment, id string) GetQueueParams {
@@ -178,10 +176,7 @@ func otherSources(ctx context.Context, tx db.TenantTx, env db.Environment, items
 
 // oneItem maps the result of a query on one item: no row is NOT_FOUND.
 func oneItem(row AnnotationQueueItem, err error, what string) (AnnotationQueueItem, error) {
-	if errors.Is(err, db.ErrNoRows) {
-		return AnnotationQueueItem{}, apierr.NewNotFound(itemNotFoundMessage)
-	}
-	return row, db.Wrap(err, what)
+	return lookup.Or(row, err, what, apierr.NewNotFound(itemNotFoundMessage))
 }
 
 // lockItem returns an item of the queue, locked until the transaction ends, and whether the user holds it now.

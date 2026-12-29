@@ -176,7 +176,7 @@ func (s *Service) MatchingTraces(ctx context.Context, tx db.TenantTx, env db.Env
 	if limit > 0 && len(rows) > limit {
 		return nil, false, nil
 	}
-	return slicesx.Distinct(rows, func(id string) string { return id }), true, nil
+	return slicesx.Distinct(rows, slicesx.Self), true, nil
 }
 
 // CheckFilter is VALIDATION for a filter on a field of conversations, which scores no trace. A field the project does not
@@ -187,7 +187,7 @@ func (s *Service) CheckFilter(ctx context.Context, tx db.TenantTx, env db.Enviro
 		return nil
 	}
 	if err == nil && field.AppliesTo == AppliesConversation {
-		return invalidAt("the field "+field.Name+" scores a whole conversation: filter on a field of an answer", "scoreFieldId")
+		return apierr.NewInvalid("the field "+field.Name+" scores a whole conversation: filter on a field of an answer", "scoreFieldId")
 	}
 	return err
 }

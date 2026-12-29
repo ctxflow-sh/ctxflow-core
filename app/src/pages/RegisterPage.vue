@@ -11,10 +11,10 @@ import {
   signInWithProvider,
   signUp,
 } from "@/generated/api/sdk.gen";
+import { returnPath, useAuthRequest } from "@/composables/useAuthRequest";
 import { useTerms } from "@/composables/useTerms";
 import { absoluteAppUrl } from "@/lib/app-url";
 import { callbackErrorCode } from "@/lib/callback-error";
-import { errorStatus } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { safeNext } from "@/lib/safe-next";
 
@@ -40,19 +40,14 @@ const nextQuery = computed((): Record<string, string> => {
 });
 /** This page, with its return target: where a provider or a link sends the user back when it refuses. */
 const registerUrl = computed(() =>
-  absoluteAppUrl(
-    next.value === "/"
-      ? "/register"
-      : `/register?next=${encodeURIComponent(next.value)}`,
-  ),
+  absoluteAppUrl(returnPath("/register", next.value)),
 );
 const initialEmail = computed(() =>
   typeof route.query.email === "string" ? route.query.email : "",
 );
 
-const pending = ref(false);
+const { pending, failure, run } = useAuthRequest();
 const sent = ref<"link" | "password" | undefined>(undefined);
-const failure = ref<string | undefined>(undefined);
 /** The `?error=` of a callback that came back here. `no_account` is the notice above the form, not an error. */
 const error = computed(() => {
   if (legalFailed.value) return "load_failed";
@@ -62,26 +57,6 @@ const error = computed(() => {
   return callbackErrorCode(code);
 });
 const noAccount = computed(() => route.query.error === "no_account");
-
-/** Runs an auth request, mapping a failed result to an error code. */
-async function run(
-  request: () => Promise<{ error?: unknown }>,
-  fallback: string,
-): Promise<boolean> {
-  pending.value = true;
-  failure.value = undefined;
-  try {
-    const result = await request();
-    if (result.error === undefined || result.error === null) return true;
-    failure.value =
-      errorStatus(result.error) === 429 ? "rate_limited" : fallback;
-  } catch {
-    failure.value = fallback;
-  } finally {
-    pending.value = false;
-  }
-  return false;
-}
 
 /** Mails the link that finishes the account. */
 async function onMagicLink(name: string, email: string): Promise<void> {

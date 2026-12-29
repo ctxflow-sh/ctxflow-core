@@ -4,7 +4,7 @@
  * or, in their place, the chunk, tool call or stored text that was opened. The forms stay mounted while something is
  * open, so what was typed is there on the way back.
  */
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import ChatLinks from "@/components/chat/ChatLinks.vue";
 import ChatOpened from "@/components/chat/ChatOpened.vue";
 import ChatScores from "@/components/chat/ChatScores.vue";
@@ -40,6 +40,13 @@ const props = defineProps<{
   newTab: boolean;
 }>();
 defineEmits<{ back: []; saved: [] }>();
+const answerScores = ref<InstanceType<typeof ChatScores> | null>(null);
+/** As a press of the save button of the annotation of the answer. */
+defineExpose({
+  pressSave: () => {
+    answerScores.value?.pressSave();
+  },
+});
 const related = computed(() => answerLinks(props.links, props.turn));
 </script>
 
@@ -86,6 +93,7 @@ const related = computed(() => answerLinks(props.links, props.turn));
         :data-trace="turn.traceId"
       >
         <ChatScores
+          ref="answerScores"
           :key="turn.traceId"
           :project-id="projectId"
           :environment-id="environmentId"

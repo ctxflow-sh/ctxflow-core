@@ -26,9 +26,8 @@ import { usePersonName } from "@/composables/usePersonName";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { errorMessage, isNotFound } from "@/lib/errors";
-import { formatDateTime } from "@/lib/format";
+import { formatCount, formatDateTime } from "@/lib/format";
 import {
-  formatCount,
   isLive,
   reasonText,
   RUN_POLL_MS,

@@ -6,6 +6,7 @@ import {
   zoneLabel,
 } from "#shared/format-time";
 import { z } from "zod";
+import { DAY_MS, UTC_DAY_MONTH } from "./format";
 
 const isoDateTime = z.iso.datetime({ offset: true });
 
@@ -23,12 +24,6 @@ export function isDay(value: string): boolean {
   return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
 }
 
-const dayMonthUtc = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
 const p2 = (n: number): string => String(n).padStart(2, "0");
 
 /** Year of an instant in the viewer's zone (UTC before hydration). */
@@ -44,16 +39,9 @@ function dayOfInstant(at: Date): string {
     : at.toISOString().slice(0, 10);
 }
 
-/** `YYYY-MM-DD` of the day after `day`. */
-function nextDay(day: string): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-}
-
-/** `YYYY-MM-DD` of the day before `day`. */
-function previousDay(day: string): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+/** `YYYY-MM-DD` of the day after (`1`) or before (`-1`) `day`. */
+function shiftDay(day: string, by: 1 | -1): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS)
     .toISOString()
     .slice(0, 10);
 }
@@ -87,7 +75,7 @@ function dayOfBound(value: string, role: BoundRole): string {
   if (value === "") return "";
   if (isDay(value)) return value;
   const day = dayOfInstant(new Date(value));
-  return role === "to" ? previousDay(day) : day;
+  return role === "to" ? shiftDay(day, -1) : day;
 }
 
 /** Which end of the range a bound is: a day `to` is inclusive, so the API applies the next midnight. */
@@ -99,7 +87,7 @@ type BoundRole = "from" | "to";
  */
 function instantOf(value: string, role: BoundRole): string {
   if (!isDay(value)) return value;
-  return startOfDay(role === "to" ? nextDay(value) : value);
+  return startOfDay(role === "to" ? shiftDay(value, 1) : value);
 }
 
 /** The bound as the user reads it: a time as is; in a range of days, the day itself (inclusive). */
@@ -112,7 +100,7 @@ function shownDate(value: string, role: BoundRole, timed: boolean): Date {
 /** `18 Nov`, `18 Nov 2025` or with ` 18:22` after the day (viewer's zone; the caller adds the label). */
 function boundLabel(at: Date, withTime: boolean, withYear: boolean): string {
   if (Number.isNaN(at.getTime())) return "?";
-  const dm = withTime ? dayMonthOf(at) : dayMonthUtc.format(at);
+  const dm = withTime ? dayMonthOf(at) : UTC_DAY_MONTH.format(at);
   const day = withYear ? `${dm} ${yearOf(at, withTime)}` : dm;
   return withTime ? `${day} ${hourMinuteOf(at)}` : day;
 }
@@ -171,8 +159,7 @@ export function toLocalInput(value: string, role: BoundRole): string {
   const at = new Date(instantOf(value, role));
   if (Number.isNaN(at.getTime())) return "";
   if (!isLocalZone()) return at.toISOString().slice(0, 16);
-  const p = (n: number): string => String(n).padStart(2, "0");
-  return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
+  return `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}T${p2(at.getHours())}:${p2(at.getMinutes())}`;
 }
 
 /** Ranges of the range picker: the last 7, 30, 60 or 90 days. */
@@ -199,10 +186,10 @@ export const RANGE_PRESET_NAME: Record<RangePreset, string> = {
 };
 
 const PRESET_MS: Record<RangePreset, number> = {
-  "7d": 7 * 86_400_000,
-  "30d": 30 * 86_400_000,
-  "60d": 60 * 86_400_000,
-  "90d": 90 * 86_400_000,
+  "7d": 7 * DAY_MS,
+  "30d": 30 * DAY_MS,
+  "60d": 60 * DAY_MS,
+  "90d": 90 * DAY_MS,
 };
 
 /** The preset `value` names; null when it names none (an old `all` or `24h` included). */
@@ -219,8 +206,6 @@ export function presetMs(preset: RangePreset): number {
 export function presetFrom(preset: RangePreset, anchorMs: number): string {
   return new Date(anchorMs - PRESET_MS[preset]).toISOString();
 }
-
-const DAY_MS = 86_400_000;
 
 /**
  * The range params of a link to a view that has to show what happened at `at`: the default preset when it is
@@ -246,8 +231,7 @@ export function rangeQueryFor(
 export function dayCount(from: string, to: string): number {
   if (!isDay(from) || !isDay(to)) return 0;
   const days =
-    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
-    86_400_000;
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS;
   return days < 0 ? 0 : days + 1;
 }
 
@@ -268,5 +252,5 @@ export function rangePhrase(
   if (preset === "custom") {
     return rangeText(range.from, range.to) ?? "this range";
   }
-  return `the last ${presetMs(preset) / 86_400_000} days`;
+  return `the last ${presetMs(preset) / DAY_MS} days`;
 }

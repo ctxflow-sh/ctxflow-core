@@ -21,7 +21,7 @@ import {
   type LiveSelection,
   type SessionEntry,
 } from "@/lib/live-trace";
-import { formatMs, MS_LIVE, plural } from "@/lib/format";
+import { formatCount, formatMs, MS_LIVE, plural } from "@/lib/format";
 import { environmentPath } from "@/lib/nav";
 import { traceTo } from "@/lib/trace-links";
 import { traceRefOf } from "@/lib/trace-ref";
@@ -190,6 +190,18 @@ const receiving = computed(
 );
 const failed = computed(() => rows.value.some((r) => r.failed));
 const hasData = computed(() => query.value.data.value !== undefined);
+/** The status dot of the entry: its word and its colour. */
+const status = computed(() => {
+  if (receiving.value) {
+    return {
+      label: "receiving",
+      class: "animate-pulse bg-primary motion-reduce:animate-none",
+    };
+  }
+  if (failed.value) return { label: "error", class: "bg-destructive" };
+  if (hasData.value) return { label: "ok", class: "bg-success" };
+  return { label: "waiting", class: "bg-muted-foreground/40" };
+});
 /**
  * The read failed and nothing was ever received. A query without data goes error -> pending ->
  * error on each refetch, so this latches: set by an error, cleared only by data. While the entry is
@@ -405,7 +417,7 @@ const bodyId = computed(
       <span
         v-if="tokens > 0"
         class="shrink-0 font-mono text-[11px] text-muted-foreground"
-        >{{ tokens.toLocaleString("en-US") }} tok</span
+        >{{ formatCount(tokens) }} tok</span
       >
       <span
         class="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
@@ -413,34 +425,10 @@ const bodyId = computed(
       >
       <span
         class="size-2 shrink-0 rounded-full"
-        :class="[
-          receiving
-            ? 'animate-pulse bg-primary motion-reduce:animate-none'
-            : failed
-              ? 'bg-destructive'
-              : hasData
-                ? 'bg-success'
-                : 'bg-muted-foreground/40',
-        ]"
-        :title="
-          receiving
-            ? 'receiving'
-            : failed
-              ? 'error'
-              : hasData
-                ? 'ok'
-                : 'waiting'
-        "
+        :class="status.class"
+        :title="status.label"
         role="img"
-        :aria-label="
-          receiving
-            ? 'receiving'
-            : failed
-              ? 'error'
-              : hasData
-                ? 'ok'
-                : 'waiting'
-        "
+        :aria-label="status.label"
       />
     </button>
     <div v-if="expanded" :id="bodyId" class="pb-2">

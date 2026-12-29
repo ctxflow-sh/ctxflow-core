@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 )
 
 // The messages of the errors of the evaluators.
@@ -127,7 +128,7 @@ func (s *Service) ListEvaluators(ctx context.Context, c tenant.Context, projectI
 func (s *Service) onEvaluator(ctx context.Context, c tenant.Context, projectID, evaluatorID string, o db.Options,
 	fn func(context.Context, db.TenantTx) error,
 ) error {
-	if !storable(evaluatorID) {
+	if !textx.IsStorable(evaluatorID) {
 		return apierr.NewNotFound(evaluatorNotFoundMessage)
 	}
 	return s.inProject(ctx, c, projectID, o, fn)
@@ -147,7 +148,7 @@ func (s *Service) CreateEvaluator(ctx context.Context, c tenant.Context, project
 	}
 	createdBy := c.AuditRef()
 	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		if !storable(n.FieldID) {
+		if !textx.IsStorable(n.FieldID) {
 			return apierr.NewNotFound(fieldNotFoundMessage)
 		}
 		f, err := find(ctx, tx, c.TenantID, projectID, n.FieldID)
@@ -155,7 +156,7 @@ func (s *Service) CreateEvaluator(ctx context.Context, c tenant.Context, project
 			return err
 		}
 		if f.ArchivedAt != nil || f.ValueType == TypeText || f.AppliesTo != AppliesAnswer {
-			return invalidAt(judgeFieldMessage, "fieldId")
+			return apierr.NewInvalid(judgeFieldMessage, "fieldId")
 		}
 		row, err := addEvaluator(ctx, tx, InsertEvaluatorParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, ConfigID: &f.ID,
@@ -206,7 +207,7 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 		}
 		switch {
 		case empty && !current.BuiltIn:
-			return invalidAt("this evaluator has no built-in prompt: write one", "instructions")
+			return apierr.NewInvalid("this evaluator has no built-in prompt: write one", "instructions")
 		case empty:
 			return useVersion(ctx, tx, row, nil)
 		case current.Version == nil || current.Instructions != instructions:
@@ -249,10 +250,10 @@ func (s *Service) SetDefaultModel(ctx context.Context, c tenant.Context, project
 	switch {
 	case clearing:
 	case connectionID == "":
-		return out, invalidAt(noDefaultConnection, "connectionId")
+		return out, apierr.NewInvalid(noDefaultConnection, "connectionId")
 	case !validModel(model):
-		return out, invalidAt(modelNameMessage, "model")
-	case !storable(connectionID):
+		return out, apierr.NewInvalid(modelNameMessage, "model")
+	case !textx.IsStorable(connectionID):
 		return out, apierr.NewNotFound(connectionNotFoundMessage)
 	}
 	// The connection is held before the evaluator: its deletion takes the two in this order.

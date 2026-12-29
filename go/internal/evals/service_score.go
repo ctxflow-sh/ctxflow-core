@@ -10,8 +10,10 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/scoring"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 )
 
 // Writer says who writes a batch of scores, and how.
@@ -108,7 +110,7 @@ func checkInput(issues *issueSet, in ScoreInput, i int) {
 func (s *Service) inEnvironment(ctx context.Context, c tenant.Context, projectID, environmentID string, snapshot bool,
 	fn func(context.Context, db.TenantTx, db.Environment) error,
 ) error {
-	if !storable(projectID) || !storable(environmentID) {
+	if !textx.IsStorable(projectID) || !textx.IsStorable(environmentID) {
 		return apierr.NewNotFound(environmentNotFoundMessage)
 	}
 	return db.WithEnvironment(ctx, s.pool, c.TenantID, c.ProjectID, environmentID, db.EnvironmentOptions{Snapshot: snapshot},
@@ -116,7 +118,7 @@ func (s *Service) inEnvironment(ctx context.Context, c tenant.Context, projectID
 			if env.ProjectID != projectID {
 				return apierr.NewNotFound(environmentNotFoundMessage)
 			}
-			if err := requireProject(ctx, tx, c.TenantID, projectID); err != nil {
+			if err := projectscope.Require(ctx, tx, c.TenantID, projectID); err != nil {
 				return err
 			}
 			return fn(ctx, tx, env)
@@ -156,11 +158,10 @@ func (s *Service) writerOf(ctx context.Context, c tenant.Context, author *string
 	if err := issues.err(); err != nil {
 		return Writer{}, err
 	}
-	ent, err := s.ent.Entitlements(ctx, c.TenantID)
+	effective, err := s.FieldLimits(ctx, c.TenantID)
 	if err != nil {
 		return Writer{}, err
 	}
-	effective := limits.Effective(ent.Limits)
 	w.UnknownFields = &effective
 	return w, nil
 }

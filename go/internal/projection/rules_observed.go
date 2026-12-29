@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -198,7 +198,7 @@ func observedSourceEvent(a *Attributes, c *observedColumns) error {
 	if c.ObsLastModified, err = observedTime(a, semconv.ObserveLastModified); err != nil {
 		return err
 	}
-	size, err := observedNumber(a, semconv.ObserveSize, func(n float64) bool { return isSafeInteger(n) && n >= 0 })
+	size, err := observedNumber(a, semconv.ObserveSize, func(n float64) bool { return jsnum.IsSafeInteger(n) && n >= 0 })
 	if err != nil {
 		return err
 	}

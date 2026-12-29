@@ -1,8 +1,6 @@
 // Package slicesx has generic helpers over slices and maps that know nothing of the domain.
 package slicesx
 
-import "time"
-
 // NonNil returns s, or an empty slice when s is nil, so that it encodes as [] and not as null.
 func NonNil[T any](s []T) []T {
 	if s == nil {
@@ -53,6 +51,9 @@ func Distinct[T any](items []T, key func(T) string) []string {
 	return out
 }
 
+// Self is the key of a string that is its own key, for Distinct.
+func Self(s string) string { return s }
+
 // Filter returns the elements of list for which keep is true, in order, in a new slice.
 func Filter[T any](list []T, keep func(T) bool) []T {
 	out := make([]T, 0, len(list))
@@ -89,10 +90,6 @@ func Rotate[T any](list []T, k int64) []T {
 	out = append(out, list[start:]...)
 	return append(out, list[:start]...)
 }
-
-// MinuteOf is the number of whole minutes since the Unix epoch at t: the seed that Rotate takes for a sweep that runs
-// every minute.
-func MinuteOf(t time.Time) int64 { return t.Unix() / 60 }
 
 // First returns the first element of a result that has at least one, or the error that came with it.
 func First[T any](s []T, err error) (T, error) {

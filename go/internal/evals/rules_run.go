@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/llm"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/textx"
 )
 
 // The states of a run.
@@ -105,7 +106,7 @@ func (f RunFilter) normalized(now time.Time) (RunFilter, error) {
 	case f.To.Sub(f.From) > maxRunWindow:
 		issues.add("the window is at most 366 days", "filter", "from")
 	}
-	if !storable(f.Agent) {
+	if !textx.IsStorable(f.Agent) {
 		issues.add(unstorableMessage, "filter", "agent")
 	}
 	f.From, f.To = f.From.UTC(), f.To.UTC()
@@ -223,7 +224,7 @@ func scaled(n int64, examined, total int) int64 {
 // parseRef reads a turn ref, "traceId-spanId".
 func parseRef(ref string) (TurnKey, bool) {
 	trace, span, ok := strings.Cut(ref, "-")
-	if !ok || trace == "" || span == "" || !storable(ref) {
+	if !ok || trace == "" || span == "" || !textx.IsStorable(ref) {
 		return TurnKey{}, false
 	}
 	return TurnKey{TraceID: trace, SpanID: span}, true

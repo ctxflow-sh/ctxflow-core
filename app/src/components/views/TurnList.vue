@@ -12,7 +12,7 @@ import { useEventListener } from "@vueuse/core";
 import { useRouter, RouterLink, type RouteLocationRaw } from "vue-router";
 import { ISSUE_LIST } from "@/lib/issues";
 import { formatSpan } from "@/lib/format";
-import { tabTone } from "@/lib/turn-view";
+import { tabTone } from "@/lib/turn-summary";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import TurnListRow, { type TurnRow } from "@/components/views/TurnListRow.vue";
 import { Button } from "@/components/ui/button";

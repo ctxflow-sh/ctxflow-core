@@ -13,6 +13,7 @@ import ScoreTrack from "@/components/scores/ScoreTrack.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cursorPages } from "@/lib/cursor-pages";
 import { formatDateTime } from "@/lib/format";
 import {
   SOURCE_LABELS,
@@ -26,7 +27,7 @@ import {
   listScoresInfiniteQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
 import { listScores } from "@/generated/api/sdk.gen";
-import type { EvalsScorePageBody, ScoreBody } from "@/generated/api/types.gen";
+import type { ScoreBody } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   projectId: string;
@@ -54,27 +55,15 @@ const query = useInfiniteQuery(
     };
     return {
       queryKey: listScoresInfiniteQueryKey({ path, query: input }),
-      queryFn: async ({
-        pageParam,
-        signal,
-      }: {
-        pageParam: string | undefined;
-        signal: AbortSignal;
-      }) =>
-        (
-          await listScores({
-            path,
-            query: {
-              ...input,
-              ...(pageParam === undefined ? {} : { cursor: pageParam }),
-            },
-            signal,
-            throwOnError: true,
-          })
-        ).data,
-      initialPageParam: undefined as string | undefined,
-      getNextPageParam: (last: EvalsScorePageBody) =>
-        last.nextCursor ?? undefined,
+      ...cursorPages(async (at, signal) => {
+        const { data } = await listScores({
+          path,
+          query: { ...input, ...at },
+          signal,
+          throwOnError: true,
+        });
+        return data;
+      }),
     };
   }),
 );

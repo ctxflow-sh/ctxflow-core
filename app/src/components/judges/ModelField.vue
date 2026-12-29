@@ -20,13 +20,13 @@ import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage, errorStatus } from "@/lib/errors";
-import { formatCount } from "@/lib/judges";
 import {
   CONNECTION_MODELS_KEY,
   modelTestMessage,
 } from "@/lib/model-connections";
 import { cn } from "@/lib/utils";
 import { listLlmConnectionModels } from "@/generated/api/sdk.gen";
+import { formatCount } from "@/lib/format";
 
 /** The most options drawn at once; typing narrows the rest. */
 const SHOWN = 100;

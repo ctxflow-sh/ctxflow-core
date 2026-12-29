@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** A new key's secret, shown once: the value in mono, one copy button and one warning line. */
 import { Copy } from "@lucide/vue";
-import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
+import { copyText } from "@/lib/clipboard";
 
 const props = defineProps<{
   secret: string;
@@ -13,13 +13,10 @@ const props = defineProps<{
   label?: string;
 }>();
 
-async function copy(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.secret);
-    toast.success("Copied to the clipboard.");
-  } catch {
-    toast.error("Could not copy. Select the key and copy it by hand.");
-  }
+function copy(): Promise<void> {
+  return copyText(props.secret, {
+    failed: "Could not copy. Select the key and copy it by hand.",
+  });
 }
 </script>
 

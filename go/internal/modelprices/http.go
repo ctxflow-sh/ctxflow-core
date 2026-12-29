@@ -8,7 +8,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -74,26 +73,8 @@ type (
 		PriceID   string `path:"priceId" minLength:"1" doc:"The price: an id from listModelPrices."`
 		Body      ModelPriceInputBody
 	}
-	listOutput  struct{ Body []ModelPriceBody }
-	priceOutput struct{ Body ModelPriceBody }
 	emptyOutput struct{}
 )
-
-// answer is the response with one price, or the failure of the use case.
-func answer(p StoredPrice, err error) (*priceOutput, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &priceOutput{Body: toBody(p)}, nil
-}
-
-// answerList is the response with the prices of a project, or the failure of the use case.
-func answerList(rows []StoredPrice, err error) (*listOutput, error) {
-	if err != nil {
-		return nil, err
-	}
-	return &listOutput{Body: slicesx.Map(rows, toBody)}, nil
-}
 
 const (
 	pricesPath = "/projects/{projectId}/model-prices"
@@ -101,37 +82,35 @@ const (
 	resource   = "modelPrice"
 )
 
-func operation(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
-	return api.Operation{
-		ID: id, Method: method, Path: path, Tags: []string{"Model prices"}, Summary: summary, Description: description,
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false}, Errors: errs,
-	}
-}
+var operation = api.ProjectOperations("Model prices")
 
 // Register declares the operations of the model prices on a.
 func Register(a *api.API, s *Service) {
+	list := func(ctx context.Context, c tenant.Context, in *listInput) ([]StoredPrice, error) {
+		return s.List(ctx, c, in.ProjectID)
+	}
 	api.Register(a, operation("listModelPrices", http.MethodGet, pricesPath, "Model prices of a project",
 		"By model, provider and start date. Prices are in USD per 1M tokens.", apierr.NotFound),
-		guard.Can(resource, "read"), func(ctx context.Context, t guard.Tenant, in *listInput) (*listOutput, error) {
-			return answerList(s.List(ctx, tenant.From(t), in.ProjectID))
-		})
+		guard.Can(resource, "read"), api.RespondList(list, toBody))
 	registerChanges(a, s)
 	registerList(a, s)
 }
 
 func registerChanges(a *api.API, s *Service) {
+	add := func(ctx context.Context, c tenant.Context, in *createInput) (StoredPrice, error) {
+		return s.Create(ctx, c, in.ProjectID, inputOf(in.Body))
+	}
 	api.Register(a, operation("createModelPrice", http.MethodPost, pricesPath, "Add a model price",
 		"409 `CONFLICT` when the project has a price with the same provider, model and start date, `LIMIT_EXCEEDED` at "+
 			"`model_prices.max`. Owner and admin.", apierr.NotFound, apierr.Conflict, apierr.LimitExceeded),
-		guard.Can(resource, "configure"), func(ctx context.Context, t guard.Tenant, in *createInput) (*priceOutput, error) {
-			return answer(s.Create(ctx, tenant.From(t), in.ProjectID, inputOf(in.Body)))
-		})
+		guard.Can(resource, "configure"), api.Respond(add, toBody))
+	replace := func(ctx context.Context, c tenant.Context, in *updateInput) (StoredPrice, error) {
+		return s.Update(ctx, c, in.ProjectID, in.PriceID, inputOf(in.Body))
+	}
 	api.Register(a, operation("updateModelPrice", http.MethodPut, pricePathT, "Replace a model price",
 		"409 `CONFLICT` when the project has another price with the same provider, model and start date. Owner and admin.",
 		apierr.NotFound, apierr.Conflict),
-		guard.Can(resource, "configure"), func(ctx context.Context, t guard.Tenant, in *updateInput) (*priceOutput, error) {
-			return answer(s.Update(ctx, tenant.From(t), in.ProjectID, in.PriceID, inputOf(in.Body)))
-		})
+		guard.Can(resource, "configure"), api.Respond(replace, toBody))
 	remove := operation("deleteModelPrice", http.MethodDelete, pricePathT, "Delete a model price",
 		"Owner and admin.", apierr.NotFound)
 	remove.SuccessStatus = http.StatusNoContent

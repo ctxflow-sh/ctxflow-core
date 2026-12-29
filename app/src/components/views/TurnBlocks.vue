@@ -36,14 +36,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDateTime } from "@/lib/format";
 import { turnLabel } from "#shared/display-name";
 import { stoppedSignals } from "@/lib/signals";
-import {
-  callRows,
-  callSpanRef,
-  chipCalls,
-  itemRows,
-  lowNoRetrieval,
-  summaryOf,
-} from "@/lib/turn-view";
+import { callRows, callSpanRef } from "@/lib/turn-rows";
+import { chipCalls, itemRows } from "@/lib/selection-trail";
+import { lowNoRetrieval, summaryOf } from "@/lib/turn-summary";
 import { TONE_TEXT } from "@/lib/state-tone";
 import { getTurnTextOptions } from "@/generated/api/@tanstack/vue-query.gen";
 

@@ -10,11 +10,8 @@ import (
 // maxLoadSlices is the most agents or services a read lists.
 const maxLoadSlices = 50
 
-// What a load can be broken down by.
-const (
-	groupByAgent   = "agent"
-	groupByService = "service"
-)
+// groupByAgent is the grouping of a load by agent; a load can also be broken down by "service".
+const groupByAgent = "agent"
 
 // sliceReading is the units of one agent or service, over the range or (byDay) on one day. A day of "" is the units
 // that started outside the range.

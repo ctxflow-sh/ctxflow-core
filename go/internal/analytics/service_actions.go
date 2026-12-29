@@ -24,7 +24,7 @@ type ToolTargetsQuery struct {
 // offset, most calls first, in the same window and agent.
 func (s *Service) ToolTargets(ctx context.Context, c tenant.Context, environmentID string, q ToolTargetsQuery) (ToolTargetsPage, error) {
 	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ToolTargetsPage, error) {
-		w := toolTargetsWindow{From: env.RaiseToFloor(q.From), To: q.To, Agent: nonEmpty(q.Agent)}
+		w := agentWindowOf(env, q.From, q.To, q.Agent)
 		var rows []targetRow
 		err := withoutNestedLoops(ctx, tx, func() (err error) {
 			rows, err = loadToolTargets(ctx, tx, env, w, q.ToolName, q.Offset, q.Limit)
@@ -78,7 +78,7 @@ func readActionUsers(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 	} else if asOf, err = loadArrivalHead(ctx, tx, env); err != nil {
 		return ActionUsersPage{}, err
 	}
-	w := omissionWindow{From: env.RaiseToFloor(q.From), To: q.To, Agent: nonEmpty(q.Agent)}
+	w := agentWindowOf(env, q.From, q.To, q.Agent)
 	var (
 		rows         []userTotalsRow
 		unattributed totalsRow
@@ -116,7 +116,7 @@ func readActionCalls(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 	if reason := actionsUnavailable(present, userScope); reason != nil {
 		return ActionCallPage{Items: []ActionCall{}, Unavailable: reason}, nil
 	}
-	r := &headReader{tx: tx, env: env, q: q, win: headWindow{From: env.RaiseToFloor(q.From), To: q.To, Agent: nonEmpty(q.Agent)}}
+	r := &headReader{tx: tx, env: env, q: q, win: agentWindowOf(env, q.From, q.To, q.Agent)}
 	if q.Cursor != "" {
 		at, ok := parseCallsCursor(q.Cursor)
 		if !ok {
@@ -190,10 +190,8 @@ func agentOfTurn(labels trace.Labels, turnSpanID *string) *string {
 	if turnSpanID == nil {
 		return nil
 	}
-	for _, t := range labels.Turns {
-		if t.TurnSpanID == *turnSpanID {
-			return t.Agent
-		}
+	if t := labeledTurn(labels, *turnSpanID); t != nil {
+		return t.Agent
 	}
 	return nil
 }
@@ -216,7 +214,7 @@ func actionCallItems(ctx context.Context, tx db.TenantTx, env db.Environment, pa
 			keys = append(keys, *p.conversation)
 		}
 	}
-	titles, err := loadConversationTitles(ctx, tx, env, slicesx.Distinct(keys, func(k string) string { return k }))
+	titles, err := loadConversationTitles(ctx, tx, env, slicesx.Distinct(keys, slicesx.Self))
 	if err != nil {
 		return nil, err
 	}

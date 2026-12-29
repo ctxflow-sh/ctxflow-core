@@ -18,7 +18,8 @@ import { usePageEscape } from "@/composables/usePageEscape";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
 import { turnSpans } from "@/lib/turn-gantt";
-import { callSpanRef, itemRows, type CallRow } from "@/lib/turn-view";
+import { callSpanRef, type CallRow } from "@/lib/turn-rows";
+import { itemRows } from "@/lib/selection-trail";
 import { getTraceOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{

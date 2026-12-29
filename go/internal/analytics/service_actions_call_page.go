@@ -25,7 +25,7 @@ type headReader struct {
 	tx    db.TenantTx
 	env   db.Environment
 	q     ActionsQuery
-	win   headWindow
+	win   agentWindow
 	after *keyset
 }
 

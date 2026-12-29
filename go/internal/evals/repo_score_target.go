@@ -26,7 +26,7 @@ func newestTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, 
 		AnswersOnly: answersOnly,
 	}
 	var err error
-	if params.HiddenAuthors, err = db.HiddenScoreAuthors(ctx, tx, env.TenantID, env.ProjectID); err != nil {
+	if params.HiddenAuthors, err = hiddenAuthors(ctx, tx, env); err != nil {
 		return nil, err
 	}
 	rows, err := New(db.Q(tx)).LatestTraceScores(ctx, params)
@@ -63,7 +63,7 @@ func readAnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, t
 
 // scoredTraceIDs returns the trace id of each current score of the filter, at most maxRows of them (0: all).
 func scoredTraceIDs(ctx context.Context, tx db.TenantTx, env db.Environment, f scoring.Filter, among []string, maxRows int32) ([]string, error) {
-	hidden, err := db.HiddenScoreAuthors(ctx, tx, env.TenantID, env.ProjectID)
+	hidden, err := hiddenAuthors(ctx, tx, env)
 	if err != nil {
 		return nil, err
 	}

@@ -15,9 +15,9 @@ import ListPrices from "@/components/app/ListPrices.vue";
 import ModelPriceRow from "@/components/app/ModelPriceRow.vue";
 import ModelPriceTable from "@/components/app/ModelPriceTable.vue";
 import QueryState from "@/components/app/QueryState.vue";
+import RowsSkeleton from "@/components/app/RowsSkeleton.vue";
 import SuccessNotice from "@/components/app/SuccessNotice.vue";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useRereadCosts } from "@/composables/useRereadCosts";
@@ -236,10 +236,7 @@ function restoreFocus(event: Event, gone: boolean): void {
         @retry="prices.refetch()"
       >
         <template #loading>
-          <div class="flex flex-col gap-2 px-3.5 py-3" aria-busy="true">
-            <span class="sr-only">Loading…</span>
-            <Skeleton v-for="n in 2" :key="n" class="h-8 w-full" />
-          </div>
+          <RowsSkeleton :rows="2" height="h-8" />
         </template>
         <p
           v-if="prices.data.value?.length === 0"

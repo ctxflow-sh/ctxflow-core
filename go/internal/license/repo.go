@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
 
 // The tables of the license are in their own Postgres schema; product tables never join them. The instance tables
@@ -37,11 +38,9 @@ func touchInstance(ctx context.Context, tx db.Unscoped, newID string, now int64)
 // findInstance reads the instance row without writing; false before the first start created it.
 func findInstance(ctx context.Context, tx db.Unscoped) (InstanceRecord, bool, error) {
 	row, err := New(db.Q(tx)).GetInstance(ctx)
-	if errors.Is(err, db.ErrNoRows) {
-		return InstanceRecord{}, false, nil
-	}
-	if err != nil {
-		return InstanceRecord{}, false, fmt.Errorf("read instance: %w", err)
+	row, found, err := lookup.Found(row, err, "read instance")
+	if !found {
+		return InstanceRecord{}, false, err
 	}
 	return instanceOf(row.LicensingInstance, row.DatabaseNow.Time), true, nil
 }
@@ -49,11 +48,9 @@ func findInstance(ctx context.Context, tx db.Unscoped) (InstanceRecord, bool, er
 // findInstanceLicense reads the stored cert of the instance; false when there is none.
 func findInstanceLicense(ctx context.Context, tx db.Unscoped) (CertRecord, bool, error) {
 	row, err := New(db.Q(tx)).GetInstanceLicense(ctx)
-	if errors.Is(err, db.ErrNoRows) {
-		return CertRecord{}, false, nil
-	}
-	if err != nil {
-		return CertRecord{}, false, fmt.Errorf("read instance license: %w", err)
+	row, found, err := lookup.Found(row, err, "read instance license")
+	if !found {
+		return CertRecord{}, false, err
 	}
 	return CertRecord{CertRaw: row.CertRaw, RenewalToken: row.RenewalToken, LastRenewedAt: row.LastRenewedAt}, true, nil
 }
@@ -69,14 +66,9 @@ func recordAttempt(ctx context.Context, tx db.Unscoped) error {
 // takeLease takes the lease on the hub calls for 2 minutes; false when another node holds it. The
 // lease is a row with a deadline, not an advisory lock. The instance row must exist.
 func takeLease(ctx context.Context, tx db.Unscoped, owner string) (bool, error) {
-	_, err := New(db.Q(tx)).AcquireLease(ctx, owner)
-	if errors.Is(err, db.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("acquire lease: %w", err)
-	}
-	return true, nil
+	lease, err := New(db.Q(tx)).AcquireLease(ctx, owner)
+	_, found, err := lookup.Found(lease, err, "acquire lease")
+	return found, err
 }
 
 // dropLease releases the lease of owner; a no-op when it no longer holds it.
