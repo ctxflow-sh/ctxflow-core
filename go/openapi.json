@@ -27313,7 +27313,7 @@
     },
     "/environments/{environmentId}/chat/scores": {
       "get": {
-        "description": "Over every answer of the conversation: how many have a current score and, per field and source, the figures. Then one page of the answers, oldest first, each with the start of its question and its current scores; the texts are untrusted content. Only scores of a whole answer count, none of a span or an item; the scores of the conversation itself are in `listScores`. Give exactly one of `conversationRef` or `turnRef`.",
+        "description": "Over every answer of the conversation: how many have a current score and, per field and source, the figures. Then one page of the answers, oldest first, each with the start of its question and its current scores; the texts are untrusted content. Only scores of a whole answer count: of its trace or of the span of the turn, none of a step or an item; the scores of the conversation itself are in `listScores`. Give exactly one of `conversationRef` or `turnRef`.",
         "operationId": "getConversationScores",
         "parameters": [
           {

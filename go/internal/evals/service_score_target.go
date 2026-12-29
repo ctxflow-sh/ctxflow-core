@@ -30,22 +30,23 @@ func (s *Service) TraceScores(ctx context.Context, tx db.TenantTx, env db.Enviro
 // TracesScores is TraceScores of each of these traces, by trace id. Every trace given has a list. With byPerson, only
 // the scores that user gave.
 func (s *Service) TracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string) (map[string]scoring.List, error) {
-	return tracesScores(ctx, tx, env, traceIDs, byPerson, false)
+	return tracesScores(ctx, tx, env, traceIDs, byPerson, nil)
 }
 
-// AnswerScores is TracesScores with only the scores of the whole answer, none of a span or an item.
-func (s *Service) AnswerScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]scoring.List, error) {
-	return tracesScores(ctx, tx, env, traceIDs, nil, true)
+// AnswerScores is TracesScores with only the scores of the whole answer: of the trace, or of the span of one of these
+// turns. None is of a step or an item.
+func (s *Service) AnswerScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs, turnRefs []string) (map[string]scoring.List, error) {
+	return tracesScores(ctx, tx, env, traceIDs, nil, turnRefs)
 }
 
 // AnswerValues is the current scores of these traces without their texts, in the order of the fields. A trace with a
 // pending erasure has none.
-func (s *Service) AnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]scoring.AnswerValue, error) {
+func (s *Service) AnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs, turnRefs []string) ([]scoring.AnswerValue, error) {
 	visibleIDs, err := unhidden(ctx, tx, env, traceIDs)
 	if err != nil || len(visibleIDs) == 0 {
 		return nil, err
 	}
-	rows, err := readAnswerValues(ctx, tx, env, visibleIDs)
+	rows, err := readAnswerValues(ctx, tx, env, visibleIDs, turnRefs)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,7 @@ func unhidden(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs 
 }
 
 func tracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string,
-	answersOnly bool,
+	turnRefs []string,
 ) (map[string]scoring.List, error) {
 	out := make(map[string]scoring.List, len(traceIDs))
 	for _, id := range traceIDs {
@@ -97,7 +98,7 @@ func tracesScores(ctx context.Context, tx db.TenantTx, env db.Environment, trace
 	if err != nil || len(visibleIDs) == 0 {
 		return out, err
 	}
-	found, err := newestTraceScores(ctx, tx, env, visibleIDs, byPerson, answersOnly, maxTraceScores, maxTraceScoreText)
+	found, err := newestTraceScores(ctx, tx, env, visibleIDs, byPerson, turnRefs, maxTraceScores, maxTraceScoreText)
 	if err != nil || len(found) == 0 {
 		return out, err
 	}

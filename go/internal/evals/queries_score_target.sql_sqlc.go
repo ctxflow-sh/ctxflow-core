@@ -16,18 +16,19 @@ FROM unnest($1::text[]) AS w(trace_id)
 CROSS JOIN LATERAL (
     SELECT s.config_id, s.source, s.value_num,
            (CASE WHEN s.source = 'judge' THEN s.author_key ELSE '' END)::text AS judge,
-           (s.span_id <> '' OR s.item_ref <> '')::boolean AS of_step
+           (s.item_ref <> '' OR (s.span_id <> '' AND s.trace_id || '-' || s.span_id <> ALL (coalesce($2::text[], '{}'))))::boolean AS of_step
     FROM score s
-    WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4
+    WHERE s.tenant_id = $3 AND s.project_id = $4 AND s.environment_id = $5
       AND s.trace_id = w.trace_id AND s.superseded_at IS NULL
-      AND s.created_at >= $5
-      AND NOT (s.source IN ('end_user', 'api') AND s.author_key = ANY ($6::text[]))
+      AND s.created_at >= $6
+      AND NOT (s.source IN ('end_user', 'api') AND s.author_key = ANY ($7::text[]))
     OFFSET 0
 ) AS sc
 `
 
 type AnswerScoreValuesParams struct {
 	TraceIds      []string
+	TurnRefs      []string
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -45,11 +46,13 @@ type AnswerScoreValuesRow struct {
 }
 
 // The current scores of each of some traces (score_current_uq narrows to them), without their texts: those of the
-// whole answer and those of its steps and items (of_step). judge names the evaluator of a judge score. The caller
+// whole answer and those of its steps and items (of_step). A score of the span of a turn of turn_refs (trace id-span id)
+// is of the whole answer. judge names the evaluator of a judge score. The caller
 // names and orders them by field, so the fields are not joined here.
 func (q *Queries) AnswerScoreValues(ctx context.Context, arg AnswerScoreValuesParams) ([]AnswerScoreValuesRow, error) {
 	rows, err := q.db.Query(ctx, answerScoreValues,
 		arg.TraceIds,
+		arg.TurnRefs,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -93,14 +96,15 @@ CROSS JOIN LATERAL (
         WHERE sc.tenant_id = $2 AND sc.project_id = $3 AND sc.environment_id = $4
           AND sc.trace_id = w.trace_id AND sc.superseded_at IS NULL AND sc.created_at >= $5
           AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY ($6::text[]))
-          AND (NOT $7::boolean OR (sc.span_id = '' AND sc.item_ref = ''))
-          AND ($8::text IS NULL OR (sc.source = 'human' AND sc.author_key = $8::text))
+          AND (NOT $7::boolean OR (sc.item_ref = ''
+               AND (sc.span_id = '' OR sc.trace_id || '-' || sc.span_id = ANY ($8::text[]))))
+          AND ($9::text IS NULL OR (sc.source = 'human' AND sc.author_key = $9::text))
         ORDER BY sc.created_at DESC, sc.id DESC
-        LIMIT $9::int
+        LIMIT $10::int
     ) AS n
 ) AS sized
 JOIN score ON score.id = sized.id
-WHERE sized.bytes_before < $10::bigint
+WHERE sized.bytes_before < $11::bigint
 ORDER BY score.trace_id, score.created_at DESC, score.id DESC
 `
 
@@ -112,6 +116,7 @@ type LatestTraceScoresParams struct {
 	CreatedFloor  time.Time
 	HiddenAuthors []string
 	AnswersOnly   bool
+	TurnRefs      []string
 	ByPerson      *string
 	MaxRows       int32
 	MaxTextBytes  int64
@@ -123,7 +128,8 @@ type LatestTraceScoresRow struct {
 }
 
 // The newest current scores of each of some traces (score_current_uq narrows to them), at most max_rows of each, and of
-// those only the ones before the text they hold reaches max_text_bytes; found counts them before that cut.
+// those only the ones before the text they hold reaches max_text_bytes; found counts them before that cut. answers_only
+// keeps those of the whole answer: of the trace, or of the span of one of the turns of turn_refs (trace id-span id).
 func (q *Queries) LatestTraceScores(ctx context.Context, arg LatestTraceScoresParams) ([]LatestTraceScoresRow, error) {
 	rows, err := q.db.Query(ctx, latestTraceScores,
 		arg.TraceIds,
@@ -133,6 +139,7 @@ func (q *Queries) LatestTraceScores(ctx context.Context, arg LatestTraceScoresPa
 		arg.CreatedFloor,
 		arg.HiddenAuthors,
 		arg.AnswersOnly,
+		arg.TurnRefs,
 		arg.ByPerson,
 		arg.MaxRows,
 		arg.MaxTextBytes,

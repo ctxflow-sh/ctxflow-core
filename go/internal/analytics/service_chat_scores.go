@@ -47,7 +47,7 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 	for i, t := range thread.turns {
 		traceIDs[i] = t.TraceID
 	}
-	values, err := s.scores.AnswerValues(ctx, tx, env, traceIDs)
+	values, err := s.scores.AnswerValues(ctx, tx, env, traceIDs, refsOfTurns(thread.turns))
 	if err != nil {
 		return ConversationScores{}, err
 	}
@@ -80,6 +80,16 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 	return out, err
 }
 
+// refsOfTurns is the refs of the turns. The scores are read with those of the whole conversation, also for one page: turns
+// of one trace share its scores and can be on different pages.
+func refsOfTurns(turns []TurnView) []string {
+	refs := make([]string, len(turns))
+	for i, t := range turns {
+		refs[i] = t.Ref
+	}
+	return refs
+}
+
 // answersAt is the answers at these places of the conversation, with their questions and scores.
 func (s *Service) answersAt(ctx context.Context, tx db.TenantTx, env db.Environment, turns []TurnView, places []int) ([]ConversationAnswer, error) {
 	out := make([]ConversationAnswer, len(places))
@@ -95,7 +105,7 @@ func (s *Service) answersAt(ctx context.Context, tx db.TenantTx, env db.Environm
 	if err != nil {
 		return nil, err
 	}
-	scores, err := s.scores.AnswerScores(ctx, tx, env, traceIDs)
+	scores, err := s.scores.AnswerScores(ctx, tx, env, traceIDs, refsOfTurns(turns))
 	if err != nil {
 		return nil, err
 	}
