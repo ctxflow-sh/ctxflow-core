@@ -189,7 +189,7 @@ export function projectPath(projectId: string, segment: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${segment}`;
 }
 
-interface LinkNavItem {
+export interface LinkNavItem {
   id: string;
   href: string;
   label: string;
@@ -233,7 +233,7 @@ export const DEMO_NAV: LinkNavItem = {
   icon: MessageCircle,
 };
 
-/** Account links, in the user menu of the sidebar footer. */
+/** Account links, in the user menus. */
 export const ACCOUNT_NAV: readonly LinkNavItem[] = [
   { id: "account", href: "/account", label: "Account", icon: UserRound },
   {
