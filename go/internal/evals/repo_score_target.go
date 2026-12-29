@@ -18,12 +18,12 @@ type tracedScores struct {
 }
 
 // newestTraceScores returns the newest current scores of each trace that has any, by trace id, within maxRows rows and
-// maxTextBytes of text per trace.
-func newestTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string, answersOnly bool, maxRows int32, maxTextBytes int64) (map[string]tracedScores, error) {
+// maxTextBytes of text per trace. With turnRefs, only those of the whole answer of one of these turns.
+func newestTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, byPerson *string, turnRefs []string, maxRows int32, maxTextBytes int64) (map[string]tracedScores, error) {
 	params := LatestTraceScoresParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
 		MaxRows: maxRows + 1, MaxTextBytes: maxTextBytes, CreatedFloor: env.ReceivedFrom(), ByPerson: byPerson,
-		AnswersOnly: answersOnly,
+		AnswersOnly: turnRefs != nil, TurnRefs: turnRefs,
 	}
 	var err error
 	if params.HiddenAuthors, err = hiddenAuthors(ctx, tx, env); err != nil {
@@ -47,11 +47,11 @@ func newestTraceScores(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	return out, nil
 }
 
-// readAnswerValues returns the current scores of the traces, without their texts.
-func readAnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) ([]AnswerScoreValuesRow, error) {
+// readAnswerValues returns the current scores of the traces of these turns, without their texts.
+func readAnswerValues(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs, turnRefs []string) ([]AnswerScoreValuesRow, error) {
 	params := AnswerScoreValuesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
-		CreatedFloor: env.ReceivedFrom(),
+		TurnRefs: turnRefs, CreatedFloor: env.ReceivedFrom(),
 	}
 	var err error
 	if params.HiddenAuthors, err = hiddenAuthors(ctx, tx, env); err != nil {

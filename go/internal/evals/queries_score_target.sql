@@ -1,6 +1,7 @@
 -- name: LatestTraceScores :many
 -- The newest current scores of each of some traces (score_current_uq narrows to them), at most max_rows of each, and of
--- those only the ones before the text they hold reaches max_text_bytes; found counts them before that cut.
+-- those only the ones before the text they hold reaches max_text_bytes; found counts them before that cut. answers_only
+-- keeps those of the whole answer: of the trace, or of the span of one of the turns of turn_refs (trace id-span id).
 SELECT sqlc.embed(score), sized.found
 FROM unnest(@trace_ids::text[]) AS w(trace_id)
 CROSS JOIN LATERAL (
@@ -12,7 +13,8 @@ CROSS JOIN LATERAL (
         WHERE sc.tenant_id = @tenant_id AND sc.project_id = @project_id AND sc.environment_id = @environment_id
           AND sc.trace_id = w.trace_id AND sc.superseded_at IS NULL AND sc.created_at >= @created_floor
           AND NOT (sc.source IN ('end_user', 'api') AND sc.author_key = ANY (@hidden_authors::text[]))
-          AND (NOT @answers_only::boolean OR (sc.span_id = '' AND sc.item_ref = ''))
+          AND (NOT @answers_only::boolean OR (sc.item_ref = ''
+               AND (sc.span_id = '' OR sc.trace_id || '-' || sc.span_id = ANY (@turn_refs::text[]))))
           AND (sqlc.narg(by_person)::text IS NULL OR (sc.source = 'human' AND sc.author_key = sqlc.narg(by_person)::text))
         ORDER BY sc.created_at DESC, sc.id DESC
         LIMIT @max_rows::int
@@ -24,14 +26,15 @@ ORDER BY score.trace_id, score.created_at DESC, score.id DESC;
 
 -- name: AnswerScoreValues :many
 -- The current scores of each of some traces (score_current_uq narrows to them), without their texts: those of the
--- whole answer and those of its steps and items (of_step). judge names the evaluator of a judge score. The caller
+-- whole answer and those of its steps and items (of_step). A score of the span of a turn of turn_refs (trace id-span id)
+-- is of the whole answer. judge names the evaluator of a judge score. The caller
 -- names and orders them by field, so the fields are not joined here.
 SELECT w.trace_id::text AS trace_id, sc.config_id, sc.source, sc.value_num, sc.judge, sc.of_step
 FROM unnest(@trace_ids::text[]) AS w(trace_id)
 CROSS JOIN LATERAL (
     SELECT s.config_id, s.source, s.value_num,
            (CASE WHEN s.source = 'judge' THEN s.author_key ELSE '' END)::text AS judge,
-           (s.span_id <> '' OR s.item_ref <> '')::boolean AS of_step
+           (s.item_ref <> '' OR (s.span_id <> '' AND s.trace_id || '-' || s.span_id <> ALL (@turn_refs::text[])))::boolean AS of_step
     FROM score s
     WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
       AND s.trace_id = w.trace_id AND s.superseded_at IS NULL

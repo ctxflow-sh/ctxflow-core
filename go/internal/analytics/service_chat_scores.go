@@ -43,11 +43,11 @@ func (s *Service) scoresOfThread(ctx context.Context, tx db.TenantTx, env db.Env
 	if err != nil {
 		return ConversationScores{}, err
 	}
-	traceIDs := make([]string, len(thread.turns))
+	traceIDs, turnRefs := make([]string, len(thread.turns)), make([]string, len(thread.turns))
 	for i, t := range thread.turns {
-		traceIDs[i] = t.TraceID
+		traceIDs[i], turnRefs[i] = t.TraceID, t.Ref
 	}
-	values, err := s.scores.AnswerValues(ctx, tx, env, traceIDs)
+	values, err := s.scores.AnswerValues(ctx, tx, env, traceIDs, turnRefs)
 	if err != nil {
 		return ConversationScores{}, err
 	}
@@ -87,15 +87,15 @@ func (s *Service) answersAt(ctx context.Context, tx db.TenantTx, env db.Environm
 		return out, nil
 	}
 	views := make([]TurnView, len(places))
-	traceIDs := make([]string, len(places))
+	traceIDs, turnRefs := make([]string, len(places)), make([]string, len(places))
 	for i, at := range places {
-		views[i], traceIDs[i] = turns[at], turns[at].TraceID
+		views[i], traceIDs[i], turnRefs[i] = turns[at], turns[at].TraceID, turns[at].Ref
 	}
 	questions, err := readQuestions(ctx, tx, env, views)
 	if err != nil {
 		return nil, err
 	}
-	scores, err := s.scores.AnswerScores(ctx, tx, env, traceIDs)
+	scores, err := s.scores.AnswerScores(ctx, tx, env, traceIDs, turnRefs)
 	if err != nil {
 		return nil, err
 	}
