@@ -326,7 +326,9 @@ func (f *runSuite) toolResults(t *testing.T) {
 			SkipReason *string `json:"skipReason"`
 		}](t, harness.API(t, f.s, cred, http.MethodPost, judge.Route()+"/preview",
 			map[string]any{"evaluatorId": judge.EvaluatorID, "turnRef": turn.Ref}))
-		harness.Equal(t, "skip reason of the preview", preview.SkipReason, (*string)(nil))
+		if preview.SkipReason != nil {
+			t.Errorf("skip reason of the preview of turn %d: %q, want none", n+1, *preview.SkipReason)
+		}
 		assertToolResult(t, "preview", n+1, harness.Deref(t, preview.Prompt, "prompt"))
 	}
 
