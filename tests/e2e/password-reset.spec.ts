@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { loggedLink } from "./support/mail.ts";
 import { startBuiltServer, type RunningServer } from "./support/server.ts";
 import { expect, test } from "./fixtures.ts";
 import { E2E_ENV, E2E_LEGAL_ENV } from "./global-setup.ts";
@@ -9,18 +10,6 @@ const NEW_PASSWORD = "a brand new passphrase";
 /** A server with password and email-link sign-in (the log mail transport), on the database of the run. */
 let server: RunningServer;
 let email: string;
-
-/** The first URL of the last logged mail to `to` whose subject starts with `subject`. */
-function loggedLink(to: string, subject: string): string | undefined {
-  const want = `mail: to ${to}: ${subject}`;
-  const links = server
-    .output()
-    .split("\n")
-    .filter((line) => line.includes(want))
-    .map((line) => /https?:\/\/[^\s"\\]+/.exec(line)?.[0])
-    .filter((link): link is string => link !== undefined);
-  return links.at(-1);
-}
 
 test.beforeAll(async ({ admin }) => {
   const appUrl = process.env[E2E_ENV.appUrl];
@@ -74,9 +63,9 @@ test("forgot password: the mailed link sets a new password and signs the user in
 
   // The link in the server log opens the reset screen.
   await expect
-    .poll(() => loggedLink(email, "Reset your ctxflow password"))
+    .poll(() => loggedLink(server, email, "Reset your ctxflow password"))
     .toContain("/reset-password?token=");
-  const link = loggedLink(email, "Reset your ctxflow password");
+  const link = loggedLink(server, email, "Reset your ctxflow password");
   if (link === undefined) throw new Error("no reset link was logged");
   await page.goto(link);
   await page.getByTestId("reset-password").fill(NEW_PASSWORD);
