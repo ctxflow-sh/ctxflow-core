@@ -109,6 +109,12 @@ const actions = computed(() => {
           class="mr-1 font-mono text-xs text-muted-foreground"
           >{{ formatAgo(item.lastAt, now) }}</span
         >
+        <span
+          v-if="item.resolvedAt"
+          class="mr-1 text-xs font-medium text-muted-foreground"
+          data-testid="notification-resolved"
+          >Resolved</span
+        >
         <NotificationAction
           v-for="itemAction in item.actions"
           :key="itemAction.label"
