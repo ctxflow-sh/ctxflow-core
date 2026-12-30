@@ -27,6 +27,12 @@ if ! output=$(oras manifest fetch --descriptor "$image:$version" 2>&1); then
   exit 1
 fi
 
+# The metadata goes first: it creates the repository, and ghcr.io answers "denied", not "not found", for a repository
+# that does not exist. It is the same for every version, so pushing it again is harmless.
+(cd "$chart" && oras push "$repository:artifacthub.io" \
+  --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+  artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml)
+
 # Only "not found" lets the publication go on: any other error could hide a published version.
 if output=$(oras manifest fetch --descriptor "$repository:$version" 2>&1); then
   echo "helm-publish.sh: chart $repository:$version already exists" >&2
@@ -42,8 +48,4 @@ cp -R "$chart" "$work/chart"
 sed -i "s|$image:0\.0\.0-dev|$image:$version|" "$work/chart/Chart.yaml"
 helm package "$work/chart" --version "$version" --app-version "$version" --destination "$work"
 
-# The chart last: it is the only step that a re-run cannot repeat.
-(cd "$chart" && oras push "$repository:artifacthub.io" \
-  --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
-  artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml)
 helm push "$work/ctxflow-$version.tgz" "oci://$charts"
