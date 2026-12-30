@@ -7,6 +7,8 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 chart="$root/deploy/helm/ctxflow"
 minimal="$chart/ci/minimal-values.yaml"
+# The oldest version the chart supports (kubeVersion in Chart.yaml): pinned schemas, not the moving master.
+kube_version=1.31.0
 
 for tool in helm kubeconform; do
   command -v "$tool" > /dev/null || { echo "helm-check.sh: $tool is required and not on PATH" >&2; exit 1; }
@@ -17,7 +19,7 @@ helm lint "$chart" --values "$minimal"
 
 for values in "$chart"/ci/*-values.yaml; do
   echo "== template and kubeconform: ${values##*/}"
-  helm template ctxflow "$chart" --values "$values" | kubeconform -strict -summary
+  helm template ctxflow "$chart" --values "$values" | kubeconform -strict -summary -kubernetes-version "$kube_version"
 done
 
 # Each required value, emptied over the minimal set, must stop the render with an error that names it.
