@@ -148,30 +148,13 @@ jobs:
     permissions:
       contents: read
       packages: write
-    env:
-      ORAS_VERSION: 1.5.0
-      ORAS_SHA256_AMD64: a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6
-      ORAS_SHA256_ARM64: 26a0cc897d9237b828c997b767d096798cdb46184183e20765d623edaf3eba95
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-helm
-      - name: Install oras
-        run: |
-          case "$(uname -m)" in
-            x86_64) arch=amd64 sha=$ORAS_SHA256_AMD64 ;;
-            aarch64) arch=arm64 sha=$ORAS_SHA256_ARM64 ;;
-            *) echo "::error::unsupported architecture $(uname -m)"; exit 1 ;;
-          esac
-          bin="$RUNNER_TEMP/oras"
-          mkdir -p "$bin"
-          cd "$bin"
-          curl --silent --show-error --fail --location --retry 3 -o oras.tar.gz \
-            "https://github.com/oras-project/oras/releases/download/v$ORAS_VERSION/oras_${ORAS_VERSION}_linux_$arch.tar.gz"
-          printf '%s  oras.tar.gz\n' "$sha" | sha256sum --check
-          tar -xzf oras.tar.gz oras
-          echo "$bin" >> "$GITHUB_PATH"
+        with:
+          tool: oras
       # helm and oras both read the credentials that this writes.
       - uses: docker/login-action@v3
         with:

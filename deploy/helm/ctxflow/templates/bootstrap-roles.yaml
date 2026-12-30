@@ -67,24 +67,10 @@ spec:
           args: ["bootstrap-roles"]
           env:
             {{- include "ctxflow.env" (list . (include "ctxflow.bootstrapEnv" (list . $secret))) | nindent 12 }}
-          {{- with .Values.securityContext }}
-          securityContext:
-            {{- toYaml . | nindent 12 }}
+          {{- with include "ctxflow.containerSettings" . }}
+          {{- . | nindent 10 }}
           {{- end }}
-          {{- with .Values.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.affinity }}
-      affinity:
-        {{- toYaml . | nindent 8 }}
+      {{- with include "ctxflow.scheduling" . }}
+      {{- . | nindent 6 }}
       {{- end }}
 {{- end }}

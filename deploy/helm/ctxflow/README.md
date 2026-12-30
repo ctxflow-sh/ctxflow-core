@@ -86,7 +86,7 @@ The first start creates the database roles (a Job, before the other resources) a
 | `config.mailFrom`, `.mailTransport`                    | server default                            | Mail sender and transport                                                                                             |
 | `config.googleClientId`, `.githubClientId`             | server default                            | OAuth sign-in                                                                                                         |
 | `config.trustedIpHeader`                               | `""`                                      | Header with the client address that your proxy sets and replaces (`x-real-ip`). Without it, rate limits are per proxy |
-| `config.versionCheck`                                  | on                                        | `"off"` stops the version check                                                                                       |
+| `config.versionCheck`                                  | on                                        | See Version check below                                                                                               |
 | `extraEnv`                                             | `{}`                                      | Any other variable, as `NAME: value`, for the app and the Job                                                         |
 | `bootstrapRoles.enabled`                               | `true`                                    | Job that creates the roles. With `false`, create them yourself                                                        |
 | `replicaCount`                                         | `1`                                       | With more than one, the sign-in rate limits are multiplied                                                            |
@@ -107,7 +107,7 @@ All variables: [configuration reference](https://github.com/ctxflow-sh/ctxflow-c
 
 ## Upgrade
 
-Read the release notes and take a backup of the database first (the chart makes none). Then install the new chart version, which brings its image:
+Read the release notes and take a backup of the database first (the chart makes none). Then install the new chart version:
 
 ```sh
 helm upgrade ctxflow oci://ghcr.io/ctxflow-sh/charts/ctxflow --version <new X.Y.Z> -n ctxflow -f values.yaml

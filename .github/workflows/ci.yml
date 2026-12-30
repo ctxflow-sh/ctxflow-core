@@ -380,33 +380,13 @@ jobs:
           }
           rm -f "$RUNNER_TEMP/deploy-hook-header"
 
-  # Static checks of the Helm chart (deploy/helm), without a cluster: scripts/helm-check.sh. It takes seconds, so it
-  # runs on every run like the other jobs. The tools are pinned by version and by one
-  # checksum per architecture (the runner is configurable); update them together.
+  # Static checks of the Helm chart (deploy/helm), without a cluster: scripts/helm-check.sh.
   helm:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
-    env:
-      KUBECONFORM_VERSION: v0.8.0
-      KUBECONFORM_SHA256_AMD64: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
-      KUBECONFORM_SHA256_ARM64: 1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-helm
-      # Into the temporary folder of the job: a self-hosted runner keeps nothing and needs no root.
-      - name: Install kubeconform
-        run: |
-          case "$(uname -m)" in
-            x86_64) arch=amd64 sha=$KUBECONFORM_SHA256_AMD64 ;;
-            aarch64) arch=arm64 sha=$KUBECONFORM_SHA256_ARM64 ;;
-            *) echo "::error::unsupported architecture $(uname -m)"; exit 1 ;;
-          esac
-          bin="$RUNNER_TEMP/kubeconform"
-          mkdir -p "$bin"
-          cd "$bin"
-          curl --silent --show-error --fail --location --retry 3 -o kubeconform.tar.gz \
-            "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-$arch.tar.gz"
-          printf '%s  kubeconform.tar.gz\n' "$sha" | sha256sum --check
-          tar -xzf kubeconform.tar.gz kubeconform
-          echo "$bin" >> "$GITHUB_PATH"
+        with:
+          tool: kubeconform
       - run: scripts/helm-check.sh
