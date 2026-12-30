@@ -379,3 +379,31 @@ jobs:
             exit 1
           }
           rm -f "$RUNNER_TEMP/deploy-hook-header"
+
+  # Static checks of the Helm chart (deploy/helm), without a cluster: scripts/helm-check.sh. It takes seconds, so it
+  # runs on every run like the other jobs. The tools are pinned by version and checksum; update both together.
+  helm:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    env:
+      HELM_VERSION: v4.3.3
+      HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+      KUBECONFORM_VERSION: v0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+    steps:
+      - uses: actions/checkout@v7
+      # Into the temporary folder of the job: a self-hosted runner keeps nothing and needs no root.
+      - name: Install helm and kubeconform
+        run: |
+          bin="$RUNNER_TEMP/helm-tools"
+          mkdir -p "$bin"
+          cd "$bin"
+          curl --silent --show-error --fail --location --retry 3 -o helm.tar.gz \
+            "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          curl --silent --show-error --fail --location --retry 3 -o kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz"
+          printf '%s  helm.tar.gz\n%s  kubeconform.tar.gz\n' "$HELM_SHA256" "$KUBECONFORM_SHA256" | sha256sum --check
+          tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
+          tar -xzf kubeconform.tar.gz kubeconform
+          echo "$bin" >> "$GITHUB_PATH"
+      - run: scripts/helm-check.sh
