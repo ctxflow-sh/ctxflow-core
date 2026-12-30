@@ -4,6 +4,7 @@ Runs the self-hosted ctxflow core on Kubernetes, against an **external** Postgre
 
 ## Requirements
 
+- **Kubernetes 1.31+**.
 - **PostgreSQL 16+** (17 recommended) with the `btree_gin` extension available, and an empty database (`ctxflow`) that you create.
 - **An admin user** that is a superuser, or has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to the owner role. [Why, and how this works on managed services](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md#external-managed-postgres).
 - `database.host` is the **direct** endpoint. A transaction pooler is only for the app (`database.appHost`), not for the migrations.
@@ -59,7 +60,7 @@ Keep a copy of the Secret: a restore of the database needs the same passwords, a
 
 The chart can make the Secret itself (`secrets.authSecret` and the other values). Then the secrets are also in the Helm release.
 
-The first start creates the database roles (a Job, before the other resources) and applies the migrations (the server, at start). The startup probe allows 10 minutes.
+The first start creates the database roles (a Job, before the other resources) and applies the migrations (the server, at start). The startup probe allows 10 minutes: raise `startupProbe.failureThreshold` for long migrations, since a killed start runs the migration again.
 
 ## Values
 
@@ -89,6 +90,7 @@ The first start creates the database roles (a Job, before the other resources) a
 | `extraEnv`                                             | `{}`                                      | Any other variable, as `NAME: value`, for the app and the Job                                                         |
 | `bootstrapRoles.enabled`                               | `true`                                    | Job that creates the roles. With `false`, create them yourself                                                        |
 | `replicaCount`                                         | `1`                                       | With more than one, the sign-in rate limits are multiplied                                                            |
+| `startupProbe.failureThreshold`                        | `60`                                      | Start-up time allowed, in steps of 10 seconds                                                                         |
 | `resources`, `nodeSelector`, `tolerations`, `affinity` | empty                                     | Scheduling                                                                                                            |
 | `podAnnotations`                                       | `{}`                                      | Annotations of the pods                                                                                               |
 | `podSecurityContext`, `securityContext`                | non-root, read-only root, no capabilities |                                                                                                                       |

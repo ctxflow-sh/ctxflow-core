@@ -64,6 +64,10 @@ bootstrapRoles:
   enabled: true
 
 replicaCount: 1
+# The server applies the migrations before it listens: it has failureThreshold x 10 seconds (default 10 minutes).
+# Raise it for long migrations: a start that is killed runs the migration again.
+startupProbe:
+  failureThreshold: 60
 resources: {}
 nodeSelector: {}
 tolerations: []

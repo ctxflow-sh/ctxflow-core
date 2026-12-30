@@ -46,17 +46,17 @@ spec:
             - name: http
               containerPort: 3000
               protocol: TCP
-          # The first start can migrate a big database: up to 10 minutes.
+          # The server migrates at start: failureThreshold x periodSeconds is the time it has.
           startupProbe:
             httpGet:
               path: /api/v1/health
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
-            failureThreshold: 60
+            failureThreshold: {{ int .Values.startupProbe.failureThreshold }}
+          # TCP only: the health endpoint asks the database, and a database outage must not restart the pods.
           livenessProbe:
-            httpGet:
-              path: /api/v1/health
+            tcpSocket:
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
