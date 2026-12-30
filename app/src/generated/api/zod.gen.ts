@@ -3958,6 +3958,7 @@ export const zNotificationsNotificationBody = z.object({
     projectId: z.string().nullable(),
     read: z.boolean(),
     ref: z.string(),
+    resolvedAt: z.iso.datetime().nullable(),
     scope: z.enum([
         'instance',
         'organization',

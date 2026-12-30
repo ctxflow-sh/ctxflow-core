@@ -41,8 +41,10 @@ type NotificationBody struct {
 	CreatedAt   string       `json:"createdAt" format:"date-time"`
 	LastAt      string       `json:"lastAt" format:"date-time"`
 	ExpiresAt   *string      `json:"expiresAt" format:"date-time" nullable:"true"`
-	Read        bool         `json:"read"`
-	Archived    bool         `json:"archived"`
+	// ResolvedAt is when what an event reports ended; null while it lasts and for every condition.
+	ResolvedAt *string `json:"resolvedAt" format:"date-time" nullable:"true"`
+	Read       bool    `json:"read"`
+	Archived   bool    `json:"archived"`
 }
 
 func toBody(n Notification) NotificationBody {
@@ -51,7 +53,8 @@ func toBody(n Notification) NotificationBody {
 		Scope: n.Scope.Name(), OrganizationID: ptrx.NilIfZero(n.Scope.TenantID), ProjectID: ptrx.NilIfZero(n.Scope.ProjectID),
 		EnvironmentID: ptrx.NilIfZero(n.Scope.EnvironmentID), Title: n.Title, Body: n.Body,
 		Actions: slicesx.Map(n.Actions, func(a Action) ActionBody { return ActionBody(a) }), Occurrences: n.Occurrences, CreatedAt: wire.ISO(n.CreatedAt), LastAt: wire.ISO(n.LastAt),
-		ExpiresAt: wire.ISOPtr(n.ExpiresAt), Read: n.Read, Archived: n.Archived,
+		ExpiresAt: wire.ISOPtr(n.ExpiresAt), ResolvedAt: wire.ISOPtr(n.ResolvedAt),
+		Read: n.Read, Archived: n.Archived,
 	}
 }
 

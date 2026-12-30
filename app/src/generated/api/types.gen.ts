@@ -3718,6 +3718,7 @@ export type NotificationsNotificationBody = {
     projectId: string | null;
     read: boolean;
     ref: string;
+    resolvedAt: string | null;
     scope: 'instance' | 'organization' | 'environment' | 'user';
     severity: 'info' | 'warning' | 'critical';
     title: string;

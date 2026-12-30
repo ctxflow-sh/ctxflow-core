@@ -122,6 +122,7 @@ const atCap: NotificationItemData = {
   createdAt: "2026-12-01T00:00:00Z",
   lastAt: "2026-12-01T00:00:00Z",
   expiresAt: null,
+  resolvedAt: null,
   read: false,
   archived: false,
 };

@@ -30,7 +30,8 @@ func eventOf(r ListEventsRow) Notification {
 			UserID: ptrx.Or(r.UserID),
 		},
 		Title: r.Title, Body: r.Body, Actions: actionsOf(r.ActionLabel, r.Link), Occurrences: int(r.Occurrences),
-		CreatedAt: r.CreatedAt, LastAt: r.LastAt, ExpiresAt: r.ExpiresAt, Read: r.IsRead, Archived: r.IsArchived,
+		CreatedAt: r.CreatedAt, LastAt: r.LastAt, ExpiresAt: r.ExpiresAt, ResolvedAt: r.ResolvedAt,
+		Read: r.IsRead, Archived: r.IsArchived,
 	}
 }
 

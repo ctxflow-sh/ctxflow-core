@@ -66,7 +66,7 @@ func (q *Queries) EnsureReceipts(ctx context.Context, arg EnsureReceiptsParams) 
 
 const listEvents = `-- name: ListEvents :many
 SELECT n.id, n.tenant_id, n.project_id, n.environment_id, n.user_id, n.kind, n.severity, n.title, n.body, n.link,
-    n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at, page.is_read::boolean AS is_read,
+    n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at, n.resolved_at, page.is_read::boolean AS is_read,
     page.is_archived::boolean AS is_archived
 FROM (
     SELECT id, severity, last_at, is_read, is_archived FROM ctxflow_notification_visible($1::text, $2::text, $3::boolean,
@@ -109,6 +109,7 @@ type ListEventsRow struct {
 	CreatedAt     time.Time
 	LastAt        time.Time
 	ExpiresAt     *time.Time
+	ResolvedAt    *time.Time
 	IsRead        bool
 	IsArchived    bool
 }
@@ -151,6 +152,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 			&i.CreatedAt,
 			&i.LastAt,
 			&i.ExpiresAt,
+			&i.ResolvedAt,
 			&i.IsRead,
 			&i.IsArchived,
 		); err != nil {
