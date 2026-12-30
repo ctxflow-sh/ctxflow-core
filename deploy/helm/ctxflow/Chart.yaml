@@ -16,6 +16,10 @@ keywords:
   - agents
   - opentelemetry
 annotations:
+  # scripts/helm-publish.sh sets the tag of the image to the version of the chart.
+  artifacthub.io/images: |
+    - name: ctxflow-core
+      image: ghcr.io/ctxflow-sh/ctxflow-core:0.0.0-dev
   artifacthub.io/license: Elastic-2.0
   artifacthub.io/links: |
     - name: Homepage

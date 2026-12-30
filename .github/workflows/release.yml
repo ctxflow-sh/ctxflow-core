@@ -1,10 +1,18 @@
 name: Release
 
 # Runs when the maintainer pushes a tag `vX.Y.Z`: builds the image for amd64 and arm64 and pushes it to GHCR,
-# lists the MCP server in the MCP Registry and publishes the GitHub Release (binaries, self-hosting kit, checksums).
+# publishes the Helm chart to GHCR, lists the MCP server in the MCP Registry and publishes the GitHub Release
+# (binaries, self-hosting kit, checksums). A manual run publishes only the Helm chart, for an existing release: the chart
+# of the ref the run is started on, with the image of that release.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing release to publish the Helm chart for (X.Y.Z)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -18,6 +26,8 @@ jobs:
     # The list prices the release carries, downloaded once and checked as the server checks them: the image and the
     # binary archives get this same file. No list, no release.
     name: Download the list prices
+    # A manual run publishes only the chart: the jobs that need this one are skipped with it.
+    if: github.event_name == 'push'
     timeout-minutes: 10
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
@@ -49,6 +59,8 @@ jobs:
       contents: read
       packages: write
       actions: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
     steps:
       # The tag is pushed on a commit of main: its CI run is the one of the push to main. No image is built without it.
       - name: Require CI success
@@ -124,6 +136,52 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=ctxflow-core
           cache-to: type=gha,mode=max,scope=ctxflow-core
+
+  helm-chart:
+    name: Publish the Helm chart to GHCR
+    needs: image
+    # On a tag, only after the image was pushed. On a manual run the image job is skipped and the script checks that the
+    # image of the version exists.
+    if: ${{ !cancelled() && (needs.image.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    timeout-minutes: 10
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ORAS_VERSION: 1.5.0
+      ORAS_SHA256_AMD64: a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6
+      ORAS_SHA256_ARM64: 26a0cc897d9237b828c997b767d096798cdb46184183e20765d623edaf3eba95
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-helm
+      - name: Install oras
+        run: |
+          case "$(uname -m)" in
+            x86_64) arch=amd64 sha=$ORAS_SHA256_AMD64 ;;
+            aarch64) arch=arm64 sha=$ORAS_SHA256_ARM64 ;;
+            *) echo "::error::unsupported architecture $(uname -m)"; exit 1 ;;
+          esac
+          bin="$RUNNER_TEMP/oras"
+          mkdir -p "$bin"
+          cd "$bin"
+          curl --silent --show-error --fail --location --retry 3 -o oras.tar.gz \
+            "https://github.com/oras-project/oras/releases/download/v$ORAS_VERSION/oras_${ORAS_VERSION}_linux_$arch.tar.gz"
+          printf '%s  oras.tar.gz\n' "$sha" | sha256sum --check
+          tar -xzf oras.tar.gz oras
+          echo "$bin" >> "$GITHUB_PATH"
+      # helm and oras both read the credentials that this writes.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the chart
+        env:
+          VERSION: ${{ needs.image.outputs.version || inputs.version }}
+        run: scripts/helm-publish.sh "$VERSION"
 
   mcp-registry:
     # Lists the MCP server (go/internal/mcp) in the official MCP Registry as sh.ctxflow/mcp, with the

@@ -10,3 +10,5 @@
 .vscode/
 # Value sets used by CI only.
 ci/
+# Repository metadata of Artifact Hub, pushed apart from the chart.
+artifacthub-repo.yml

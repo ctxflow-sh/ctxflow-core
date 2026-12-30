@@ -51,10 +51,10 @@ ingress:
 ```
 
 ```sh
-helm install ctxflow <chart-oci-url> --version <version> -n ctxflow -f values.yaml
+helm install ctxflow oci://ghcr.io/ctxflow-sh/charts/ctxflow --version <X.Y.Z> -n ctxflow -f values.yaml
 ```
 
-From a clone of the repository, use `deploy/helm/ctxflow` as the chart and set `image.tag` to a release.
+`<X.Y.Z>` is a ctxflow release: the chart has the version of the release and brings its image. From a clone of the repository, use `deploy/helm/ctxflow` as the chart and set `image.tag` to a release.
 
 Keep a copy of the Secret: a restore of the database needs the same passwords, and another `auth-secret` signs every user out and makes the encrypted stored data unreadable.
 
@@ -110,7 +110,7 @@ All variables: [configuration reference](https://github.com/ctxflow-sh/ctxflow-c
 Read the release notes and take a backup of the database first (the chart makes none). Then install the new chart version, which brings its image:
 
 ```sh
-helm upgrade ctxflow <chart-oci-url> --version <new version> -n ctxflow -f values.yaml
+helm upgrade ctxflow oci://ghcr.io/ctxflow-sh/charts/ctxflow --version <new X.Y.Z> -n ctxflow -f values.yaml
 ```
 
 The Job runs again, and in `auto` mode the new pod applies the migrations before it serves. The old pod serves meanwhile: this is supported from the previous release only. If you skip releases, scale the Deployment to 0 first. With `schema-manual` or `manual`, run the `migrate` command of the new image yourself before the upgrade ([Upgrades](https://github.com/ctxflow-sh/ctxflow-core/blob/main/CONTRIBUTING.md#upgrades)). Migrations do not go backwards.

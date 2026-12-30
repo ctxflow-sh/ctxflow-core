@@ -1,0 +1,3 @@
+# Artifact Hub repository metadata of oci://ghcr.io/ctxflow-sh/charts/ctxflow, pushed by scripts/helm-publish.sh.
+# Add `repositoryID` here once the repository is registered (it gives the verified publisher mark).
+owners: []
