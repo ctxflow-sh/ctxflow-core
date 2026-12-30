@@ -1,0 +1,21 @@
+# Example values for the static checks (scripts/helm-check.sh). Not for a real installation.
+baseUrl: https://ctxflow.example.com
+database:
+  host: postgres.example.com
+secrets:
+  authSecret: dummy-auth-secret-not-for-real-use-000000
+  dbAdminPassword: dummy-admin-password
+  dbOwnerPassword: dummy-owner-password
+  dbAppPassword: dummy-app-password
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: ctxflow.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: ctxflow-tls
+      hosts:
+        - ctxflow.example.com
