@@ -46,7 +46,8 @@ func (f *lifecycleSuite) listed(t *testing.T) {
 	raw := harness.OK[harness.Page[map[string]any]](t, harness.Get(t, f.s, f.actor.cred, route))
 	harness.Equal(t, "fields", slices.Sorted(maps.Keys(harness.Only(t, raw.Items, "items"))), []string{
 		"actions", "archived", "blocking", "body", "createdAt", "environmentId", "expiresAt", "kind", "lastAt",
-		"occurrences", "organizationId", "projectId", "read", "ref", "scope", "severity", "title", "type",
+		"occurrences", "organizationId", "projectId", "read", "ref", "resolvedAt", "scope",
+		"severity", "title", "type",
 	})
 }
 
