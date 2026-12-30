@@ -49,6 +49,7 @@ type notification struct {
 	CreatedAt      string   `json:"createdAt"`
 	LastAt         string   `json:"lastAt"`
 	ExpiresAt      *string  `json:"expiresAt"`
+	ResolvedAt     *string  `json:"resolvedAt"`
 	Read           bool     `json:"read"`
 	Archived       bool     `json:"archived"`
 }
