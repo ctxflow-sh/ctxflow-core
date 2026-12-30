@@ -1,0 +1,111 @@
+# Settings of the ctxflow chart. README.md describes them.
+
+# Public URL of the app (required), for example https://ctxflow.example.com. It sets CTXFLOW_BASE_URL.
+baseUrl: ""
+
+image:
+  repository: ghcr.io/ctxflow-sh/ctxflow-core
+  # Empty = the appVersion of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# External PostgreSQL. The chart does not install a database.
+database:
+  # Required. The direct endpoint: bootstrap-roles and the migrations use it.
+  host: ""
+  port: 5432
+  name: ctxflow
+  # disable | require | verify-full
+  sslMode: require
+  # Host for the app only (a connection pooler). Empty = host.
+  appHost: ""
+  # Admin user for bootstrap-roles.
+  adminUser: postgres
+
+secrets:
+  # Name of a Secret that you made. When set, the values below are not used. Keys: auth-secret, db-admin-password,
+  # db-owner-password, db-app-password, and optionally smtp-url, google-client-secret, github-client-secret,
+  # license-key, license-cert.
+  existingSecret: ""
+  # Required when existingSecret is empty. The database passwords go into URLs: use `openssl rand -hex 24`.
+  authSecret: ""
+  dbAdminPassword: ""
+  dbOwnerPassword: ""
+  dbAppPassword: ""
+  # Optional.
+  smtpUrl: ""
+  googleClientSecret: ""
+  githubClientSecret: ""
+  licenseKey: ""
+  licenseCert: ""
+
+# Non-secret settings. An empty value is not set: the server default applies.
+config:
+  # auto | schema-manual | manual
+  upgradeMode: auto
+  signup: ""
+  instanceAdmins: ""
+  authMethods: ""
+  mailFrom: ""
+  mailTransport: ""
+  googleClientId: ""
+  githubClientId: ""
+  # Header with the client address that your proxy sets and replaces, for example x-real-ip.
+  trustedIpHeader: ""
+  # "off" stops the daily version check. Empty = on.
+  versionCheck: ""
+
+# Any other CTXFLOW_* or PG* variable, as NAME: value. Added to the app and to the bootstrap-roles Job.
+extraEnv: {}
+
+bootstrapRoles:
+  # Job (Helm hook pre-install, pre-upgrade) that creates the database roles. It can run again safely.
+  enabled: true
+
+replicaCount: 1
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  runAsNonRoot: true
+  # The user of the image.
+  runAsUser: 10001
+  runAsGroup: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+serviceAccount:
+  create: true
+  # Empty = the full name of the release.
+  name: ""
+
+service:
+  type: ClusterIP
+  port: 3000
+
+ingress:
+  enabled: false
+  className: ""
+  # The server accepts ingest bodies up to 5 MiB. Some controllers allow less by default; for ingress-nginx set
+  # nginx.ingress.kubernetes.io/proxy-body-size: 8m
+  annotations: {}
+  # - host: ctxflow.example.com
+  #   paths:
+  #     - path: /
+  #       pathType: Prefix
+  hosts: []
+  # - secretName: ctxflow-tls
+  #   hosts:
+  #     - ctxflow.example.com
+  tls: []

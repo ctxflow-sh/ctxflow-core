@@ -14,3 +14,6 @@ licenses
 .mega/
 dist
 go/internal/spa/web
+
+# Helm templates are Go templates, not YAML: prettier cannot parse them.
+deploy/helm/ctxflow/templates
