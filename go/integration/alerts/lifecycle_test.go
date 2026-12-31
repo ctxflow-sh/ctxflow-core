@@ -112,6 +112,10 @@ func (l *lifecycleSuite) silenced(t *testing.T) {
 	if d := until.Sub(start); d < 59*time.Minute || d > 61*time.Minute {
 		t.Errorf("silencedUntil is %s from now, want 1h", d)
 	}
+	// a pointer, so that the one column is not scanned as a struct
+	column := harness.One[*time.Time](t, `select silenced_until from alert_rule where id = $1`, l.id)
+	stored := harness.Deref(t, column, "silenced_until")
+	harness.Equal(t, "silenced_until is the silencedUntil of the answer", stored.Truncate(time.Second).Equal(until.Truncate(time.Second)), true)
 	got = l.evaluate(t, l.id)
 	harness.Equal(t, "lastValue", harness.Deref(t, got.LastValue, "lastValue"), float64(slow))
 	harness.Deref(t, got.OpenSince, "openSince")
@@ -150,14 +154,20 @@ func (l *lifecycleSuite) edited(t *testing.T) {
 	harness.Deref(t, l.notice(t).ResolvedAt, "resolvedAt")
 }
 
+// silencedPast reads whether a rule is silenced for longer than the longest timed silence.
+const silencedPast = `select coalesce(silenced_until > now() + interval '7 days', false) from alert_rule where id = $1`
+
 // indefinite: contract details, "indefinite silence reads silenced: true, silencedUntil: null".
 func (l *lifecycleSuite) indefinite(t *testing.T) {
 	got := l.patch(t, l.id, map[string]any{"silence": "indefinite"})
 	harness.Equal(t, "silenced, until null", [2]bool{got.Silenced, got.SilencedUntil == nil}, [2]bool{true, true})
 	harness.Equal(t, "read back", l.get(t, l.id), got)
 	harness.Equal(t, "state", got.State, "silenced")
+	// the column holds a time past the longest timed silence
+	harness.Equal(t, "silenced_until past 7 days", harness.One[bool](t, silencedPast, l.id), true)
 	got = l.patch(t, l.id, map[string]any{"silence": "off"})
 	harness.Equal(t, "silenced after off", got.Silenced, false)
+	harness.Equal(t, "silenced_until cleared", harness.One[bool](t, `select silenced_until is null from alert_rule where id = $1`, l.id), true)
 }
 
 // disabled: AC5 and decision "disabled rule: not evaluated; an open episode closes with end_reason = disabled and the

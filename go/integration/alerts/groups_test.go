@@ -48,4 +48,8 @@ func TestGroups(t *testing.T) {
 	wider["windowSeconds"] = 900
 	ids = append(ids, f.create(t, wider).ID)
 	harness.Equal(t, "reads with a rule of another window", readsOfPass(t, f.s, ids), 2)
+	other := rowOf(t, ids[3])
+	harness.Equal(t, "outcome, value of the other window",
+		[2]any{harness.Deref(t, other.LastOutcome, "last_outcome"), harness.Deref(t, other.LastValue, "last_value")},
+		[2]any{"breach", float64(slow)})
 }

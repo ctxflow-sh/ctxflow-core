@@ -129,9 +129,21 @@ func (e *errorSuite) keys(t *testing.T) {
 				status(http.MethodDelete, "/llm-connections/missing"))
 		})
 	}
+	t.Run("an admin service key writes a rule", e.keyWrites)
 	t.Run("ingest key", func(t *testing.T) {
 		e.refused(t, harness.Bearer(e.w.A.IngestKey), append(e.reads(), e.writes()...), http.StatusUnauthorized, "UNAUTHORIZED")
 	})
+}
+
+// keyWrites: the write of a key that may configure is stored.
+func (e *errorSuite) keyWrites(t *testing.T) {
+	a := e.w.A.Tenant
+	key := harness.Bearer(e.w.A.ServiceKeys[harness.RoleAdmin].Secret)
+	made := createRule(t, e.s, key, a.ProjectID, latencyRule(a.EnvironmentID, "of a key"))
+	row := rowOf(t, made.ID)
+	harness.Equal(t, "row name, threshold, enabled", [3]any{row.Name, row.Threshold, row.Enabled},
+		[3]any{"of a key", float64(threshold), true})
+	harness.Equal(t, "read back", harness.OK[rule](t, harness.Get(t, e.s, key, rulePath(a.ProjectID, made.ID))), made)
 }
 
 // otherOrganization: API section, "another org -> 404".
@@ -151,7 +163,8 @@ func (e *errorSuite) otherOrganization(t *testing.T) {
 	})
 }
 
-// invalidFields are the field values a create and a preview must refuse, one per validation rule.
+// invalidFields are the field values a create and a preview must refuse, one per validation rule. A threshold that is
+// not finite cannot be sent, as JSON carries no NaN or Inf: only the JSON type of the threshold is checked.
 var invalidFields = []struct {
 	name  string
 	patch map[string]any
@@ -161,7 +174,7 @@ var invalidFields = []struct {
 	{"window not in the list", map[string]any{"windowSeconds": 600}},
 	{"comparator", map[string]any{"comparator": "="}},
 	{"filter not empty", map[string]any{"filter": map[string]any{"agent": "bot"}}},
-	{"threshold not a number", map[string]any{"threshold": "NaN"}},
+	{"threshold of the wrong JSON type", map[string]any{"threshold": "NaN"}},
 	{"minSamples below 1", map[string]any{"minSamples": 0}},
 	{"minSamples above the maximum", map[string]any{"minSamples": 1000001}},
 }
