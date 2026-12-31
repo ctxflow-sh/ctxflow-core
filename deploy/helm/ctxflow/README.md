@@ -1,5 +1,7 @@
 # ctxflow Helm chart
 
+[ctxflow](https://ctxflow.sh) is observability for LLM applications and AI agents, built on OpenTelemetry. Documentation: [docs.ctxflow.sh](https://docs.ctxflow.sh).
+
 Runs the self-hosted ctxflow core on Kubernetes, against an **external** PostgreSQL: the chart installs no database, no TLS proxy and no backups. The core is source-available under [ELv2](https://github.com/ctxflow-sh/ctxflow-core/blob/main/LICENSE). For a single server without Kubernetes, use the [Compose kit](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md).
 
 ## Requirements
