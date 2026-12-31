@@ -276,7 +276,8 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   at most 200), `work` reads **once per group** (environment, family, window; the window ends at the start of the current
   minute) and writes each rule in a transaction of its own (`FOR UPDATE SKIP LOCKED`, still due and not edited):
   outcome, `alert_episode`, and the `alert.fired` notice. An episode resolves after two clean evaluations in a row; no
-  data neither fires nor resolves. The evaluator has its own pool of 2 connections, a statement timeout of 5 s per read
+  data neither fires nor resolves. The evaluator has its own pool of 2 connections, 5 s for the whole reading of a group
+  (a deadline, and the statement timeout)
   and starts no read after 40 s: what was not read is `slow` and due again. A rule of a window up to 1 h is evaluated
   every minute, 6 h every 5 and 24 h every 30. `alert_channel`, `alert_rule_channel` and `alert_delivery` exist for the
   delivery to channels, which nothing writes yet. The limit `alert_rules.max` counts the rules of the organization

@@ -580,7 +580,7 @@ func registerProjection(ctx context.Context, logger *slog.Logger, mode projectio
 const runsSweepName = "runs"
 
 // sweepRuns builds the runner of the background executions for the sweep command, with every kind registered.
-func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
+func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, &background.Group{}, logger, runs.Config{})
 	if err != nil {
 		return nil, err
@@ -593,8 +593,8 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions, notices); err != nil {
 		return nil, err
 	}
-	readers := analytics.NewService(pool, evals.NewService(pool, nil), modelprices.Books{})
-	if err := alerts.RegisterEvaluation(executions, alerts.NewEvaluator(pool, readers, notices, logger)); err != nil {
+	readers := analytics.NewService(alertPool, evals.NewService(alertPool, nil), modelprices.Books{})
+	if err := alerts.RegisterEvaluation(executions, alerts.NewEvaluator(alertPool, readers, notices, logger)); err != nil {
 		return nil, err
 	}
 	if cfg.AuthSecret == "" {
@@ -635,7 +635,12 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
-	executions, err := sweepRuns(ctx, pool, logger, cfg)
+	alertPool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL, MaxConns: alertConns})
+	if err != nil {
+		return err
+	}
+	defer alertPool.Close()
+	executions, err := sweepRuns(ctx, pool, alertPool, logger, cfg)
 	if err != nil {
 		return err
 	}

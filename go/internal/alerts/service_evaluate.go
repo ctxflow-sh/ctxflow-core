@@ -22,7 +22,7 @@ const (
 	passLimit = 200
 	// passBudget is how long a pass starts new readings for.
 	passBudget = 40 * time.Second
-	// readTimeout is the statement timeout of one reading.
+	// readTimeout is how long the reading of a group may take, all its statements together.
 	readTimeout = 5 * time.Second
 	// stepTimeout leaves the readings started inside the budget the time to end and be written.
 	stepTimeout = 90 * time.Second
@@ -166,10 +166,12 @@ func (e *Evaluator) evaluate(ctx context.Context, g grouped, start time.Time, ou
 	out.Groups++
 	e.reads.Add(1)
 	c := tenant.Context{TenantID: g.tenantID, ProjectID: g.rules[0].ProjectID}
-	read, err := readFamily(withReadLimit(ctx, readTimeout), e.readers, g.family, c, g.environmentID,
+	budget, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	read, err := readFamily(withReadLimit(budget, readTimeout), e.readers, g.family, c, g.environmentID,
 		g.window, start.Truncate(time.Minute))
 	switch {
-	case timedOut(err):
+	case err != nil && (timedOut(err) || errors.Is(budget.Err(), context.DeadlineExceeded)):
 		e.slow(ctx, g, start, out)
 		return
 	case err != nil:
