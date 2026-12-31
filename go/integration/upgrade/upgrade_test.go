@@ -182,6 +182,7 @@ func (u *upgrade) serverEnv() map[string]string {
 		"CTXFLOW_SIGNUP":                 "open",
 		// A test server calls no real hub.
 		"CTXFLOW_PRICE_LIST_REFRESH_DAYS": "0",
+		"CTXFLOW_VERSION_CHECK":           "off",
 	}
 }
 
