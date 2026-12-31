@@ -15,12 +15,12 @@ import (
 
 // The day of the observer events of the main scenario (in the past: "now" figures are read at the `to` of the query),
 // the next day, the window of both days (`to` exclusive) and its end.
-const (
-	dvDay     = "2026-10-20"
-	dvNextDay = "2026-10-21"
-	dvRange   = "from=2026-10-20T00:00:00.000Z&to=2026-10-22T00:00:00.000Z"
-	dvTo      = "2026-10-22T00:00:00.000Z"
-	dvLabel   = "2026-10-20 to 2026-10-22"
+var (
+	dvDay     = harness.Day(-87)
+	dvNextDay = harness.Day(-86)
+	dvRange   = "from=" + dvDay + "T00:00:00.000Z&to=" + harness.Day(-85) + "T00:00:00.000Z"
+	dvTo      = harness.Day(-85) + "T00:00:00.000Z"
+	dvLabel   = dvDay + " to " + harness.Day(-85)
 )
 
 // observed is an index event (an index write: ingest.upsert or ingest.delete of a chunk) or a source event (a source
@@ -140,7 +140,7 @@ var (
 	hD1, hE1, hG1, hH1      = hashLabel("d1"), hashLabel("e1"), hashLabel("91"), hashLabel("81")
 )
 
-// The main scenario, every time at 2026-10-20 (UTC) unless a day is set, polls every 10 s. The snapshot poller
+// The main scenario, every time on dvDay (UTC) unless a day is set, polls every 10 s. The snapshot poller
 // (observer) diffs snapshots: a chunk that keeps its id through a re-ingestion emits no event, only a chunk whose id
 // changes shows up (a delete and an insert).
 //
@@ -299,7 +299,7 @@ func (d *dataViews) healthFigures(t *testing.T) {
 	view, doc := readData[indexHealthBody](t, d.s, d.main, "index-health", dvRange)
 	harness.Equal(t, "environmentId", view.EnvironmentID, d.main.tenant.EnvironmentID)
 	harness.Equal(t, "asOf", view.AsOf, dvTo)
-	dayRange := `{"from":"2026-10-20T00:00:00.000Z","to":"` + dvTo + `","defaulted":false,"label":"` + dvLabel + `"}`
+	dayRange := `{"from":"` + dvDay + `T00:00:00.000Z","to":"` + dvTo + `","defaulted":false,"label":"` + dvLabel + `"}`
 	harness.AssertJSONEqual(t, "range", harness.JSONAt(t, doc, "range"), dayRange)
 
 	// declared-source coverage: live chunks at `to` that declare source_id and source_version.
@@ -322,14 +322,14 @@ func (d *dataViews) healthFigures(t *testing.T) {
 	// Changes per day: a pipeline write has no baseline mark, so c10 is an ordinary insert.
 	harness.Equal(t, "daily status", view.Daily.Status, "available")
 	harness.AssertJSONEqual(t, "daily value", harness.JSONAt(t, doc, "daily", "value"), `{"range":`+dayRange+`,"total":18,"peak":17,"days":[
-		{"day":"2026-10-20","inserts":13,"updates":1,"deletes":3,"total":17,"baselines":0},
-		{"day":"2026-10-21","inserts":0,"updates":1,"deletes":0,"total":1,"baselines":0}]}`)
+		{"day":"`+dvDay+`","inserts":13,"updates":1,"deletes":3,"total":17,"baselines":0},
+		{"day":"`+dvNextDay+`","inserts":0,"updates":1,"deletes":0,"total":1,"baselines":0}]}`)
 
 	// Lag: no source read declares when its source changed, so every change is counted from the start of its first read,
 	// one second before the time of its event. In seconds to the first write of the version: doc/a 61, doc/b 31 and 121
 	// (two versions), doc/c 11, doc/e 61, doc/g 61 and doc/h 1; doc/d was written before it was read (negative, not
 	// measured). The new hash of doc/c and the version of doc/f were never written: pending, the oldest read on
-	// 2026-10-20 at 07:59:59.
+	// dvDay at 07:59:59.
 	lag := harness.Deref(t, view.Lag.Value, "lag")
 	assertNotMeasured(t, "lag.fromChange", lag.FromChange)
 	read := harness.Deref(t, lag.FromRead.Value, "lag.fromRead")
@@ -536,7 +536,7 @@ func (d *dataViews) sourcesWithoutIndexHash(t *testing.T) {
 	assertUnavailable(t, "indexUpToDate", row.IndexUpToDate, "ctxflow.source_hash")
 	health, _ := readData[indexHealthBody](t, d.s, a, "index-health", dvRange)
 	// The write declares a version and no hash, the read a hash and no version: the version read was not written. Nothing
-	// is measured, and it is pending since the start of its read on 2026-10-20 at 07:58:59.
+	// is measured, and it is pending since the start of its read on dvDay at 07:58:59.
 	lag := harness.Deref(t, health.Lag.Value, "lag")
 	assertNotMeasured(t, "lag.fromChange", lag.FromChange)
 	assertNotMeasured(t, "lag.fromRead", lag.FromRead)

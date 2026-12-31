@@ -293,7 +293,7 @@ func (m metricsSuite) earlierTransport(t *testing.T) {
 	cut := receiptCut()
 	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
 		httpAt(1, 2, 1, metricDay1, 100, 900, 3), dbAt(2, 1, 0, metricDay1, 0, 40)))
-	got := m.load(t, a, appCallsRoute, "from="+cut+"&to=2100-01-01T00:00:00Z")
+	got := m.load(t, a, appCallsRoute, "from="+cut+"&to="+harness.WindowTo)
 	assertSame(t, "calls", got.Total.Calls.Value, 1)
 	assertSame(t, "protocols", got.Protocols, []loadGroup{
 		{Protocol: "db", Calls: 1, Latency: latencyOf(1, 1, 40, 40, 40, 40, 40)},
@@ -373,7 +373,7 @@ func (m metricsSuite) lateTransport(t *testing.T) {
 	cut := receiptCut()
 	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
 		spanAt(1, 1, 0, metricDay1, "chat", 0, 1000, modelAttrs("chat", "openai", "gpt-a", usage(1, 1)...)...)))
-	m.assertAppCalls(t, a, "from=1970-01-01T00:00:00Z&to="+cut, []loadGroup{onlyCall("db", 40)})
+	m.assertAppCalls(t, a, "from="+harness.WindowFrom+"&to="+cut, []loadGroup{onlyCall("db", 40)})
 }
 
 // earlierClient is the client sides of an HTTP and an MCP pair received before the range and their server sides
@@ -386,7 +386,7 @@ func (m metricsSuite) earlierClient(t *testing.T) {
 	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
 		httpAt(1, 2, 1, metricDay1, 100, 400, 2), mcpAt(2, 2, 1, 100, 400, 2, "resources/read", "1"),
 		dbAt(3, 1, 0, metricDay1, 0, 40)))
-	m.assertAppCalls(t, a, "from="+cut+"&to=2100-01-01T00:00:00Z", []loadGroup{onlyCall("db", 40)})
+	m.assertAppCalls(t, a, "from="+cut+"&to="+harness.WindowTo, []loadGroup{onlyCall("db", 40)})
 }
 
 // assertNoCall fails unless the read has no call: unavailable figures, never a zero, and no day or group.
@@ -407,7 +407,7 @@ func (m metricsSuite) noCalls(t *testing.T) {
 		httpAt(2, 1, 0, metricDay1, 0, 100, 2),
 	})
 	for _, route := range []string{toolCallsRoute, appCallsRoute} {
-		for _, window := range []string{harness.Window, "from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z"} {
+		for _, window := range []string{harness.Window, harness.NoData.Query()} {
 			assertNoCall(t, m.load(t, a, route, window))
 		}
 	}

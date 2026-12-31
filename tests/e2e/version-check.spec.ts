@@ -68,6 +68,9 @@ interface Advisory {
   advisory_url: string;
 }
 
+/** When the release of the hub's answer was published: nine days ago, in seconds since the epoch. */
+const PUBLISHED_AT = Math.floor(Date.now() / 1000) - 9 * 24 * 60 * 60;
+
 /** The answer of the hub: `latest` is the last release, `outdated` whether the asking server is behind it. */
 function answer(
   latest: string,
@@ -77,7 +80,7 @@ function answer(
   return {
     latest: {
       version: latest,
-      published_at: 1_797_950_000,
+      published_at: PUBLISHED_AT,
       notes_url: notesUrl(latest),
     },
     outdated,

@@ -34,7 +34,7 @@ func urlSecretsBody() map[string]any {
 		str("input.value", "hello"),
 	)
 	first["events"] = []any{map[string]any{
-		"timeUnixNano": "1700000000500000000", "name": "ev",
+		"timeUnixNano": harness.SpanNanos(500), "name": "ev",
 		"attributes": []harness.KeyValue{
 			str("url.full", "https://h/e?token=SECRET"), str("url.original", "https://u:PASSWD@h/e?token=SECRET"),
 		},

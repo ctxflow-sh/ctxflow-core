@@ -55,7 +55,7 @@ func (p *provenanceSuite) plainValue(t *testing.T) {
 }
 
 // appCallsWindow is the day of the HTTP spans of the App calls tests.
-const appCallsWindow = "from=2027-01-15T00:00:00.000Z&to=2027-01-16T00:00:00.000Z"
+var appCallsWindow = "from=" + harness.ScenarioDay + "T00:00:00.000Z&to=" + harness.Day(1) + "T00:00:00.000Z"
 
 type appCallGroups struct {
 	Items []struct {
@@ -117,7 +117,7 @@ func (p *provenanceSuite) appCallPaging(t *testing.T) {
 		harness.IngestSpans(t, p.s, tenant, harness.HTTPSpanTo(harness.SpanOptions{Trace: n, Span: n, From: 100, To: 300}, "/v1/same-ms"))
 	}
 	// Every row arrives in the same millisecond and differs only in microseconds.
-	harness.Exec(t, `update span set received_at = '2027-01-15 12:00:00.123000+00'::timestamptz + (id % 100) * interval '1 microsecond'
+	harness.Exec(t, `update span set received_at = '`+harness.ScenarioDay+` 12:00:00.123000+00'::timestamptz + (id % 100) * interval '1 microsecond'
 		where environment_id = $1`, tenant.EnvironmentID)
 	expected := harness.Rows[string](t, `select trace_id from span where environment_id = $1`, tenant.EnvironmentID)
 	harness.Equal(t, "spans", len(expected), total)

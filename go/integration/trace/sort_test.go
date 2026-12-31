@@ -34,12 +34,12 @@ type fixture struct {
 // statusNames are the status names of the OTLP status codes.
 var statusNames = []string{"unset", "ok", "error"}
 
-// ends is the end of the fixture in OTLP nanoseconds (the spans start at 1700000000 s).
+// ends is the end of the fixture in OTLP nanoseconds (the spans start at SpanStartMs).
 func (f fixture) ends() string {
 	if f.duration == nil {
 		return "0"
 	}
-	return strconv.FormatInt(1_700_000_000_000_000_000+int64(*f.duration)*1_000_000, 10)
+	return strconv.FormatInt((harness.SpanStartMs+int64(*f.duration))*1_000_000, 10)
 }
 
 // sortRow is a span, or a trace, as the sorting test expects the explorer to rank it.

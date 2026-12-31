@@ -134,7 +134,7 @@ func (f *freshnessSuite) newerVersion(t *testing.T) {
 	// The base: nothing newer anywhere.
 	base := f.scenario(t, "pv-uc19-base", false)
 	g0 := f.chainOf(t, base, "1", "")
-	at := "2027-01-15T09:00:00.000Z"
+	at := harness.ScenarioDay + "T09:00:00.000Z"
 	harness.Equal(t, "chain of the base", harness.Deref(t, g0.Chain, "chain"), chain{
 		State: "current", Reason: "judged_current", At: &at, StaleNodeIDs: []string{}, Gaps: []chainGap{},
 	})
@@ -160,7 +160,7 @@ func (f *freshnessSuite) checkWrittenBeforeRead(t *testing.T, lineage0 verdict) 
 	harness.Equal(t, "unjudged", c.Unjudged, 0)
 	read := harness.Deref(t, t1.AtRead, "atRead of t-1")
 	harness.Equal(t, "atRead", [2]string{read.State, read.Reason}, [2]string{"stale", "newer_version"})
-	harness.Equal(t, "newer at", harness.Deref(t, read.NewerAt, "newerAt"), "2027-01-15T08:30:01.000Z")
+	harness.Equal(t, "newer at", harness.Deref(t, read.NewerAt, "newerAt"), harness.ScenarioDay+"T08:30:01.000Z")
 	// The newer version names the step that wrote it, by the id of a step node.
 	harness.Equal(t, "newer step", harness.Deref(t, read.NewerStepID, "newerStepId"), "step:"+stepIDOf(t, before.tenant, harness.SpanOf(6)))
 	harness.Equal(t, "verdict", f.lineageOf(t, before), lineage0)

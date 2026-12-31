@@ -327,7 +327,7 @@ func (c *catalogSuite) filteredChunks(t *testing.T) {
 	harness.IngestOK(t, c.s, foreign.Secret, outside(6, now))
 
 	own := "&environment=" + tenant.EnvironmentID
-	inRange := "&from=" + harness.ISOText(start) + "&to=2100-01-01T00:00:00Z"
+	inRange := "&from=" + harness.ISOText(start) + "&to=" + harness.WindowTo
 	want := map[string]chunkFigures{
 		// T1, T2, T3; "yak" in two turns beats "zeta" in one, however many calls.
 		"f1": {3, 3, "yak"},

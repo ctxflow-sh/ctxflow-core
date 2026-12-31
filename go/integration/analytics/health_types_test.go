@@ -63,5 +63,5 @@ type ratio struct {
 // healthOf reads GET .../health over the recent window.
 func healthOf(t testing.TB, s *harness.Server, cred harness.Credential, tenant harness.Tenant) health {
 	t.Helper()
-	return harness.OK[health](t, harness.Get(t, s, cred, tenant.API()+"/health?"+harness.RecentWindow()))
+	return harness.OK[health](t, harness.Get(t, s, cred, tenant.API()+"/health?"+harness.Window))
 }

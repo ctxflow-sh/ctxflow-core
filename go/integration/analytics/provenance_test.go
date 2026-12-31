@@ -175,7 +175,7 @@ func (p *provenanceSuite) refusedQueries(t *testing.T, tenant harness.Tenant, cr
 		cases = append(cases, statusCase{api + "/pipelines?" + harness.Window + "&cursor=" + cursor(time, strings.Repeat("a", 22)), 400})
 	}
 	// A run ref is free text (the raw pipeline id): "x y" is a valid ref in a cursor.
-	cases = append(cases, statusCase{api + "/pipelines?" + harness.Window + "&cursor=" + cursor("2026-11-18 18:24:05.729+00", "x y"), http.StatusOK})
+	cases = append(cases, statusCase{api + "/pipelines?" + harness.Window + "&cursor=" + cursor(harness.Day(-58)+" 18:24:05.729+00", "x y"), http.StatusOK})
 	for _, c := range cases {
 		harness.Equal(t, c.path, harness.Get(t, p.s, cred, c.path).Status, c.status)
 	}

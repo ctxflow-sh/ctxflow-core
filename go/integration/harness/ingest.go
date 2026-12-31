@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // IngestOK posts an OTLP body to /v1/traces with the ingest key secret and requires 200.
@@ -82,8 +83,13 @@ func Gzip(t testing.TB, data []byte) []byte {
 	return buf.Bytes()
 }
 
-// Window is a time window that covers the data of every test: the from and to query parameters the read API requires.
-const Window = "from=1970-01-01T00:00:00Z&to=2100-01-01T00:00:00Z"
+// WindowFrom (the epoch) and WindowTo (60 days from today) are the bounds of a window that covers the data of every
+// test, and Window is the from and to query parameters of it, which the read API requires.
+var (
+	WindowFrom = time.Unix(0, 0).UTC().Format(time.RFC3339)
+	WindowTo   = DateAgo(-60).Format(time.RFC3339)
+	Window     = "from=" + WindowFrom + "&to=" + WindowTo
+)
 
 // IngestOptions changes how a fixture is posted.
 type IngestOptions struct {

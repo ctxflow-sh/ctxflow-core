@@ -20,8 +20,11 @@ export function postTraces(
   });
 }
 
-/** A time window that covers the data of every test: the `from` and `to` query parameters the read API requires. */
-export const WINDOW = "from=1970-01-01T00:00:00Z&to=2100-01-01T00:00:00Z";
+/**
+ * A time window that covers the data of every test, from the epoch to 60 days from now: the `from` and `to` query
+ * parameters the read API requires.
+ */
+export const WINDOW = `from=${new Date(0).toISOString()}&to=${new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString()}`;
 
 const fixtureUrl = (file: string): URL =>
   new URL(`../../fixtures/agent-traces/${file}`, import.meta.url);
@@ -43,6 +46,17 @@ export async function ingestFixture(
   const tenant = await seedTenant(admin, name.replace("_", "-"));
   await ingestFixtureInto(admin, server, tenant, name, options);
   return tenant;
+}
+
+/** 10:00 UTC, forty days ago: the origin of the spans a spec writes by hand. Computed once per process. */
+const SPAN_ORIGIN_MS =
+  new Date().setUTCHours(10, 0, 0, 0) - 40 * 24 * 60 * 60 * 1000;
+
+/** `ms` after the origin of the hand-written spans, in nanoseconds since the epoch, as OTLP sends them. */
+export function spanNanos(ms: number): string {
+  return String(
+    BigInt(SPAN_ORIGIN_MS) * 1_000_000n + BigInt(Math.round(ms * 1_000_000)),
+  );
 }
 
 /** End of the latest span of the agent-traces fixtures (2026-11-18T18:26:49Z): the anchor of {@link shiftFixtureToNow}. */
