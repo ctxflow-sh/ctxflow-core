@@ -149,6 +149,8 @@ already hidden from every read.
   | `version:check`       | `versioncheck`  | 1 hour    | Asks the ctxflow hub about the running version, at most once a day. Not registered when the check is off.                                         |
   | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
   | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
+  | `alerts.evaluate`     | `alerts`        | 1 minute  | Evaluates the due alert rules. A periodic kind of `runs` (below).                                                                                 |
+  | `alerts.purge`        | `alerts`        | 24 hours  | Deletes closed alert episodes and finished deliveries older than 90 days. A periodic kind of `runs`.                                              |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
@@ -267,6 +269,18 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   floor's stored hash) and the result says `floorRaised`. A chain failure ends the execution as `succeeded` with
   `result.ok: false`; `failed` is for a verification that could not finish. Starting one takes a unit of
   `verify.per_day` (an active one is returned instead, with no unit).
+- **Alerts (`internal/alerts`).** An `alert_rule` watches one metric of one environment over a window. The catalogue of
+  metrics is code (`rules_metrics.go`): a new metric is an entry, a new family an entry and its reader
+  (`service_read.go`, over the `analytics` reads, so a rule sees what the views show). `alerts.evaluate` is an instance
+  kind with an external step: `prepare` reads the due rules of every organization (`ctxflow_alert_due_rules`, ids only,
+  at most 200), `work` reads **once per group** (environment, family, window; the window ends at the start of the current
+  minute) and writes each rule in a transaction of its own (`FOR UPDATE SKIP LOCKED`, still due and not edited):
+  outcome, `alert_episode`, and the `alert.fired` notice. An episode resolves after two clean evaluations in a row; no
+  data neither fires nor resolves. The evaluator has its own pool of 2 connections, a statement timeout of 5 s per read
+  and starts no read after 40 s: what was not read is `slow` and due again. A rule of a window up to 1 h is evaluated
+  every minute, 6 h every 5 and 24 h every 30. `alert_channel`, `alert_rule_channel` and `alert_delivery` exist for the
+  delivery to channels, which nothing writes yet. The limit `alert_rules.max` counts the rules of the organization
+  (`ctxflow_alert_rule_count`).
 - **Test build.** `POST /api/_test/runs/{kind}` works an execution to its end in the request and answers with its final
   state. The execution keeps a queue row (due in five minutes), so one that does not end is resumed by the queue; an
   execution already active for the kind (the periodic one queued at start) is the one that runs.
