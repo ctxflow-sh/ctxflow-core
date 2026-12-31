@@ -1,5 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
-import { postTraces, shiftFixtureToNow } from "./support/harness.ts";
+import {
+  postTraces,
+  shiftFixtureToNow,
+  spanNanos as nanos,
+} from "./support/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 async function choose(
@@ -48,10 +52,6 @@ async function noHorizontalOverflow(page: Page) {
     ),
   ).toBe(true);
 }
-
-/** Nanoseconds since the epoch of a deterministic origin plus `ms`, as OTLP sends them. */
-const T0 = BigInt("1767261600000000000");
-const nanos = (ms: number) => String(T0 + BigInt(Math.round(ms * 1_000_000)));
 
 /** One trace with timing edge cases: overlap, nesting, error, sub-ms, zero, no end, inverted. */
 const GANTT_TRACE_ID = "6a000000000000000000000000000001";

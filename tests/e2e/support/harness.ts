@@ -45,6 +45,17 @@ export async function ingestFixture(
   return tenant;
 }
 
+/** 10:00 UTC, forty days ago: the origin of the spans a spec writes by hand. Computed once per process. */
+const SPAN_ORIGIN_MS =
+  new Date().setUTCHours(10, 0, 0, 0) - 40 * 24 * 60 * 60 * 1000;
+
+/** `ms` after the origin of the hand-written spans, in nanoseconds since the epoch, as OTLP sends them. */
+export function spanNanos(ms: number): string {
+  return String(
+    BigInt(SPAN_ORIGIN_MS) * 1_000_000n + BigInt(Math.round(ms * 1_000_000)),
+  );
+}
+
 /** End of the latest span of the agent-traces fixtures (2026-11-18T18:26:49Z): the anchor of {@link shiftFixtureToNow}. */
 const AGENT_TRACES_END_MS = Date.UTC(2026, 10, 18, 18, 27);
 

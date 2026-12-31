@@ -35,9 +35,9 @@ var titledSource = `{"ctxflow.source_id":"doc-b","ctxflow.source_title":"` + dro
 // The day of the traffic, two weeks ago: the record views leave out what is dated after now. The month holds it and now,
 // since the reads of records count by the time a span was received.
 var (
-	selectionDate  = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -14)
+	selectionDate  = harness.DateAgo(14)
 	selectionDay   = selectionDate.Format(time.DateOnly)
-	selectionMonth = daysAround(-14, 16)
+	selectionMonth = daysAround(-13, 16)
 )
 
 // daysAround is the window between the midnights that many days from the day of the traffic.

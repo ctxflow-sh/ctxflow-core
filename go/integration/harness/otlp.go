@@ -245,10 +245,10 @@ func StepSpan(o StepOptions) OTLPSpan {
 }
 
 // SimpleTraceBody is an OTLP request with one root span of the trace and span labelled label (TraceOf, SpanOf), dated
-// ScenarioDay, with the attributes. It is the smallest request the ingest accepts.
+// SpanStartAt, with the attributes. It is the smallest request the ingest accepts.
 func SimpleTraceBody(name string, label int, attrs ...KeyValue) map[string]any {
 	return RequestBody("it", NewSpan(SpanOptions{
-		Name: name, Trace: label, Span: label, At: ScenarioDay + "T22:13:20Z", Attributes: attrs,
+		Name: name, Trace: label, Span: label, At: SpanStartAt, Attributes: attrs,
 	}))
 }
 

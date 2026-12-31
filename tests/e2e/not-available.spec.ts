@@ -2,7 +2,12 @@ import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { DOCS } from "../../shared/docs.ts";
 import { LINEAGE_REASON_TEXT } from "./lineage-reason-text.ts";
-import { postTraces, shiftFixtureToNow, WINDOW } from "./support/harness.ts";
+import {
+  postTraces,
+  shiftFixtureToNow,
+  spanNanos,
+  WINDOW,
+} from "./support/harness.ts";
 import type { Tenant } from "./support/seed.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -46,8 +51,8 @@ const AGENT_ONLY_TRACE = {
               parentSpanId: "",
               name: "agent",
               kind: 1,
-              startTimeUnixNano: "1767261600000000000",
-              endTimeUnixNano: "1767261610000000000",
+              startTimeUnixNano: spanNanos(0),
+              endTimeUnixNano: spanNanos(10_000),
               attributes: [
                 {
                   key: "openinference.span.kind",
