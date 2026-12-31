@@ -29,6 +29,8 @@ type ReadIDs struct {
 	EvaluatorID, EvalRunID string
 	// PromptID is a prompt of the project, published in Env.
 	PromptID string
+	// AlertRuleID is an alert rule of Env, disabled, with one closed episode.
+	AlertRuleID string
 }
 
 // ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
@@ -203,6 +205,11 @@ func ReadCases(ids ReadIDs) []ReadCase {
 			map[string]string{"projectId": ids.ProjectID, "promptId": ids.PromptID}),
 		get("listPromptRollouts", "/projects/{projectId}/environments/{environmentId}/prompts/{promptId}/rollouts", true,
 			map[string]string{"projectId": ids.ProjectID, "environmentId": ids.Env, "promptId": ids.PromptID}),
+		get("listAlertMetrics", "/projects/{projectId}/alert-metrics", true, map[string]string{"projectId": ids.ProjectID}),
+		get("listAlertRules", "/projects/{projectId}/alert-rules", true, map[string]string{"projectId": ids.ProjectID}),
+		get("getAlertRule", "/projects/{projectId}/alert-rules/{ruleId}", true,
+			map[string]string{"projectId": ids.ProjectID, "ruleId": ids.AlertRuleID}),
+		get("listAlertEpisodes", "/projects/{projectId}/alert-episodes", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
 			map[string]string{"projectId": ids.ProjectID, "evaluatorId": ids.EvaluatorID}),
@@ -287,7 +294,9 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	judge.Wait(t, run.ID, 2*time.Minute)
 	// a published prompt, so that the prompt reads answer rows
 	promptID := publishPrompt(t, s, owner, chunkEnv)
+	ruleID := seedAlertRule(t, s, owner, chunkEnv)
 	return ReadIDs{
+		AlertRuleID:  ruleID,
 		PromptID:     promptID,
 		ConnectionID: judge.ConnectionID, EvaluatorID: judge.EvaluatorID, EvalRunID: run.ID,
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
@@ -297,6 +306,23 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 		VerificationID: verification.ID,
 		QueueID:        queueID,
 	}
+}
+
+// seedAlertRule creates a rule in the environment of tenant, disabled so that no evaluation writes during a test, with
+// one episode that ended, and returns its id.
+func seedAlertRule(t testing.TB, s *Server, cred Credential, tenant Tenant) string {
+	t.Helper()
+	rules := ProjectsPath + "/" + tenant.ProjectID + "/alert-rules"
+	id := OK[struct{ ID string }](t, API(t, s, cred, http.MethodPost, rules, map[string]any{
+		"environmentId": tenant.EnvironmentID, "name": "slow turns", "metric": "turns.latency", "stat": "p95",
+		"comparator": ">", "threshold": 1000, "windowSeconds": 300, "severity": "warning",
+	})).ID
+	API(t, s, cred, http.MethodPatch, rules+"/"+id, map[string]any{"enabled": false}).RequireStatus(t, http.StatusOK)
+	Exec(t, `insert into alert_episode (id, tenant_id, project_id, environment_id, rule_id, started_at, ended_at, end_reason,
+			first_value, last_value, worst_value)
+		values ($1 || '-episode', $2, $3, $4, $1, now() - interval '2 hours', now() - interval '1 hour', 'resolved', 1500, 900, 1800)`,
+		id, tenant.TenantID, tenant.ProjectID, tenant.EnvironmentID)
+	return id
 }
 
 // publishPrompt creates a prompt in the project of tenant, publishes its first version in the environment and returns

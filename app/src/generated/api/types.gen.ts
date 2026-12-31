@@ -10,6 +10,113 @@ export type ActivateInputBody = {
     replace?: boolean;
 };
 
+export type AlertsConditionFields = {
+    comparator: '>' | '>=' | '<' | '<=';
+    environmentId: string;
+    filter?: {
+        [key: string]: string;
+    };
+    metric: string;
+    minSamples?: number;
+    stat: string;
+    threshold: number;
+    windowSeconds: 300 | 900 | 3600 | 21600 | 86400;
+};
+
+export type AlertsEpisodeBody = {
+    endReason: 'resolved' | 'disabled' | 'edited' | null;
+    endedAt: string | null;
+    environmentId: string;
+    firstValue: number;
+    id: string;
+    lastValue: number;
+    ruleId: string;
+    ruleName: string;
+    silenced: boolean;
+    startedAt: string;
+    worstValue: number;
+};
+
+export type AlertsEpisodePageBody = {
+    items: Array<AlertsEpisodeBody>;
+    nextCursor: string | null;
+};
+
+export type AlertsMetricBody = {
+    family: string;
+    id: string;
+    label: string;
+    stats: Array<string>;
+    unit: string;
+    usesMinSamples: boolean;
+};
+
+export type AlertsNewRuleBody = {
+    comparator: '>' | '>=' | '<' | '<=';
+    environmentId: string;
+    filter?: {
+        [key: string]: string;
+    };
+    metric: string;
+    minSamples?: number;
+    name: string;
+    repeatEvery?: 'off' | '1h' | '4h' | '24h';
+    severity: 'warning' | 'critical';
+    stat: string;
+    threshold: number;
+    windowSeconds: 300 | 900 | 3600 | 21600 | 86400;
+};
+
+export type AlertsPreviewBody = {
+    measured: boolean;
+    reason: 'no_data' | 'below_min_samples' | 'nothing_received' | null;
+    value: number | null;
+    wouldFire: boolean;
+};
+
+export type AlertsRuleBody = {
+    comparator: '>' | '>=' | '<' | '<=';
+    createdAt: string;
+    enabled: boolean;
+    environmentId: string;
+    filter: {
+        [key: string]: string;
+    };
+    id: string;
+    lastEvaluatedAt: string | null;
+    lastValue: number | null;
+    metric: string;
+    minSamples: number;
+    name: string;
+    openSince: string | null;
+    repeatEvery: 'off' | '1h' | '4h' | '24h';
+    severity: 'warning' | 'critical';
+    silenced: boolean;
+    silencedUntil: string | null;
+    stat: string;
+    state: 'firing' | 'silenced' | 'disabled' | 'no_data' | 'slow' | 'ok';
+    threshold: number;
+    updatedAt: string;
+    windowSeconds: number;
+};
+
+export type AlertsRulePatchBody = {
+    comparator?: '>' | '>=' | '<' | '<=';
+    enabled?: boolean;
+    filter?: {
+        [key: string]: string;
+    };
+    metric?: string;
+    minSamples?: number;
+    name?: string;
+    repeatEvery?: 'off' | '1h' | '4h' | '24h';
+    severity?: 'warning' | 'critical';
+    silence?: 'off' | '1h' | '8h' | '24h' | '7d' | 'indefinite';
+    stat?: string;
+    threshold?: number;
+    windowSeconds?: 300 | 900 | 3600 | 21600 | 86400;
+};
+
 export type AlreadySetUpData = {
     code: 'already_set_up';
 };
@@ -8075,6 +8182,232 @@ export type RenameProjectResponses = {
 };
 
 export type RenameProjectResponse = RenameProjectResponses[keyof RenameProjectResponses];
+
+export type ListAlertEpisodesData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        environmentId?: string;
+        ruleId?: string;
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/projects/{projectId}/alert-episodes';
+};
+
+export type ListAlertEpisodesErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAlertEpisodesError = ListAlertEpisodesErrors[keyof ListAlertEpisodesErrors];
+
+export type ListAlertEpisodesResponses = {
+    200: AlertsEpisodePageBody;
+};
+
+export type ListAlertEpisodesResponse = ListAlertEpisodesResponses[keyof ListAlertEpisodesResponses];
+
+export type ListAlertMetricsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-metrics';
+};
+
+export type ListAlertMetricsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAlertMetricsError = ListAlertMetricsErrors[keyof ListAlertMetricsErrors];
+
+export type ListAlertMetricsResponses = {
+    200: Array<AlertsMetricBody>;
+};
+
+export type ListAlertMetricsResponse = ListAlertMetricsResponses[keyof ListAlertMetricsResponses];
+
+export type ListAlertRulesData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        environmentId?: string;
+    };
+    url: '/projects/{projectId}/alert-rules';
+};
+
+export type ListAlertRulesErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAlertRulesError = ListAlertRulesErrors[keyof ListAlertRulesErrors];
+
+export type ListAlertRulesResponses = {
+    200: Array<AlertsRuleBody>;
+};
+
+export type ListAlertRulesResponse = ListAlertRulesResponses[keyof ListAlertRulesResponses];
+
+export type CreateAlertRuleData = {
+    body: AlertsNewRuleBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-rules';
+};
+
+export type CreateAlertRuleErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateAlertRuleError = CreateAlertRuleErrors[keyof CreateAlertRuleErrors];
+
+export type CreateAlertRuleResponses = {
+    200: AlertsRuleBody;
+};
+
+export type CreateAlertRuleResponse = CreateAlertRuleResponses[keyof CreateAlertRuleResponses];
+
+export type PreviewAlertRuleData = {
+    body: AlertsConditionFields;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-rules/preview';
+};
+
+export type PreviewAlertRuleErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type PreviewAlertRuleError = PreviewAlertRuleErrors[keyof PreviewAlertRuleErrors];
+
+export type PreviewAlertRuleResponses = {
+    200: AlertsPreviewBody;
+};
+
+export type PreviewAlertRuleResponse = PreviewAlertRuleResponses[keyof PreviewAlertRuleResponses];
+
+export type DeleteAlertRuleData = {
+    body?: never;
+    path: {
+        projectId: string;
+        ruleId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-rules/{ruleId}';
+};
+
+export type DeleteAlertRuleErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteAlertRuleError = DeleteAlertRuleErrors[keyof DeleteAlertRuleErrors];
+
+export type DeleteAlertRuleResponses = {
+    204: void;
+};
+
+export type DeleteAlertRuleResponse = DeleteAlertRuleResponses[keyof DeleteAlertRuleResponses];
+
+export type GetAlertRuleData = {
+    body?: never;
+    path: {
+        projectId: string;
+        ruleId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-rules/{ruleId}';
+};
+
+export type GetAlertRuleErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetAlertRuleError = GetAlertRuleErrors[keyof GetAlertRuleErrors];
+
+export type GetAlertRuleResponses = {
+    200: AlertsRuleBody;
+};
+
+export type GetAlertRuleResponse = GetAlertRuleResponses[keyof GetAlertRuleResponses];
+
+export type UpdateAlertRuleData = {
+    body: AlertsRulePatchBody;
+    path: {
+        projectId: string;
+        ruleId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-rules/{ruleId}';
+};
+
+export type UpdateAlertRuleErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateAlertRuleError = UpdateAlertRuleErrors[keyof UpdateAlertRuleErrors];
+
+export type UpdateAlertRuleResponses = {
+    200: AlertsRuleBody;
+};
+
+export type UpdateAlertRuleResponse = UpdateAlertRuleResponses[keyof UpdateAlertRuleResponses];
 
 export type ListCatalogChunksData = {
     body?: never;

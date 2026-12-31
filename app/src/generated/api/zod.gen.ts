@@ -8,6 +8,180 @@ export const zActivateInputBody = z.object({
     replace: z.boolean().optional()
 });
 
+export const zAlertsConditionFields = z.object({
+    comparator: z.enum([
+        '>',
+        '>=',
+        '<',
+        '<='
+    ]),
+    environmentId: z.string().min(1),
+    filter: z.record(z.string(), z.string()).optional(),
+    metric: z.string(),
+    minSamples: z.int().gte(1).lte(1000000).optional(),
+    stat: z.string(),
+    threshold: z.number(),
+    windowSeconds: z.union([
+        z.literal(300),
+        z.literal(900),
+        z.literal(3600),
+        z.literal(21600),
+        z.literal(86400)
+    ])
+});
+
+export const zAlertsEpisodeBody = z.object({
+    endReason: z.enum([
+        'resolved',
+        'disabled',
+        'edited'
+    ]).nullable(),
+    endedAt: z.iso.datetime().nullable(),
+    environmentId: z.string(),
+    firstValue: z.number(),
+    id: z.string(),
+    lastValue: z.number(),
+    ruleId: z.string(),
+    ruleName: z.string(),
+    silenced: z.boolean(),
+    startedAt: z.iso.datetime(),
+    worstValue: z.number()
+});
+
+export const zAlertsEpisodePageBody = z.object({
+    items: z.array(zAlertsEpisodeBody),
+    nextCursor: z.string().nullable()
+});
+
+export const zAlertsMetricBody = z.object({
+    family: z.string(),
+    id: z.string(),
+    label: z.string(),
+    stats: z.array(z.string()),
+    unit: z.string(),
+    usesMinSamples: z.boolean()
+});
+
+export const zAlertsNewRuleBody = z.object({
+    comparator: z.enum([
+        '>',
+        '>=',
+        '<',
+        '<='
+    ]),
+    environmentId: z.string().min(1),
+    filter: z.record(z.string(), z.string()).optional(),
+    metric: z.string(),
+    minSamples: z.int().gte(1).lte(1000000).optional(),
+    name: z.string(),
+    repeatEvery: z.enum([
+        'off',
+        '1h',
+        '4h',
+        '24h'
+    ]).optional(),
+    severity: z.enum(['warning', 'critical']),
+    stat: z.string(),
+    threshold: z.number(),
+    windowSeconds: z.union([
+        z.literal(300),
+        z.literal(900),
+        z.literal(3600),
+        z.literal(21600),
+        z.literal(86400)
+    ])
+});
+
+export const zAlertsPreviewBody = z.object({
+    measured: z.boolean(),
+    reason: z.enum([
+        'no_data',
+        'below_min_samples',
+        'nothing_received'
+    ]).nullable(),
+    value: z.number().nullable(),
+    wouldFire: z.boolean()
+});
+
+export const zAlertsRuleBody = z.object({
+    comparator: z.enum([
+        '>',
+        '>=',
+        '<',
+        '<='
+    ]),
+    createdAt: z.iso.datetime(),
+    enabled: z.boolean(),
+    environmentId: z.string(),
+    filter: z.record(z.string(), z.string()),
+    id: z.string(),
+    lastEvaluatedAt: z.iso.datetime().nullable(),
+    lastValue: z.number().nullable(),
+    metric: z.string(),
+    minSamples: z.int(),
+    name: z.string(),
+    openSince: z.iso.datetime().nullable(),
+    repeatEvery: z.enum([
+        'off',
+        '1h',
+        '4h',
+        '24h'
+    ]),
+    severity: z.enum(['warning', 'critical']),
+    silenced: z.boolean(),
+    silencedUntil: z.iso.datetime().nullable(),
+    stat: z.string(),
+    state: z.enum([
+        'firing',
+        'silenced',
+        'disabled',
+        'no_data',
+        'slow',
+        'ok'
+    ]),
+    threshold: z.number(),
+    updatedAt: z.iso.datetime(),
+    windowSeconds: z.int()
+});
+
+export const zAlertsRulePatchBody = z.object({
+    comparator: z.enum([
+        '>',
+        '>=',
+        '<',
+        '<='
+    ]).optional(),
+    enabled: z.boolean().optional(),
+    filter: z.record(z.string(), z.string()).optional(),
+    metric: z.string().optional(),
+    minSamples: z.int().gte(1).lte(1000000).optional(),
+    name: z.string().optional(),
+    repeatEvery: z.enum([
+        'off',
+        '1h',
+        '4h',
+        '24h'
+    ]).optional(),
+    severity: z.enum(['warning', 'critical']).optional(),
+    silence: z.enum([
+        'off',
+        '1h',
+        '8h',
+        '24h',
+        '7d',
+        'indefinite'
+    ]).optional(),
+    stat: z.string().optional(),
+    threshold: z.number().optional(),
+    windowSeconds: z.union([
+        z.literal(300),
+        z.literal(900),
+        z.literal(3600),
+        z.literal(21600),
+        z.literal(86400)
+    ]).optional()
+});
+
 export const zAlreadySetUpData = z.object({
     code: z.literal('already_set_up')
 });
@@ -6230,6 +6404,74 @@ export const zRenameProjectPath = z.object({
 });
 
 export const zRenameProjectResponse = zProjectsProjectBody;
+
+export const zListAlertEpisodesPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListAlertEpisodesQuery = z.object({
+    environmentId: z.string().optional(),
+    ruleId: z.string().optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListAlertEpisodesResponse = zAlertsEpisodePageBody;
+
+export const zListAlertMetricsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListAlertMetricsResponse = z.array(zAlertsMetricBody);
+
+export const zListAlertRulesPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListAlertRulesQuery = z.object({
+    environmentId: z.string().optional()
+});
+
+export const zListAlertRulesResponse = z.array(zAlertsRuleBody);
+
+export const zCreateAlertRuleBody = zAlertsNewRuleBody;
+
+export const zCreateAlertRulePath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateAlertRuleResponse = zAlertsRuleBody;
+
+export const zPreviewAlertRuleBody = zAlertsConditionFields;
+
+export const zPreviewAlertRulePath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zPreviewAlertRuleResponse = zAlertsPreviewBody;
+
+export const zDeleteAlertRulePath = z.object({
+    projectId: z.string().min(1),
+    ruleId: z.string().min(1)
+});
+
+export const zDeleteAlertRuleResponse = z.void();
+
+export const zGetAlertRulePath = z.object({
+    projectId: z.string().min(1),
+    ruleId: z.string().min(1)
+});
+
+export const zGetAlertRuleResponse = zAlertsRuleBody;
+
+export const zUpdateAlertRuleBody = zAlertsRulePatchBody;
+
+export const zUpdateAlertRulePath = z.object({
+    projectId: z.string().min(1),
+    ruleId: z.string().min(1)
+});
+
+export const zUpdateAlertRuleResponse = zAlertsRuleBody;
 
 export const zListCatalogChunksPath = z.object({
     projectId: z.string().min(1)
