@@ -1,0 +1,26 @@
+apiVersion: v2
+name: ctxflow
+description: Self-hosted ctxflow core (source-available, ELv2) on Kubernetes, with an external PostgreSQL.
+type: application
+kubeVersion: ">=1.31.0-0"
+# The release job sets both from the tag of the core.
+version: 0.0.0-dev
+appVersion: 0.0.0-dev
+home: https://ctxflow.sh
+sources:
+  - https://github.com/ctxflow-sh/ctxflow-core
+keywords:
+  - ctxflow
+  - observability
+  - llm
+  - agents
+  - opentelemetry
+annotations:
+  artifacthub.io/license: Elastic-2.0
+  artifacthub.io/links: |
+    - name: Homepage
+      url: https://ctxflow.sh
+    - name: Documentation
+      url: https://docs.ctxflow.sh
+    - name: Source
+      url: https://github.com/ctxflow-sh/ctxflow-core

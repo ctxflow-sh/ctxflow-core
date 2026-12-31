@@ -1,0 +1,15 @@
+ctxflow is installed. Public URL: {{ .Values.baseUrl }}
+
+1. Wait for the server. The first start applies the migrations:
+   kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "ctxflow.fullname" . }} --timeout=10m
+{{- if .Values.ingress.enabled }}
+
+2. Point the DNS of the Ingress host to your Ingress controller.
+{{- else }}
+
+2. The chart made no Ingress. Route {{ .Values.baseUrl }} to the Service {{ include "ctxflow.fullname" . }}, port {{ int .Values.service.port }}.
+   TLS must end before the server: sign-in needs the https URL of baseUrl.
+{{- end }}
+
+3. Check: curl {{ trimSuffix "/" .Values.baseUrl }}/api/v1/health
+4. Open the site and create the first administrator{{ if not .Values.config.instanceAdmins }} (set config.instanceAdmins to manage a license from the web UI){{ end }}.

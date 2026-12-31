@@ -1,6 +1,6 @@
 # Deploy ctxflow
 
-A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443). Without Docker (one binary and a PostgreSQL): [binary.md](binary.md).
+A provider-neutral stack for one server: Caddy (automatic TLS) -> core -> Postgres, a daily backup to S3-compatible storage, and a restore command. Only Caddy publishes ports (80 and 443). Without Docker (one binary and a PostgreSQL): [binary.md](binary.md). On Kubernetes, with an external PostgreSQL: the [Helm chart](helm/ctxflow/README.md).
 
 This is the ctxflow side only. Your users install nothing else in their network to send data: the ctxflow SDK in their agent and ingestion sends straight to this server, and the ctxflow collector is optional (third-party instrumentation). There is no worker or observer to run: ctxflow never connects to their index or document store.
 
