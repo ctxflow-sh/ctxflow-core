@@ -772,3 +772,10 @@ select coalesce(c.id_mode, '')::text as id_mode, (not bool_and(c.hashed))::boole
        coalesce(sum(c.kept) filter (where c.hashed), 0)::bigint as kept
 from compared c
 group by 1;
+
+-- name: LastReceived :one
+-- When the newest span of the environment was received (inside the retention floor).
+select e.received_at from span e
+where e.tenant_id = @tenant_id and e.project_id = @project_id and e.environment_id = @environment_id
+  and e.received_at >= @floor_at::timestamptz
+order by e.received_at desc limit 1;

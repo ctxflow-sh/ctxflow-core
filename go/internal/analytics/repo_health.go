@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -67,13 +68,17 @@ func loadIngestEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bo
 	})
 }
 
-// loadKeyRejections is the last rejection of each key that has one, newest first.
-func loadKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) ([]KeyLastRejection, error) {
-	rows, err := New(db.Q(tx)).KeyRejections(ctx, KeyRejectionsParams{
+func queryKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) ([]KeyRejectionsRow, error) {
+	return db.Queried(ctx, "key rejections", New(db.Q(tx)).KeyRejections, KeyRejectionsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
+}
+
+// loadKeyRejections is the last rejection of each key that has one, newest first.
+func loadKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) ([]KeyLastRejection, error) {
+	rows, err := queryKeyRejections(ctx, tx, env)
 	if err != nil {
-		return nil, fmt.Errorf("key rejections: %w", err)
+		return nil, err
 	}
 	out := []KeyLastRejection{}
 	for _, r := range rows {
@@ -280,4 +285,31 @@ func loadAgents(ctx context.Context, tx db.TenantTx, env db.Environment, from, t
 		out[i] = agentRefOf(r.ID, name)
 	}
 	return out, nil
+}
+
+// loadLastReceived is when the newest span of the environment was received, nil when none was.
+func loadLastReceived(ctx context.Context, tx db.TenantTx, env db.Environment) (*time.Time, error) {
+	at, err := New(db.Q(tx)).LastReceived(ctx, LastReceivedParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+	})
+	at, found, err := lookup.Found(at, err, "last received span")
+	if !found {
+		return nil, err
+	}
+	return &at, nil
+}
+
+// countRejectedKeys is the keys whose last rejection is from `from` to before `to`.
+func countRejectedKeys(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (int, error) {
+	rows, err := queryKeyRejections(ctx, tx, env)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		if at := r.LastRejectedAt; at != nil && !at.Before(from) && at.Before(to) {
+			n++
+		}
+	}
+	return n, nil
 }

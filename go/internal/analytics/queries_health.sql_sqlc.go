@@ -790,6 +790,33 @@ func (q *Queries) LastActivity(ctx context.Context, arg LastActivityParams) ([]*
 	return items, nil
 }
 
+const lastReceived = `-- name: LastReceived :one
+select e.received_at from span e
+where e.tenant_id = $1 and e.project_id = $2 and e.environment_id = $3
+  and e.received_at >= $4::timestamptz
+order by e.received_at desc limit 1
+`
+
+type LastReceivedParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FloorAt       time.Time
+}
+
+// When the newest span of the environment was received (inside the retention floor).
+func (q *Queries) LastReceived(ctx context.Context, arg LastReceivedParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lastReceived,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.FloorAt,
+	)
+	var received_at time.Time
+	err := row.Scan(&received_at)
+	return received_at, err
+}
+
 const listAgents = `-- name: ListAgents :many
 with recursive cand as (
   select s.id, s.trace_id, s.span_id, s.parent_span_id, s.turn_kind, s.agent_name, s.agent_key
