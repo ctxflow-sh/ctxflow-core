@@ -109,7 +109,7 @@ func (m *mcpSuite) deniedCall(t *testing.T) {
 		otherEnvironment, tenant.TenantID, otherProject)
 
 	out := harness.CallTool(t, m.s, secret, "getEnvironmentHealth", map[string]any{
-		"environmentId": otherEnvironment, "from": "1970-01-01T00:00:00Z", "to": "2100-01-01T00:00:00Z",
+		"environmentId": otherEnvironment, "from": harness.WindowFrom, "to": harness.WindowTo,
 	})
 	if !out.IsError {
 		t.Errorf("a call on an environment of another project is not a tool error: %+v", out)

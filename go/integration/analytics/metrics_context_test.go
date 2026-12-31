@@ -336,7 +336,7 @@ func (m metricsSuite) pastTheItemCap(t *testing.T) {
 	// 401 items more, of today: today holds 20,001, so the cut is inside the last day of the range.
 	send(4, 0, 401)
 	tomorrow := day(1)
-	window := "from=1970-01-01T00:00:00Z&to=" + time.Now().UTC().Format(time.RFC3339Nano)
+	window := "from=" + harness.WindowFrom + "&to=" + time.Now().UTC().Format(time.RFC3339Nano)
 	got = m.assertStaleAtCap(t, a, window, &tomorrow, []ratioDay{})
 	assertReasonNamesCap(t, got)
 	t.Logf("21,002 items in three cuts: sent and read in %s", time.Since(start))

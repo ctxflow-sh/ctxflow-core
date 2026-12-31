@@ -61,7 +61,7 @@ func (c *costSuite) assertConversation(t *testing.T, project harness.Tenant, tur
 	key := c.w.A.ServiceKeys[harness.RoleViewer]
 	costIn("of the MCP tool", harness.ToolJSON[conversations](t, harness.CallTool(t, c.s, key.Secret, "listConversations",
 		map[string]string{
-			"environmentId": project.EnvironmentID, "from": "1970-01-01T00:00:00Z", "to": "2100-01-01T00:00:00Z",
+			"environmentId": project.EnvironmentID, "from": harness.WindowFrom, "to": harness.WindowTo,
 		})))
 
 	chat := harness.OK[struct {

@@ -145,8 +145,8 @@ func assertFigure(t *testing.T, what string, f anyFigure, status string, numbers
 // assertFullWindow fails unless the applied window is the instants of harness.Window.
 func assertFullWindow(t *testing.T, got metricWindow) {
 	t.Helper()
-	harness.AssertTimeText(t, "window from", got.From, time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC))
-	harness.AssertTimeText(t, "window to", got.To, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
+	harness.AssertTimeText(t, "window from", got.From, harness.ParseTime(t, harness.WindowFrom))
+	harness.AssertTimeText(t, "window to", got.To, harness.ParseTime(t, harness.WindowTo))
 }
 
 type metricsSuite struct{ s *harness.Server }
@@ -559,7 +559,7 @@ func (m metricsSuite) wholeTrace(t *testing.T) {
 	cut := receiptCut()
 	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent",
 		spanAt(1, 2, 1, metricDay1, "chat", 1000, 3000, modelAttrs("chat", "openai", "gpt-a", usage(1, 1)...)...)))
-	got := m.turns(t, a, "from="+cut+"&to=2100-01-01T00:00:00Z")
+	got := m.turns(t, a, "from="+cut+"&to="+harness.WindowTo)
 	harness.Equal(t, "total turns", got.Total.Turns, 1)
 	assertSame(t, "latency", got.Total.Latency.Value, latencyOf(1, 1, 3000, 3000, 3000, 3000, 3000))
 }
