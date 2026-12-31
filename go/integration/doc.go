@@ -55,6 +55,13 @@
 // CTXFLOW_IT_RUN so that the packages do not set the stack up again. The web app is not built (that needs node): the
 // servers serve a placeholder index.html from CTXFLOW_SPA_DIR, so the app routes answer as in production.
 //
+// # Dates
+//
+// A test never writes a calendar date: the suite must give the same result whatever day it runs. Build a date from the
+// scenario day, forty days ago (harness.Day, harness.Date, harness.ScenarioDay, harness.SpanNanos), or from time.Now().
+// Some reads window on the time a span was received, which is always now: give them a window that holds now, or align
+// the receipt time with harness.AlignReceived.
+//
 // # Time-bound cases
 //
 // itrun runs every package in parallel, which loads the machine. A case whose assertion is a time bound starts with

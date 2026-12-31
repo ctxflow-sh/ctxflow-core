@@ -36,7 +36,7 @@ func firstExport() map[string]any {
 			harness.Attribute("app.ok", true),
 		},
 		Events: []any{map[string]any{
-			"timeUnixNano": "1700000000500000000", "name": "exception",
+			"timeUnixNano": harness.SpanNanos(500), "name": "exception",
 			"attributes": []harness.KeyValue{str("exception.type", "ValueError"), str("exception.message", "bad value")},
 		}},
 		Links: []any{map[string]any{
@@ -45,7 +45,7 @@ func firstExport() map[string]any {
 	})
 	child := harness.WireSpan(harness.WireSpanOptions{
 		SpanID: lifeChild, ParentSpanID: lifeRoot, Name: "child", Kind: 1,
-		Start: "1700000000100000000", End: "1700000000600000000", Status: map[string]any{"code": 1},
+		Start: harness.SpanNanos(100), End: harness.SpanNanos(600), Status: map[string]any{"code": 1},
 	})
 	return lifeExport("svc-a", root, child)
 }
@@ -120,8 +120,8 @@ func assertLifeLedger(t *testing.T, tenant harness.Tenant, rows []harness.EventR
 			t.Errorf("seq %d (%s): event_time, trace_id and span_id must be null: %v %v %v", r.Seq, r.Kind, r.EventTime, r.TraceID, r.SpanID)
 		}
 	}
-	assertLifeSpanRow(t, rows[2], lifeRoot, 1_700_000_000_000, resource, scope)
-	assertLifeSpanRow(t, rows[3], lifeChild, 1_700_000_000_100, resource, scope)
+	assertLifeSpanRow(t, rows[2], lifeRoot, harness.SpanStartMs, resource, scope)
+	assertLifeSpanRow(t, rows[3], lifeChild, harness.SpanStartMs+100, resource, scope)
 	assertLifeSpanPayload(t, rows)
 }
 
@@ -142,14 +142,14 @@ func assertLifeSpanPayload(t *testing.T, rows []harness.EventRow) {
 	t.Helper()
 	harness.AssertJSONMatches(t, "root span", spanOf(t, rows[2]), `{
 		"traceId":"`+ingTrace+`","spanId":"aaaaaaaaaaaaaaa1","parentSpanId":"","name":"root","kind":2,
-		"startTimeUnixNano":"1700000000000000000","endTimeUnixNano":"1700000001000000000","droppedAttributesCount":0,
+		"startTimeUnixNano":"`+harness.SpanNanos(0)+`","endTimeUnixNano":"`+harness.SpanNanos(1000)+`","droppedAttributesCount":0,
 		"status":{"code":2,"message":""},
 		"attributes":[
 			{"key":"ctxflow.end_user.id","value":{"stringValue":"user-1"}},
 			{"key":"app.plain","value":{"stringValue":"kept"}},
 			{"key":"app.count","value":{"intValue":"42"}},
 			{"key":"app.ok","value":{"boolValue":true}}],
-		"events":[{"timeUnixNano":"1700000000500000000","name":"exception",
+		"events":[{"timeUnixNano":"`+harness.SpanNanos(500)+`","name":"exception",
 			"attributes":[{"key":"exception.type","value":{"stringValue":"ValueError"}}],"droppedAttributesCount":0}],
 		"links":[{"traceId":"`+ingOtherTrace+`","spanId":"bbbbbbbbbbbbbbb1",
 			"attributes":[{"key":"app.link","value":{"stringValue":"x"}}],"droppedAttributesCount":0}]}`)
@@ -226,7 +226,7 @@ func assertLifeProjection(t *testing.T, tenant harness.Tenant, root harness.Even
 	if !got.ReceivedAt.Equal(root.ReceivedAt) {
 		t.Errorf("span.received_at %s, want the ledger %s", got.ReceivedAt, root.ReceivedAt)
 	}
-	if started := harness.Deref(t, got.StartedAt, "span.started_at"); started.UnixMilli() != 1_700_000_000_000 {
+	if started := harness.Deref(t, got.StartedAt, "span.started_at"); started.UnixMilli() != harness.SpanStartMs {
 		t.Errorf("span.started_at %s", started)
 	}
 	got.ReceivedAt, got.StartedAt = time.Time{}, nil
@@ -294,7 +294,7 @@ func (f *ingestSuite) assertLifeReadBack(t *testing.T, cookie string, tenant har
 	harness.Equal(t, "spans listed", len(spans), 2)
 	root := harness.Find(t, spans, "the root span", func(s spanSummary) bool { return s.SpanID == lifeRoot })
 	started := harness.Deref(t, root.StartedAt, "root.startedAt")
-	if started.UnixMilli() != 1_700_000_000_000 {
+	if started.UnixMilli() != harness.SpanStartMs {
 		t.Errorf("root.startedAt %s", started)
 	}
 	root.StartedAt = nil

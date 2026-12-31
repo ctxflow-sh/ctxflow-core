@@ -327,7 +327,7 @@ func (v *viewsOverScenarios) neverByDocument(t *testing.T) {
 	// a3 not) is out, doc://d is listed whole
 	harness.AssertJSONEqual(t, "items", harness.JSONAt(t, doc, "result", "value", "page", "items"), `[{
 		"sourceId":"doc://d","sourceTitle":null,"indexCount":1,"liveChunks":1,"neverRetrievedChunks":1,"fullyNeverRetrieved":true,
-		"inIndexSince":"2026-11-20T08:30:00.000Z"}]`)
+		"inIndexSince":"`+harness.ReadDay1+`T08:30:00.000Z"}]`)
 	if content.Page.NextCursor != nil {
 		t.Errorf("nextCursor %q, want none", *content.Page.NextCursor)
 	}
@@ -366,8 +366,8 @@ func (v *viewsOverScenarios) indexCoverage(t *testing.T) {
 	harness.AssertJSONEqual(t, "coverage total", harness.JSONAt(t, doc, "coverage", "total", "value"), ratioText(5, 6))
 	daily := harness.Deref(t, out.Daily.Value, "daily series")
 	harness.Equal(t, "changes", daily.Total, 6)
-	day := harness.Find(t, daily.Days, "the first day", func(d map[string]any) bool { return d["day"] == "2026-11-20" })
-	harness.AssertJSONEqual(t, "first day", day, `{"day":"2026-11-20","inserts":6,"updates":0,"deletes":0,"total":6,"baselines":0}`)
+	day := harness.Find(t, daily.Days, "the first day", func(d map[string]any) bool { return d["day"] == harness.ReadDay1 })
+	harness.AssertJSONEqual(t, "first day", day, `{"day":"`+harness.ReadDay1+`","inserts":6,"updates":0,"deletes":0,"total":6,"baselines":0}`)
 }
 
 func (v *viewsOverScenarios) sourcesOrder(t *testing.T) {
@@ -379,9 +379,9 @@ func (v *viewsOverScenarios) sourcesOrder(t *testing.T) {
 		Op, At   string
 	}
 	harness.Equal(t, "sources", harness.Pluck(out.Items, func(r sourceRow) source { return source{r.SourceName, r.SourceID, r.Version, r.Op, r.LastChangedAt} }), []source{
-		{"kb-git", "doc://d", new("v1"), "update", "2026-11-20T08:20:00.000000Z"},
-		{"kb-git", "doc://b", new("v1"), "update", "2026-11-20T08:10:00.000000Z"},
-		{"kb-git", "doc://a", new("v1"), "update", "2026-11-20T08:00:00.000000Z"},
+		{"kb-git", "doc://d", new("v1"), "update", harness.ReadDay1 + "T08:20:00.000000Z"},
+		{"kb-git", "doc://b", new("v1"), "update", harness.ReadDay1 + "T08:10:00.000000Z"},
+		{"kb-git", "doc://a", new("v1"), "update", harness.ReadDay1 + "T08:00:00.000000Z"},
 	})
 	harness.Equal(t, "liveChunks", harness.Pluck(out.Items, func(r sourceRow) *int { return r.LiveChunks.Value }), []*int{new(1), new(1), new(3)})
 	harness.Equal(t, "indexUpToDate", harness.Pluck(out.Items, func(r sourceRow) *bool { return r.IndexUpToDate.Value }), []*bool{new(true), new(true), new(true)})
@@ -508,12 +508,12 @@ func (v *viewsOverScenarios) versionsOrder(t *testing.T) {
 	harness.Equal(t, "activity", harness.Pluck(out.Items, func(r recordVersion) activity {
 		return activity{r.SourceID, r.LastReadAt, r.Reads, r.LastWrittenVersion, r.LastWrittenAt, r.Writer, r.Writes}
 	}), []activity{
-		{"crm/c3", new("2026-11-21T10:00:00.100Z"), 1, nil, nil, nil, 0},
-		{"kv/k1", new("2026-11-21T10:00:00.100Z"), 1, nil, nil, nil, 0},
-		{"kv/k7", nil, 0, new("1"), new("2026-11-21T08:30:00.000Z"), new("kv-sync"), 1},
-		{"crm/c9", nil, 0, new("1"), new("2026-11-21T08:00:00.000Z"), new("crm-sync"), 1},
-		{"crm/c1", new("2026-11-20T09:10:00.100Z"), 2, new("2"), new("2026-11-20T12:00:00.000Z"), new("crm-sync"), 1},
-		{"crm/c2", new("2026-11-20T09:00:00.100Z"), 1, nil, nil, nil, 0},
+		{"crm/c3", new(harness.ReadDay2 + "T10:00:00.100Z"), 1, nil, nil, nil, 0},
+		{"kv/k1", new(harness.ReadDay2 + "T10:00:00.100Z"), 1, nil, nil, nil, 0},
+		{"kv/k7", nil, 0, new("1"), new(harness.ReadDay2 + "T08:30:00.000Z"), new("kv-sync"), 1},
+		{"crm/c9", nil, 0, new("1"), new(harness.ReadDay2 + "T08:00:00.000Z"), new("crm-sync"), 1},
+		{"crm/c1", new(harness.ReadDay1 + "T09:10:00.100Z"), 2, new("2"), new(harness.ReadDay1 + "T12:00:00.000Z"), new("crm-sync"), 1},
+		{"crm/c2", new(harness.ReadDay1 + "T09:00:00.100Z"), 1, nil, nil, nil, 0},
 	})
 	c1 := harness.Find(t, out.Items, "record crm/c1", func(r recordVersion) bool { return r.SourceID == "crm/c1" })
 	harness.Equal(t, "source and id of crm/c1", [2]string{c1.Source, c1.ID}, [2]string{"crm", "c1"})

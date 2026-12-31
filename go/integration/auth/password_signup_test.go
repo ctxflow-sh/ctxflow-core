@@ -372,9 +372,9 @@ func (f *gateSuite) activeOrganization(t *testing.T) {
 		}
 		return org
 	}
-	live := mk("live", "2025-02-01T00:00:00Z", false)
-	mk("marked-older", "2025-01-01T00:00:00Z", true)
-	mk("live-newer", "2025-03-01T00:00:00Z", false)
+	live := mk("live", harness.Day(-59)+"T00:00:00Z", false)
+	mk("marked-older", harness.Day(-90)+"T00:00:00Z", true)
+	mk("live-newer", harness.Day(-31)+"T00:00:00Z", false)
 	otherSessions := harness.RowsOn[string](t, f.db, `select id from session where user_id <> $1 order by id`, userID)
 	verificationsBefore := f.verificationIdentifiers(t)
 

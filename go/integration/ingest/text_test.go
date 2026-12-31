@@ -24,7 +24,7 @@ func withContent(spanID, input string) map[string]any {
 			str("app.plain", "kept"),
 		},
 		Events: []any{map[string]any{
-			"timeUnixNano": "1700000000500000000", "name": "exception",
+			"timeUnixNano": harness.SpanNanos(500), "name": "exception",
 			"attributes": []harness.KeyValue{str("exception.message", "bad value")},
 		}},
 	})

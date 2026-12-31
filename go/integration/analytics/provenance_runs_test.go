@@ -258,12 +258,12 @@ func (f *runsFixture) checkGroups(t *testing.T) {
 	harness.Equal(t, "status failed", f.names(t, "groupBy=status&group=failed"), []string{"broken"})
 	harness.Equal(t, "status ok", len(f.names(t, "groupBy=status&group=ok")), 3)
 	harness.Equal(t, "status notThrough", f.names(t, "groupBy=status&group=notThrough"), []string{})
-	harness.Equal(t, "by day", groups("groupBy=day"), map[string][3]int{"2027-01-15": {4, 1, 0}})
-	harness.Equal(t, "day 2027-01-15", len(f.names(t, "groupBy=day&group=2027-01-15")), 4)
-	harness.Equal(t, "day 2027-01-16", f.names(t, "groupBy=day&group=2027-01-16"), []string{})
+	harness.Equal(t, "by day", groups("groupBy=day"), map[string][3]int{harness.ScenarioDay: {4, 1, 0}})
+	harness.Equal(t, "day "+harness.ScenarioDay, len(f.names(t, "groupBy=day&group="+harness.ScenarioDay)), 4)
+	harness.Equal(t, "day "+harness.Day(1), f.names(t, "groupBy=day&group="+harness.Day(1)), []string{})
 	// q=pdf also matches the run ref pdf-page-7 of the child run.
 	harness.Equal(t, "worker with q=pdf", groups("groupBy=worker&q=pdf"), map[string][3]int{"svc": {2, 0, 0}, "dedup-worker": {1, 0, 0}})
-	paged := harness.PipelineRuns(t, f.s, f.cred, f.tenant, "groupBy=day&group=2027-01-15&limit=2")
+	paged := harness.PipelineRuns(t, f.s, f.cred, f.tenant, "groupBy=day&group="+harness.ScenarioDay+"&limit=2")
 	harness.Equal(t, "group page", len(paged.Items), 2)
 	if paged.NextCursor == nil {
 		t.Error("the group page has no next cursor")

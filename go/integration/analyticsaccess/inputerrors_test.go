@@ -66,7 +66,7 @@ func (a *accessSuite) inputErrors(t *testing.T) {
 	t.Run("answers 400 VALIDATION for a window longer than 30 days", func(t *testing.T) {
 		eachOperation(t, longWindowReads, func(t *testing.T, op string) {
 			c := caseOf(t, op, a.ids)
-			a.expectError(t, c, withArgs(c, "from", "2026-10-01T00:00:00Z", "to", "2026-11-02T00:00:00Z"), http.StatusBadRequest, "VALIDATION")
+			a.expectError(t, c, withArgs(c, "from", harness.Day(-106)+"T00:00:00Z", "to", harness.Day(-74)+"T00:00:00Z"), http.StatusBadRequest, "VALIDATION")
 		})
 	})
 	t.Run("listTraces answers 200 with a sortScope for a sort no index serves over a long window", a.traceSortScope)

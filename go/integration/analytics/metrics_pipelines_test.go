@@ -14,7 +14,7 @@ import (
 )
 
 // marchWindow holds the data of the two fixed days and is short enough for health to list each of its days.
-const marchWindow = "from=2026-03-01T00:00:00Z&to=2026-04-01T00:00:00Z"
+var marchWindow = "from=" + harness.Day(-320) + "T00:00:00Z&to=" + harness.Day(-289) + "T00:00:00Z"
 
 type ingestDay struct {
 	Day   string         `json:"day"`
@@ -179,7 +179,7 @@ func (m metricsSuite) receive(t *testing.T, a dataAccount, at time.Time, spans .
 	t.Helper()
 	harness.IngestOK(t, m.s, a.tenant.Secret, harness.RequestBody("metrics-agent", spans...))
 	harness.Exec(t, `update span set received_at = $2 where environment_id = $1 and received_at > $3`,
-		a.tenant.EnvironmentID, at, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
+		a.tenant.EnvironmentID, at, harness.Date(-228))
 }
 
 // lagging is a span that ends lag ms before the instant ms after the start of the day, when it is received.
@@ -194,7 +194,9 @@ func (m metricsSuite) ingestAccount(t *testing.T) dataAccount {
 	t.Helper()
 	a := m.account(t, "metrics-ingest")
 	const noon = 43200000
-	at := func(month int, hour int) time.Time { return time.Date(2026, 3, month, hour, 0, 0, 0, time.UTC) }
+	at := func(month int, hour int) time.Time {
+		return harness.Date(-321 + month).Add(time.Duration(hour) * time.Hour)
+	}
 	m.receive(t, a, at(10, 12),
 		lagging(1, 1, metricDay1, noon, 0), lagging(1, 2, metricDay1, noon, 100), lagging(1, 3, metricDay1, noon, 200),
 		lagging(1, 4, metricDay1, noon, 300), lagging(1, 5, metricDay1, noon, 400),
@@ -235,7 +237,7 @@ func (m metricsSuite) ingestFigures(t *testing.T) {
 		m.ingestAgrees(t, a, window)
 	})
 	t.Run("a range with no span is zero spans and no lag", func(t *testing.T) {
-		empty := "from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z"
+		empty := harness.NoData.Query()
 		got := m.ingest(t, a, empty)
 		assertFigure(t, "spans", got.Total.Spans, "available")
 		assertSame(t, "spans", got.Total.Spans.Value, 0)
@@ -400,12 +402,12 @@ func (m metricsSuite) cutFailedRuns(t *testing.T) {
 		day    string
 		failed bool
 	}{
-		{2, "2026-03-09", false},
+		{2, harness.Day(-312), false},
 		{5, metricDay1, true},
 		{300, metricDay2, true},
 		{300, metricDay3, true},
 		{1, metricDay3, false},
-		{2, "2026-03-13", false},
+		{2, harness.Day(-308), false},
 	} {
 		spans = append(spans, manyRuns(len(spans)+1, runs.n, runs.day, runs.failed)...)
 	}
@@ -415,11 +417,11 @@ func (m metricsSuite) cutFailedRuns(t *testing.T) {
 	assertFigure(t, "runs", got.Runs.Total, "available")
 	assertSame(t, "runs", got.Runs.Total.Value, 610)
 	assertSame(t, "days", got.Runs.Days, []runsDay{
-		{Day: "2026-03-09", Runs: 2},
+		{Day: harness.Day(-312), Runs: 2},
 		{Day: metricDay1, Runs: 5},
 		{Day: metricDay2, Runs: 300},
 		{Day: metricDay3, Runs: 301, Failed: new(300)},
-		{Day: "2026-03-13", Runs: 2, Failed: new(0)},
+		{Day: harness.Day(-308), Runs: 2, Failed: new(0)},
 	})
 	m.runsAgree(t, a, marchWindow)
 }
@@ -466,7 +468,7 @@ func (m metricsSuite) pipelineFigures(t *testing.T) {
 	a := m.account(t, "metrics-pipelines", knownRuns(metricDay1, metricDay2)...)
 	harness.AlignReceived(t, a.tenant.EnvironmentID)
 	day1 := "from=" + metricDay1 + "T00:00:00Z&to=" + metricDay2 + "T00:00:00Z"
-	empty := "from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z"
+	empty := harness.NoData.Query()
 
 	t.Run("runs, failed runs and days", func(t *testing.T) { m.runFigures(t, a) })
 	t.Run("a row per pipeline and step, with retries, phases and names taken from the run", func(t *testing.T) {

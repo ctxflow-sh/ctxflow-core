@@ -22,9 +22,11 @@ const (
 	checkPath   = "/v1/version-check"
 	noticesPath = "/api/v1/notifications"
 
-	notesURL    = "https://example.test/releases/0.8.1"
-	publishedAt = 1_797_950_000
+	notesURL = "https://example.test/releases/0.8.1"
 )
+
+// publishedAt is when the release of the stub was published, nine days ago, in seconds since the epoch.
+var publishedAt = harness.DateAgo(9).Unix()
 
 type suite struct {
 	stub *harness.LicenseStub

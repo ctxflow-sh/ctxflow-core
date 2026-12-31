@@ -50,7 +50,7 @@ func readView(t *testing.T, table string, tenant, project harness.Tenant) view {
 // span_artifact_pair).
 func seedSpanRows(t *testing.T, s *harness.Server, tenant harness.Tenant) {
 	t.Helper()
-	const at = "2023-11-14T22:13:20Z"
+	at := harness.SpanStartAt
 	plain := harness.NewSpan(harness.SpanOptions{Name: "rls-rows", Trace: 1, Span: 1, At: at, Attributes: []harness.KeyValue{harness.Attribute("input.value", "rls text")}})
 	plain["traceId"], plain["spanId"] = "0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"
 	plain["events"] = []any{map[string]any{"name": "rls.event", "timeUnixNano": harness.Nano(at, 500)}}

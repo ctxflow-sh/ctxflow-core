@@ -117,7 +117,7 @@ func (f *suite) lifecycle(t *testing.T) {
 func (f *suite) refused(t *testing.T) {
 	project := f.newProject(t, "price-refused")
 	dated := body("model-a", "2", "10")
-	dated["provider"], dated["validFrom"] = "openai", "2026-01-01T00:00:00Z"
+	dated["provider"], dated["validFrom"] = "openai", harness.Day(-379)+"T00:00:00Z"
 	undated := body("model-a", "2", "10")
 	harness.CreateModelPrice(t, f.s, f.owner(), project, dated)
 	harness.CreateModelPrice(t, f.s, f.owner(), project, undated)

@@ -15,14 +15,14 @@ import (
 // id. Every case has its own tenant, and the range of every read is the two days of dvRange.
 
 // Times of the writes: before the range, inside it (in order) and after it.
-const (
+var (
 	stBefore = dvBeforeDay + "T08:00:00Z"
 	stFirst  = dvDay + "T08:00:00Z"
 	stSecond = dvDay + "T09:00:00Z"
 	stThird  = dvDay + "T10:00:00Z"
-	stAfter  = "2026-10-23T08:00:00Z"
+	stAfter  = harness.Day(-84) + "T08:00:00Z"
 
-	dvBeforeDay = "2026-10-19"
+	dvBeforeDay = harness.Day(-88)
 )
 
 // stChunk is a chunk a write holds: its id in the store and a letter for its text (no letter: no text hash).

@@ -16,11 +16,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-const (
-	// actionT0 is the instant the turns of the actions suite count from, in ms (2027-01-15), and actionHour an hour.
-	actionT0   = 1_800_000_000_000
-	actionHour = 3_600_000
-)
+// actionHour is an hour in ms.
+const actionHour = 3_600_000
 
 // toolRun is a tool call of a remote turn: the tool and whether it failed.
 type toolRun struct {
@@ -333,7 +330,7 @@ func (c *actionsSuite) listsCalls(t *testing.T) {
 	harness.Equal(t, "unattributed calls", harness.Pluck(none.Items, toolUserOf), []toolAndUser{{"search_docs", nil}})
 
 	// `from` is inclusive and `to` exclusive on the arrival of the span: hours 1 and 2 only.
-	from, to := harness.ISOText(time.UnixMilli(actionT0+actionHour)), harness.ISOText(time.UnixMilli(actionT0+3*actionHour))
+	from, to := harness.ISOText(time.UnixMilli(harness.SpecEpochMs+actionHour)), harness.ISOText(time.UnixMilli(harness.SpecEpochMs+3*actionHour))
 	ranged := readActions[actionUsersPage](t, c.s, c.credA, c.a, "/users", "from="+from+"&to="+to)
 	harness.Equal(t, "users in range", harness.Pluck(ranged.Items, userCalls), [][2]any{{"bob", 1}})
 	harness.Equal(t, "unattributed calls in range", harness.Deref(t, ranged.Unattributed, "unattributed").Calls, 1)
@@ -400,7 +397,7 @@ func (c *actionsSuite) conversationDates(t *testing.T) {
 		r := harness.Get(t, c.s, c.credA, c.a.API()+"/conversations?"+query)
 		return harness.Pluck(harness.OK[harness.Page[conversationRow]](t, r).Items, func(row conversationRow) string { return row.Key })
 	}
-	at := func(ms int64) string { return harness.ISOText(time.UnixMilli(actionT0 + ms)) }
+	at := func(ms int64) string { return harness.ISOText(time.UnixMilli(harness.SpecEpochMs + ms)) }
 	// Turns last 9 s: a range that starts 5 s in only overlaps the first conversation.
 	window := "from=" + at(5_000) + "&to=" + at(actionHour)
 	harness.Equal(t, "default mode", keys(window), []string{})

@@ -266,7 +266,7 @@ func (l *verdictSuite) checkStaleStates(t *testing.T, e *lineageEnv) {
 	// The decision carries the published version, the hash origin and the evidence.
 	stale := e.lineage(t, "stale-hash")
 	harness.Equal(t, "decision", [4]string{harness.TextOr(stale.T, ""), harness.TextOr(stale.TOrigin, ""), stale.Confidence, harness.TextOr(stale.HashOrigin, "")},
-		[4]string{"2027-01-15T08:15:00.100Z", "tool_call", "verified", "span"})
+		[4]string{harness.ScenarioDay + "T08:15:00.100Z", "tool_call", "verified", "span"})
 	harness.Equal(t, "published", stale.Published, harness.Published{
 		SourceName: new("corpus"), Hash: new(hash2), Version: new("v2"), Level: new("content-hashes"),
 	})

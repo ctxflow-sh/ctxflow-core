@@ -111,7 +111,7 @@ func (f *pagesSuite) ingest(t *testing.T) {
 	for i := range 5 {
 		harness.IngestOK(t, f.s, secret, harness.PipelineBody(harness.PipelineSpan{
 			Name: "data.write", Service: "crm-sync", Trace: 100 + i, Span: 200 + i,
-			At:     "2026-11-20T08:0" + strconv.Itoa(i) + ":00Z",
+			At:     harness.ReadDay1 + "T08:0" + strconv.Itoa(i) + ":00Z",
 			Record: &harness.PipelineRecord{Source: "crm", IDs: []string{"c1"}, Versions: []string{"v" + strconv.Itoa(i)}},
 		}))
 	}

@@ -36,11 +36,11 @@ type recordDetail struct {
 	} `json:"versions"`
 }
 
-// write is a data.write of version version of the record crm/id, ended at the time of the day 2026-11-20 (plus micros
+// write is a data.write of version version of the record crm/id, ended at the time of the first day of the read scenarios (plus micros
 // microseconds). The scenario is in the past: the first version of the reader refused writes after now.
 func write(label int, id, version, clock string, micros int) harness.PipelineSpan {
 	return harness.PipelineSpan{
-		Name: "data.write", Service: "crm-sync", Trace: 100 + label, Span: 200 + label, At: "2026-11-20T" + clock + "Z", AtMicros: micros,
+		Name: "data.write", Service: "crm-sync", Trace: 100 + label, Span: 200 + label, At: harness.ReadDay1 + "T" + clock + "Z", AtMicros: micros,
 		Record: &harness.PipelineRecord{Source: "crm", IDs: []string{id}, Versions: []string{version}},
 	}
 }

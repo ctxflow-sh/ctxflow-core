@@ -34,16 +34,16 @@ type scenarioSpan struct {
 	service string
 }
 
-// First and second day of the scenarios.
-const (
-	day1 = "2026-11-20"
-	day2 = "2026-11-21"
+// ReadDay1 and ReadDay2 are the first and second day of the read scenarios.
+var (
+	ReadDay1 = Day(-56)
+	ReadDay2 = Day(-55)
 )
 
 // The window that holds both days of the scenarios, as the two parameters and as the query.
-const (
-	rangeFrom = "2026-11-20T00:00:00.000Z"
-	rangeTo   = "2026-11-22T00:00:00.000Z"
+var (
+	rangeFrom = ReadDay1 + "T00:00:00.000Z"
+	rangeTo   = Day(-54) + "T00:00:00.000Z"
 	rangeAll  = "from=" + rangeFrom + "&to=" + rangeTo
 )
 
@@ -53,9 +53,9 @@ type DayRange struct{ From, To string }
 // The windows of the scenarios: both days, the first day, the second day and a day with no data.
 var (
 	RangeAll  = DayRange{rangeFrom, rangeTo}
-	RangeD1   = DayRange{rangeFrom, "2026-11-21T00:00:00.000Z"}
-	RangeD2   = DayRange{"2026-11-21T00:00:00.000Z", rangeTo}
-	RangeNone = DayRange{"2026-12-01T00:00:00.000Z", "2026-12-02T00:00:00.000Z"}
+	RangeD1   = DayRange{rangeFrom, ReadDay2 + "T00:00:00.000Z"}
+	RangeD2   = DayRange{ReadDay2 + "T00:00:00.000Z", rangeTo}
+	RangeNone = DayRange{Day(-45) + "T00:00:00.000Z", Day(-44) + "T00:00:00.000Z"}
 )
 
 // Query is the from and to query parameters of the window.
@@ -190,10 +190,10 @@ const (
 
 // The turns of the chunk scenario: label and start.
 var (
-	chunkT1 = chunkTurn{n: ChunkTurn1, at: day1 + "T09:00:00.000Z"}
-	chunkT2 = chunkTurn{n: ChunkTurn2, at: day1 + "T09:10:00.000Z"}
-	chunkT3 = chunkTurn{n: ChunkTurn3, at: day1 + "T09:20:00.000Z"}
-	chunkT4 = chunkTurn{n: ChunkTurn4, at: day2 + "T10:00:00.000Z"}
+	chunkT1 = chunkTurn{n: ChunkTurn1, at: ReadDay1 + "T09:00:00.000Z"}
+	chunkT2 = chunkTurn{n: ChunkTurn2, at: ReadDay1 + "T09:10:00.000Z"}
+	chunkT3 = chunkTurn{n: ChunkTurn3, at: ReadDay1 + "T09:20:00.000Z"}
+	chunkT4 = chunkTurn{n: ChunkTurn4, at: ReadDay2 + "T10:00:00.000Z"}
 )
 
 // chunkScenario is four turns: three in conversation c-alice (user alice) on day 1 and one in c-bob (user bob) on day 2.
@@ -287,13 +287,13 @@ const (
 // A2 (cb, bob): get_order (HTTP GET, 300 ms) at +1000. A3 (cc, no user, day 2): update_order (HTTP POST) at +1000.
 func actionScenario() []scenarioSpan {
 	var spans []scenarioSpan
-	spans = append(spans, toolSpans(ActionTurn1, day1+"T09:00:00.000Z", "alice", "ca",
+	spans = append(spans, toolSpans(ActionTurn1, ReadDay1+"T09:00:00.000Z", "alice", "ca",
 		toolCall{label: 3, tool: "update_order", from: 100, to: 400, ops: []string{"http-post", "db-update"}},
 		toolCall{label: 4, tool: "get_order", from: 1000, to: 1100, ops: []string{"http-get"}},
 		toolCall{label: 5, tool: "get_order", from: 2000, to: 2500, failed: true})...)
-	spans = append(spans, toolSpans(ActionTurn2, day1+"T10:00:00.000Z", "bob", "cb",
+	spans = append(spans, toolSpans(ActionTurn2, ReadDay1+"T10:00:00.000Z", "bob", "cb",
 		toolCall{label: 3, tool: "get_order", from: 1000, to: 1300, ops: []string{"http-get"}})...)
-	return append(spans, toolSpans(ActionTurn3, day2+"T09:00:00.000Z", "", "cc",
+	return append(spans, toolSpans(ActionTurn3, ReadDay2+"T09:00:00.000Z", "", "cc",
 		toolCall{label: 3, tool: "update_order", from: 1000, to: 1100, ops: []string{"http-post"}})...)
 }
 
@@ -338,14 +338,14 @@ func recordReadTurn(n int, at, conversation string, reads ...recordRead) []scena
 // crm 3 (c1 c2 c3), kv 1; written: crm 2 (c1 c9), kv 1.
 func recordScenario() []scenarioSpan {
 	var spans []scenarioSpan
-	spans = append(spans, recordReadTurn(21, day1+"T09:00:00.000Z", "rc-1", recordRead{"crm", []string{"c1", "c2"}, []string{"1", "1"}})...)
-	spans = append(spans, recordReadTurn(22, day1+"T09:10:00.000Z", "rc-1", recordRead{"crm", []string{"c1"}, []string{"1"}})...)
-	spans = append(spans, recordReadTurn(23, day2+"T10:00:00.000Z", "rc-2",
+	spans = append(spans, recordReadTurn(21, ReadDay1+"T09:00:00.000Z", "rc-1", recordRead{"crm", []string{"c1", "c2"}, []string{"1", "1"}})...)
+	spans = append(spans, recordReadTurn(22, ReadDay1+"T09:10:00.000Z", "rc-1", recordRead{"crm", []string{"c1"}, []string{"1"}})...)
+	spans = append(spans, recordReadTurn(23, ReadDay2+"T10:00:00.000Z", "rc-2",
 		recordRead{"crm", []string{"c3"}, []string{"2"}}, recordRead{"kv", []string{"k1"}, []string{"va"}})...)
 	return append(spans,
-		recordWrite(31, "crm-sync", day1+"T12:00:00.000Z", "crm", []string{"c1"}, []string{"2"}),
-		recordWrite(32, "crm-sync", day2+"T08:00:00.000Z", "crm", []string{"c9"}, []string{"1"}),
-		recordWrite(33, "kv-sync", day2+"T08:30:00.000Z", "kv", []string{"k7"}, []string{"1"}))
+		recordWrite(31, "crm-sync", ReadDay1+"T12:00:00.000Z", "crm", []string{"c1"}, []string{"2"}),
+		recordWrite(32, "crm-sync", ReadDay2+"T08:00:00.000Z", "crm", []string{"c9"}, []string{"1"}),
+		recordWrite(33, "kv-sync", ReadDay2+"T08:30:00.000Z", "kv", []string{"k7"}, []string{"1"}))
 }
 
 // pipelineScenario is a pipeline run run-nightly with two steps, day 1 06:00.
@@ -353,7 +353,7 @@ func pipelineScenario() []scenarioSpan {
 	run := func(step string) map[string]any {
 		return map[string]any{"ctxflow.pipeline.id": "run-nightly", "ctxflow.pipeline.name": "nightly", "ctxflow.step.name": step}
 	}
-	at := day1 + "T06:00:00.000Z"
+	at := ReadDay1 + "T06:00:00.000Z"
 	return []scenarioSpan{
 		{trace: 41, label: 1, name: "load", at: at, from: 0, to: 1000, service: "etl", attrs: run("load")},
 		{trace: 41, label: 2, name: "transform", at: at, from: 1100, to: 2000, service: "etl", attrs: run("transform")},
@@ -448,7 +448,7 @@ func indexScenario() []scenarioSpan {
 	for i, src := range indexSources {
 		hashOf[src[0]] = hash64(src[1])
 		spans = append(spans, scenarioSpan{
-			trace: 80 + i, label: 1, service: "kb-git", name: "ingest.parse", at: day1 + "T" + src[2] + ".000Z", from: -1000, to: 0,
+			trace: 80 + i, label: 1, service: "kb-git", name: "ingest.parse", at: ReadDay1 + "T" + src[2] + ".000Z", from: -1000, to: 0,
 			attrs: map[string]any{
 				"ctxflow.ingest.operation": "parse", "ctxflow.source_id": src[0], "ctxflow.source_hash": hashOf[src[0]],
 				"ctxflow.source_version": "v1",
@@ -464,7 +464,7 @@ func indexScenario() []scenarioSpan {
 			attrs["ctxflow.source_id"], attrs["ctxflow.source_version"], attrs["ctxflow.source_hash"] = chunk[1], "v1", hashOf[chunk[1]]
 		}
 		spans = append(spans, scenarioSpan{
-			trace: 70 + i, label: 1, service: "kb-main", name: "ingest.upsert", at: day1 + "T08:30:00.000Z", from: -1000, to: 0, attrs: attrs,
+			trace: 70 + i, label: 1, service: "kb-main", name: "ingest.upsert", at: ReadDay1 + "T08:30:00.000Z", from: -1000, to: 0, attrs: attrs,
 		})
 	}
 	return spans
