@@ -488,7 +488,9 @@ func (v selectionView) absoluteFigures(t *testing.T) {
 	harness.AssertJSONEqual(t, "retrievalIdCoverage",
 		harness.JSONAt(t, never.Body, "result", "value", "guard", "retrievalIdCoverage"), ratioText(4, 5))
 
-	// A select over records is not another read: the load read one record of the two that were written.
+	// A select over records is not another read: the load read one record of the two that were written. The reads of the
+	// month are on the time a span was received, so the past traffic is dated as received when it ran.
+	harness.AlignReceived(t, v.a.tenant.EnvironmentID)
 	records := v.read(t, "{env}/data/records?"+selectionMonth)
 	harness.AssertJSONEqual(t, "records read", harness.JSONAt(t, records.Body, "items"),
 		`[{"dataSource":"crm","records":1,"written":2}]`)
