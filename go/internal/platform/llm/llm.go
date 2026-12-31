@@ -172,7 +172,7 @@ func New(cfg Config, apiKey string) (*Client, error) {
 		provider: cfg.Provider,
 		base:     base,
 		key:      func() string { return apiKey },
-		http:     newHTTPClient(allow),
+		http:     egress.Client(allow),
 	}, nil
 }
 

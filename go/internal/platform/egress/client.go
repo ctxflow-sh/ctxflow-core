@@ -1,4 +1,4 @@
-package llm
+package egress
 
 import (
 	"context"
@@ -7,16 +7,14 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/egress"
 )
 
 const tlsHandshakeTimeout = 10 * time.Second
 
-// newHTTPClient returns a client that connects only where allow says, uses a connection for one request and follows no
-// redirect.
-func newHTTPClient(allow egress.Policy) *http.Client {
-	dial := egress.DialContext(allow)
+// Client returns an HTTP client for a URL that a user or a third party named: it connects only where allow says, uses a
+// connection for one request, follows no redirect, uses no proxy and sets no timeout (the context holds the deadline).
+func Client(allow Policy) *http.Client {
+	dial := DialContext(allow)
 	return &http.Client{
 		Transport: &http.Transport{
 			DisableKeepAlives: true,

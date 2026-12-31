@@ -55,6 +55,7 @@ const (
 	KindRebuildPending     = "rebuild.pending"
 	KindEmailUnverified    = "email.unverified"
 	KindLedgerVerifyFailed = "ledger.verify_failed"
+	KindAlertFired         = "alert.fired"
 	KindVersionSecurity    = "version.security"
 	KindVersionAdvisory    = "version.advisory"
 	KindVersionUnsupported = "version.unsupported"
@@ -81,6 +82,7 @@ var catalogue = map[string]kindSpec{
 	KindRebuildPending:     {Type: TypeCondition, Severity: SeverityWarning},
 	KindEmailUnverified:    {Type: TypeCondition, Severity: SeverityWarning},
 	KindLedgerVerifyFailed: {Type: TypeEvent, Severity: SeverityCritical},
+	KindAlertFired:         {Type: TypeEvent, Severity: SeverityWarning},
 	KindVersionSecurity:    {Type: TypeCondition, Severity: SeverityCritical, Blocking: true},
 	KindVersionAdvisory:    {Type: TypeCondition, Severity: SeverityWarning},
 	KindVersionUnsupported: {Type: TypeCondition, Severity: SeverityWarning},
@@ -160,8 +162,10 @@ type Notification struct {
 	LastAt      time.Time
 	// ExpiresAt is nil for every condition.
 	ExpiresAt *time.Time
-	Read      bool
-	Archived  bool
+	// ResolvedAt is when what an event reports ended; nil while it lasts and for every condition.
+	ResolvedAt *time.Time
+	Read       bool
+	Archived   bool
 }
 
 const (

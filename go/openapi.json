@@ -17357,6 +17357,13 @@
           "ref": {
             "type": "string"
           },
+          "resolvedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "scope": {
             "enum": [
               "instance",
@@ -17402,6 +17409,7 @@
           "createdAt",
           "lastAt",
           "expiresAt",
+          "resolvedAt",
           "read",
           "archived"
         ],

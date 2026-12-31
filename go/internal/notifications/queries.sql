@@ -2,7 +2,7 @@
 -- The events one user sees in one scope, newest first. Each optional filter is off when null; with id the answer is
 -- that one event. The function picks the page, and only its rows are then read in full.
 SELECT n.id, n.tenant_id, n.project_id, n.environment_id, n.user_id, n.kind, n.severity, n.title, n.body, n.link,
-    n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at, page.is_read::boolean AS is_read,
+    n.action_label, n.occurrences, n.created_at, n.last_at, n.expires_at, n.resolved_at, page.is_read::boolean AS is_read,
     page.is_archived::boolean AS is_archived
 FROM (
     SELECT * FROM ctxflow_notification_visible(sqlc.narg('tenant_id')::text, @viewer_id::text, @include_instance::boolean,
