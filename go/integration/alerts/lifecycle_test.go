@@ -27,7 +27,7 @@ func TestRuleLifecycle(t *testing.T) {
 		{"list and get read the rule back", l.read},
 		{"preview gives the current value and writes nothing", l.preview},
 		{"silence for an hour: evaluated, the episode is silenced and no notice is written", l.silenced},
-		{"unsilence records the notice of the open episode", l.unsilenced},
+		{"unsilence writes no notice; the next pass records it", l.unsilenced},
 		{"rename keeps the open episode", l.renamed},
 		{"editing the condition closes the episode as edited and resolves the notice", l.edited},
 		{"silence until removed reads silencedUntil null", l.indefinite},
@@ -107,7 +107,7 @@ func (l *lifecycleSuite) preview(t *testing.T) {
 func (l *lifecycleSuite) silenced(t *testing.T) {
 	start := time.Now()
 	got := l.patch(t, l.id, map[string]any{"silence": "1h"})
-	harness.Equal(t, "silenced", got.Silenced, true)
+	harness.Equal(t, "silenced, state", [2]any{got.Silenced, got.State}, [2]any{true, "silenced"})
 	until := harness.Deref(t, got.SilencedUntil, "silencedUntil")
 	if d := until.Sub(start); d < 59*time.Minute || d > 61*time.Minute {
 		t.Errorf("silencedUntil is %s from now, want 1h", d)
@@ -115,14 +115,18 @@ func (l *lifecycleSuite) silenced(t *testing.T) {
 	got = l.evaluate(t, l.id)
 	harness.Equal(t, "lastValue", harness.Deref(t, got.LastValue, "lastValue"), float64(slow))
 	harness.Deref(t, got.OpenSince, "openSince")
+	harness.Equal(t, "state with an open episode", got.State, "silenced")
 	harness.Equal(t, "episode rows", episodeRows(t, l.id), []episodeRow{{Open: true, Silenced: true}})
 	harness.Equal(t, "notices", len(notices(t, l.s, l.viewer)), 0)
 }
 
-// unsilenced: contract details, "unsilencing a rule whose open episode never notified records the notice then".
+// unsilenced: contract details, "unsilencing a rule whose open episode never notified does not write a notice in the
+// PATCH: the next evaluation that still finds the breach records it".
 func (l *lifecycleSuite) unsilenced(t *testing.T) {
 	got := l.patch(t, l.id, map[string]any{"silence": "off"})
 	harness.Equal(t, "silenced, until, state", [3]any{got.Silenced, got.SilencedUntil == nil, got.State}, [3]any{false, true, "firing"})
+	harness.Equal(t, "notices after the PATCH", len(notices(t, l.s, l.viewer)), 0)
+	harness.Equal(t, "state after the pass", l.evaluate(t, l.id).State, "firing")
 	n := l.notice(t)
 	harness.Equal(t, "severity, occurrences, resolved", [3]any{n.Severity, n.Occurrences, n.ResolvedAt == nil}, [3]any{"critical", 1, true})
 }
