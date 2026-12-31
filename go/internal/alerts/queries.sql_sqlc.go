@@ -190,12 +190,10 @@ JOIN environment e ON e.tenant_id = o.tenant_id AND e.project_id = o.project_id 
 WHERE o.tenant_id = $1 AND o.project_id = $2
   AND ($3::text = '' OR o.environment_id = $3::text)
   AND ($4::text = '' OR o.rule_id = $4::text)
-  AND (NOT $5::boolean
-    OR (o.ended_at IS NULL) < $6::boolean
-    OR ((o.ended_at IS NULL) = $6::boolean
-      AND (o.started_at < $7::timestamptz OR (o.started_at = $7::timestamptz AND o.id > $8::text))))
-ORDER BY (o.ended_at IS NULL) DESC, o.started_at DESC, o.id
-LIMIT $9::int
+  AND (o.ended_at IS NULL)::integer = $5::int
+  AND o.started_at <= $6::timestamptz AND (o.started_at < $6::timestamptz OR o.id > $7::text)
+ORDER BY o.started_at DESC, o.id
+LIMIT $8::int
 `
 
 type ListEpisodesParams struct {
@@ -203,8 +201,7 @@ type ListEpisodesParams struct {
 	ProjectID     string
 	EnvironmentID string
 	RuleID        string
-	HasAfter      bool
-	AfterOpen     bool
+	Open          int32
 	AfterAt       time.Time
 	AfterID       string
 	RowLimit      int32
@@ -215,15 +212,15 @@ type ListEpisodesRow struct {
 	RuleName     string
 }
 
-// Open episodes first, then the newest; after the position of the cursor.
+// The open or the closed episodes of a project, newest first, after a position. The condition on the end of the
+// episode and the order are the ones of the indexes, so a page reads no more than it returns.
 func (q *Queries) ListEpisodes(ctx context.Context, arg ListEpisodesParams) ([]ListEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listEpisodes,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.RuleID,
-		arg.HasAfter,
-		arg.AfterOpen,
+		arg.Open,
 		arg.AfterAt,
 		arg.AfterID,
 		arg.RowLimit,

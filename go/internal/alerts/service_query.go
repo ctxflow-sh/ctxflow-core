@@ -90,11 +90,10 @@ func (s *Service) Episodes(ctx context.Context, c tenant.Context, projectID stri
 		return out, err
 	}
 	err = projectscope.Run(ctx, s.pool, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
-		rows, err := queryEpisodes(ctx, tx, ListEpisodesParams{
+		rows, err := episodesAfter(ctx, tx, ListEpisodesParams{
 			TenantID: c.TenantID, ProjectID: projectID, EnvironmentID: f.EnvironmentID, RuleID: f.RuleID,
-			HasAfter: after.ID != "", AfterOpen: after.Open, AfterAt: after.At, AfterID: after.ID,
 			RowLimit: wire.Int32(page.Limit + 1),
-		})
+		}, after)
 		out = pagecursor.Cut(rows, page.Limit, func(r ListEpisodesRow) string {
 			e := r.AlertEpisode
 			return pagecursor.Encode(episodePosition{Open: e.EndedAt == nil, At: e.StartedAt, ID: e.ID})
@@ -102,4 +101,30 @@ func (s *Service) Episodes(ctx context.Context, c tenant.Context, projectID stri
 		return err
 	})
 	return out, err
+}
+
+// episodesAfter reads up to p.RowLimit episodes after a position: the open ones, then the closed ones.
+func episodesAfter(ctx context.Context, tx db.TenantTx, p ListEpisodesParams, after episodePosition) ([]ListEpisodesRow, error) {
+	var out []ListEpisodesRow
+	started := after.ID != ""
+	for _, open := range []bool{true, false} {
+		if started && !after.Open && open {
+			continue
+		}
+		part := p
+		part.Open, part.RowLimit = 0, p.RowLimit-wire.Int32(len(out))
+		if open {
+			part.Open = 1
+		}
+		part.AfterAt = endOfTime
+		if started && after.Open == open {
+			part.AfterAt, part.AfterID = after.At, after.ID
+		}
+		rows, err := queryEpisodes(ctx, tx, part)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	return out, nil
 }

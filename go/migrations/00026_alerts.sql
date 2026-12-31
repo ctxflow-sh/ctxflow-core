@@ -99,8 +99,9 @@ CREATE TABLE public.alert_episode (
 );
 -- One open episode per rule.
 CREATE UNIQUE INDEX alert_episode_open_uq ON public.alert_episode USING btree (rule_id) WHERE (ended_at IS NULL);
-CREATE INDEX alert_episode_list_idx ON public.alert_episode USING btree (tenant_id, project_id, environment_id, started_at DESC, id);
-CREATE INDEX alert_episode_rule_idx ON public.alert_episode USING btree (rule_id);
+CREATE INDEX alert_episode_list_idx ON public.alert_episode USING btree (tenant_id, project_id, (((ended_at IS NULL)::integer)), started_at DESC, id);
+CREATE INDEX alert_episode_env_idx ON public.alert_episode USING btree (tenant_id, project_id, environment_id, (((ended_at IS NULL)::integer)), started_at DESC, id);
+CREATE INDEX alert_episode_rule_idx ON public.alert_episode USING btree (rule_id, (((ended_at IS NULL)::integer)), started_at DESC, id);
 CREATE INDEX alert_episode_ended_idx ON public.alert_episode USING btree (ended_at) WHERE (ended_at IS NOT NULL);
 
 CREATE TABLE public.alert_delivery (

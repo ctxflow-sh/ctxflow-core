@@ -44,8 +44,11 @@ const (
 	maxNameLength = 120
 )
 
+// endOfTime is after every time a rule or an episode can have.
+var endOfTime = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // silenceForever is the end of a silence that lasts until it is removed.
-var silenceForever = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+var silenceForever = endOfTime
 
 // repeats are the seconds between two notices of an episode, by their API name; "off" writes one.
 var repeats = map[string]int32{"off": 0, "1h": 3600, "4h": 4 * 3600, "24h": 24 * 3600}
@@ -106,10 +109,10 @@ func stateOf(enabled, open, isSilenced bool, lastOutcome *string) string {
 	switch {
 	case !enabled:
 		return StateDisabled
-	case open:
-		return StateFiring
 	case isSilenced:
 		return StateSilenced
+	case open:
+		return StateFiring
 	case lastOutcome != nil && slices.Contains([]string{OutcomeNoData, OutcomeSlow}, *lastOutcome):
 		return *lastOutcome
 	}

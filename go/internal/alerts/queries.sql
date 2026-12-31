@@ -85,7 +85,8 @@ SET ended_at = sqlc.narg('ended_at'), end_reason = sqlc.narg('end_reason'), last
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 
 -- name: ListEpisodes :many
--- Open episodes first, then the newest; after the position of the cursor.
+-- The open or the closed episodes of a project, newest first, after a position. The condition on the end of the
+-- episode and the order are the ones of the indexes, so a page reads no more than it returns.
 SELECT sqlc.embed(o), r.name AS rule_name
 FROM alert_episode o
 JOIN alert_rule r ON r.tenant_id = o.tenant_id AND r.project_id = o.project_id AND r.id = o.rule_id
@@ -93,11 +94,9 @@ JOIN environment e ON e.tenant_id = o.tenant_id AND e.project_id = o.project_id 
 WHERE o.tenant_id = @tenant_id AND o.project_id = @project_id
   AND (@environment_id::text = '' OR o.environment_id = @environment_id::text)
   AND (@rule_id::text = '' OR o.rule_id = @rule_id::text)
-  AND (NOT @has_after::boolean
-    OR (o.ended_at IS NULL) < @after_open::boolean
-    OR ((o.ended_at IS NULL) = @after_open::boolean
-      AND (o.started_at < @after_at::timestamptz OR (o.started_at = @after_at::timestamptz AND o.id > @after_id::text))))
-ORDER BY (o.ended_at IS NULL) DESC, o.started_at DESC, o.id
+  AND (o.ended_at IS NULL)::integer = @open::int
+  AND o.started_at <= @after_at::timestamptz AND (o.started_at < @after_at::timestamptz OR o.id > @after_id::text)
+ORDER BY o.started_at DESC, o.id
 LIMIT @row_limit::int;
 
 -- name: DueRules :many
