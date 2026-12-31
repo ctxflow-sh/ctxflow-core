@@ -15,12 +15,14 @@ import (
 )
 
 // The day of the events of the retrieval scenarios, and the guides the unavailable figures point to.
-const (
-	retrievalDay       = "2027-01-15"
-	retrievalSince     = "2027-01-15T08:00:00.000Z"
-	ingestionGuide     = "https://docs.ctxflow.sh/instrument/ingestion/"
-	retrievalFarFuture = "2100-01-01T00:00:00.000Z"
+var (
+	retrievalDay   = harness.ScenarioDay
+	retrievalSince = retrievalDay + "T08:00:00.000Z"
+	ingestionGuide = "https://docs.ctxflow.sh/instrument/ingestion/"
 )
+
+// retrievalFarFuture is the end of harness.Window as the API writes it.
+var retrievalFarFuture = strings.TrimSuffix(harness.WindowTo, "Z") + ".000Z"
 
 // indexChange is one chunk write or delete of an ingestion (ingest.upsert, ingest.delete): the chunk and its declared source.
 type indexChange struct {
@@ -189,7 +191,8 @@ func (n *neverSuite) partial(t *testing.T) {
 	docs := n.read(t, n.a, "")
 	harness.Equal(t, "environmentId", docs.EnvironmentID, n.a.tenant.EnvironmentID)
 	harness.AssertJSONEqual(t, "range", harness.JSONAt(t, docs.doc, "range"),
-		`{"from":"1970-01-01T00:00:00.000Z","to":"`+retrievalFarFuture+`","defaulted":false,"label":"1970-01-01 to 2100-01-01"}`)
+		`{"from":"`+harness.ISOText(time.Unix(0, 0))+`","to":"`+retrievalFarFuture+`","defaulted":false,"label":"`+
+			harness.WindowFrom[:10]+` to `+harness.WindowTo[:10]+`"}`)
 	// Live in the range: c1 c2 c3 c4 c5 f1 (6). Retrieved: c1, c3. Never: c2 c4 c5 f1 (4). Retrieved ids: c1, c3, ghost; 2
 	// of 3 are chunk ids of the index. Retrieval id coverage: 3 of 3 retrievals.
 	harness.Equal(t, "status", docs.Result.Status, "partial")
@@ -302,12 +305,12 @@ func (n *neverSuite) documentsBySource(t *testing.T) {
 	harness.AssertJSONEqual(t, "matchRate", harness.JSONAt(t, docs.doc, "result", "value", "guard", "matchRate"), ratioText(1, 2))
 	harness.AssertJSONEqual(t, "documents", harness.JSONAt(t, docs.doc, "result", "value", "page", "items"), `[{
 		"sourceId":"doc-y","sourceTitle":null,"indexCount":1,"liveChunks":2,"neverRetrievedChunks":2,"fullyNeverRetrieved":true,
-		"inIndexSince":"2027-01-15T07:30:00.000Z"}]`)
+		"inIndexSince":"`+retrievalDay+`T07:30:00.000Z"}]`)
 	// Chunks keep the chunk-id rule: never = x2 y1 z1 z2 r1 (5 of 6), oldest first (y1 07:30, then 08:00).
 	chunks := n.read(t, a, harness.Window+"&level=chunks")
 	chunks.assertTotal(t, 5, 6)
 	items := pageItems[neverChunk](t, resultOf(t, chunks.neverBody).Page, "chunks")
-	harness.Equal(t, "oldest chunk", harness.First(t, items, "chunks"), neverChunk{"y1", "2027-01-15T07:30:00.000Z"})
+	harness.Equal(t, "oldest chunk", harness.First(t, items, "chunks"), neverChunk{"y1", retrievalDay + "T07:30:00.000Z"})
 	for _, c := range items[1:] {
 		harness.Equal(t, "in index since of "+c.ChunkID, c.InIndexSince, retrievalSince)
 	}
@@ -399,7 +402,7 @@ func (r *neverRange) appliesRange(t *testing.T) {
 	// (5). Retrieved in range: c1, c3, ghost. Never: c2 c4 f1 (3).
 	from := r.read(t, r.a, "from="+r.tStart+"&to="+retrievalFarFuture)
 	harness.AssertJSONEqual(t, "range", harness.JSONAt(t, from.doc, "range"), `{"from":"`+r.tStart+`","to":"`+retrievalFarFuture+
-		`","defaulted":false,"label":"`+r.tStart[:10]+" "+r.tStart[11:16]+` UTC to 2100-01-01"}`)
+		`","defaulted":false,"label":"`+r.tStart[:10]+" "+r.tStart[11:16]+` UTC to `+harness.WindowTo[:10]+`"}`)
 	// A half window is defaulted (to is now, from is to minus 24 hours), and the range says so.
 	for _, half := range []string{"from=" + r.tStart, "to=" + r.tMid} {
 		body := harness.Decode[struct {
@@ -413,7 +416,7 @@ func (r *neverRange) appliesRange(t *testing.T) {
 
 	// To tMid (exclusive): only c1 was retrieved, and its id is in the index (1 of 1), so the figure is available. Live
 	// before it: c1 c2 c3 c4 c5 f1 (6); never: c2 c3 c4 c5 f1 (5).
-	to := r.read(t, r.a, "from=1970-01-01T00:00:00Z&to="+r.tMid)
+	to := r.read(t, r.a, "from="+harness.WindowFrom+"&to="+r.tMid)
 	harness.Equal(t, "status", to.Result.Status, "available")
 	if to.Result.Reason != nil {
 		t.Errorf("reason %q, want none", *to.Result.Reason)
@@ -424,7 +427,7 @@ func (r *neverRange) appliesRange(t *testing.T) {
 }
 
 func (r *neverRange) noChunkLive(t *testing.T) {
-	res := r.read(t, r.a, "from=1970-01-01T00:00:00Z&to="+r.beforeIndex).Result
+	res := r.read(t, r.a, "from="+harness.WindowFrom+"&to="+r.beforeIndex).Result
 	assertUnavailable(t, "result", res, "")
 	harness.AssertSubstring(t, "reason", res.Reason, "No live chunks")
 	if res.UnlockedBy != nil {

@@ -34,7 +34,7 @@ func (l *verdictSuite) latestState(t *testing.T) {
 		retrieval{label: "never-observed", t: "08:05:00", chunk: "chunk-x", sourceID: "doc-missing", sourceHash: hash1},
 		retrieval{label: "no-source-id", t: "08:05:00", chunk: "chunk-y"},
 	)
-	observedAt := func(time string) string { return scenarioDay + "T" + time + ".000Z" }
+	observedAt := func(time string) string { return harness.ScenarioDay + "T" + time + ".000Z" }
 	// latest is the newest state of a source as a line.
 	latest := func(label string) string {
 		l := e.lineage(t, label)

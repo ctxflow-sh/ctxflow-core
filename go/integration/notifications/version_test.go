@@ -19,13 +19,15 @@ const (
 	kindOutdated    = "version.outdated"
 )
 
-// The version of the server under test, the releases after it and when the hub says they were published.
+// The version of the server under test and the releases after it.
 const (
 	runningVersion = "0.8.0"
 	nextVersion    = "0.8.1"
 	laterVersion   = "0.8.2"
-	publishedAt    = 1_797_950_000
 )
+
+// publishedAt is when the release of the stub was published, nine days ago, in seconds since the epoch.
+var publishedAt = harness.DateAgo(9).Unix()
 
 const (
 	advisories = "https://example.test/advisories/"

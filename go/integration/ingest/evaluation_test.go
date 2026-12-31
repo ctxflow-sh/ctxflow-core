@@ -11,7 +11,7 @@ import (
 
 // evaluation is a `gen_ai.evaluation.result` span event.
 func evaluation(attrs ...harness.KeyValue) map[string]any {
-	return map[string]any{"name": "gen_ai.evaluation.result", "timeUnixNano": "1700000000500000000", "attributes": attrs}
+	return map[string]any{"name": "gen_ai.evaluation.result", "timeUnixNano": harness.SpanNanos(500), "attributes": attrs}
 }
 
 // scored is an evaluation event with the name and the value.

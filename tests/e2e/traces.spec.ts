@@ -1,5 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
-import { postTraces, shiftFixtureToNow } from "./support/harness.ts";
+import {
+  postTraces,
+  shiftFixtureToNow,
+  spanNanos as nanos,
+} from "./support/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 async function choose(
@@ -16,12 +20,19 @@ async function choose(
   }
 }
 
+/** The date (YYYY-MM-DD, in the viewer's zone) that many days before today. */
+function daysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return date.toLocaleDateString("sv-SE");
+}
+
 /**
  * Picks today (one day, in the viewer's zone) in the range picker. A sort that no index serves
  * (everything but newest and oldest) accepts a range of one day at most.
  */
 async function pickToday(page: Page) {
-  const today = new Date().toLocaleDateString("sv-SE");
+  const today = daysAgo(0);
   await page.getByTestId("range-picker").click();
   await page.getByTestId("range-custom").click();
   await page.getByTestId("range-from").fill(today);
@@ -41,10 +52,6 @@ async function noHorizontalOverflow(page: Page) {
     ),
   ).toBe(true);
 }
-
-/** Nanoseconds since the epoch of a deterministic origin plus `ms`, as OTLP sends them. */
-const T0 = BigInt("1767261600000000000");
-const nanos = (ms: number) => String(T0 + BigInt(Math.round(ms * 1_000_000)));
 
 /** One trace with timing edge cases: overlap, nesting, error, sub-ms, zero, no end, inverted. */
 const GANTT_TRACE_ID = "6a000000000000000000000000000001";
@@ -419,8 +426,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       rows.map((row) => row.getAttribute("data-trace-ref")),
     );
   for (const [from, to] of [
-    ["2025-02-02", "2025-02-01"],
-    ["2020-01-01", ""],
+    [daysAgo(1), daysAgo(2)],
+    [daysAgo(400), ""],
   ]) {
     await page.getByTestId("range-picker").click();
     await page.getByTestId("range-custom").click();
@@ -451,8 +458,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   const requestsBeforeLong = queryRequests.length;
   await page.getByTestId("range-picker").click();
   await page.getByTestId("range-custom").click();
-  await page.getByTestId("range-from").fill("2020-01-01");
-  await page.getByTestId("range-to").fill("2025-02-01");
+  await page.getByTestId("range-from").fill(daysAgo(400));
+  await page.getByTestId("range-to").fill(daysAgo(1));
   await page.getByTestId("range-apply").click();
   await expect(page.getByTestId("trace-window-error")).toBeVisible();
   expect(queryRequests.length).toBe(requestsBeforeLong);

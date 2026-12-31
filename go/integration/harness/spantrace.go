@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 )
 
 // SpanSpec is a short spec of one span of SpansBody.
@@ -14,7 +15,7 @@ type SpanSpec struct {
 	Name   string
 	Scope  string
 	Kind   int
-	// From and To are ms after the instant 1_800_000_000_000 ms.
+	// From and To are ms after SpecEpochMs.
 	From, To int
 	// Attrs are string or int attributes; they are written sorted by key.
 	Attrs map[string]any
@@ -22,8 +23,8 @@ type SpanSpec struct {
 	Status int
 }
 
-// specEpochMs is the instant From and To of a SpanSpec count from.
-const specEpochMs = 1_800_000_000_000
+// SpecEpochMs is the instant From and To of a SpanSpec count from (08:00 of the scenario day), in ms since the epoch.
+var SpecEpochMs = Date(0).Add(8 * time.Hour).UnixMilli()
 
 // SpansBody makes one OTLP request with every span of one trace under one service, grouped by instrumentation scope
 // (in the order the scopes first appear).
@@ -40,8 +41,8 @@ func SpansBody(traceID string, spans []SpanSpec, service string) map[string]any 
 		}
 		bySpec[s.Scope] = append(bySpec[s.Scope], WireSpan(WireSpanOptions{
 			TraceID: traceID, SpanID: s.ID, ParentSpanID: s.Parent, Name: s.Name, Kind: s.Kind,
-			Start:      strconv.FormatInt((specEpochMs+int64(s.From))*1_000_000, 10),
-			End:        strconv.FormatInt((specEpochMs+int64(s.To))*1_000_000, 10),
+			Start:      strconv.FormatInt((SpecEpochMs+int64(s.From))*1_000_000, 10),
+			End:        strconv.FormatInt((SpecEpochMs+int64(s.To))*1_000_000, 10),
 			Attributes: attrs, Status: map[string]any{"code": s.Status},
 		}))
 	}

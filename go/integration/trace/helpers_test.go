@@ -29,7 +29,7 @@ type spanMod func(harness.OTLPSpan)
 func makeSpan(t, s int, mods ...spanMod) harness.OTLPSpan {
 	span := harness.WireSpan(harness.WireSpanOptions{
 		TraceID: traceHex(t), SpanID: spanHex(s), Name: "unknown-" + strconv.Itoa(s), Kind: 2, Status: map[string]any{"code": 1},
-		Start: "1700000000000000000", End: "1700000001000000000",
+		Start: harness.SpanNanos(0), End: harness.SpanNanos(1000),
 	})
 	for _, mod := range mods {
 		mod(span)

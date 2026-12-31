@@ -99,7 +99,7 @@ func (c *capabilitiesSuite) catalog(t *testing.T) {
 	// The fields that were already there keep their meaning.
 	turns := caps.signalOf(t, "agent-turns")
 	harness.Equal(t, "agent-turns", [4]any{turns.Present, turns.State, turns.Collected, harness.Deref(t, turns.LastSeen, "lastSeen")},
-		[4]any{true, "active", true, "2027-01-15T09:59:59.000Z"})
+		[4]any{true, "active", true, harness.ScenarioDay + "T09:59:59.000Z"})
 	if turns.UnlockedBy != nil || turns.DocsPath != nil || turns.StoppedDaysAgo != nil {
 		t.Errorf("agent-turns: unlockedBy %v, docsPath %v, stoppedDaysAgo %v, want none", turns.UnlockedBy, turns.DocsPath, turns.StoppedDaysAgo)
 	}
@@ -143,15 +143,15 @@ func (c *capabilitiesSuite) catalog(t *testing.T) {
 
 func (c *capabilitiesSuite) stopped(t *testing.T) {
 	a := account(t, "caps-stopped")
-	// Turn 1 (2027-01-01) has identity, a tool call and a retrieval; turn 2 (2027-01-15) is an agent span only.
-	harness.IngestOK(t, c.s, a.tenant.Secret, c.retrievalBody(t, "c1", "10:00:00", "2027-01-01", ""))
-	harness.IngestOK(t, c.s, a.tenant.Secret, c.agentOnlyBody("2027-01-15"))
+	// Turn 1 (two weeks before the scenario day) has identity, a tool call and a retrieval; turn 2 (on it) is an agent span only.
+	harness.IngestOK(t, c.s, a.tenant.Secret, c.retrievalBody(t, "c1", "10:00:00", harness.Day(-14), ""))
+	harness.IngestOK(t, c.s, a.tenant.Secret, c.agentOnlyBody(harness.ScenarioDay))
 	caps := c.read(t, a)
 	harness.Equal(t, "agent-turns", stateOf(caps.signalOf(t, "agent-turns")), signalState{"active", nil})
 	for _, id := range []string{"identity", "tools", "retrieval-ids"} {
 		s := caps.signalOf(t, id)
 		// Turn 2 starts 14 days and 1 s after turn 1: 14 whole days.
-		harness.Equal(t, id, [4]any{s.Present, s.State, s.Collected, harness.Deref(t, s.LastSeen, "lastSeen")}, [4]any{true, "stopped", true, "2027-01-01T09:59:59.000Z"})
+		harness.Equal(t, id, [4]any{s.Present, s.State, s.Collected, harness.Deref(t, s.LastSeen, "lastSeen")}, [4]any{true, "stopped", true, harness.Day(-14) + "T09:59:59.000Z"})
 		harness.Equal(t, id+" stoppedDaysAgo", harness.Deref(t, s.StoppedDaysAgo, "stoppedDaysAgo"), 14)
 		// Still present (the metrics keep their availability): unlockedBy stays null, as before.
 		if s.UnlockedBy != nil {
@@ -166,8 +166,8 @@ func (c *capabilitiesSuite) stopped(t *testing.T) {
 
 func (c *capabilitiesSuite) recent(t *testing.T) {
 	a := account(t, "caps-recent")
-	harness.IngestOK(t, c.s, a.tenant.Secret, c.retrievalBody(t, "c1", "10:00:00", "2027-01-10", ""))
-	harness.IngestOK(t, c.s, a.tenant.Secret, c.agentOnlyBody("2027-01-15"))
+	harness.IngestOK(t, c.s, a.tenant.Secret, c.retrievalBody(t, "c1", "10:00:00", harness.Day(-5), ""))
+	harness.IngestOK(t, c.s, a.tenant.Secret, c.agentOnlyBody(harness.ScenarioDay))
 	caps := c.read(t, a)
 	for _, id := range []string{"identity", "tools", "retrieval-ids"} {
 		s := caps.signalOf(t, id)
@@ -181,7 +181,7 @@ func (c *capabilitiesSuite) recent(t *testing.T) {
 func (c *capabilitiesSuite) eventsNeverStop(t *testing.T) {
 	a := account(t, "caps-events")
 	harness.IngestOK(t, c.s, a.tenant.Secret, c.indexBody(neverIndexEvents()))
-	harness.IngestOK(t, c.s, a.tenant.Secret, c.agentOnlyBody("2027-02-20"))
+	harness.IngestOK(t, c.s, a.tenant.Secret, c.agentOnlyBody(harness.Day(36)))
 	// Its last event is 36 days before the last turn.
 	harness.Equal(t, "index-writes", stateOf(c.read(t, a).signalOf(t, "index-writes")), signalState{"active", nil})
 }

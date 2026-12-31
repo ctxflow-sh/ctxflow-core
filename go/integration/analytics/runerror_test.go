@@ -102,7 +102,7 @@ func assertRunError(t *testing.T, detail runDetail) {
 // assertFailedRuns fails unless the health of the environment counts numerator failed runs among denominator.
 func (e *runErrorSuite) assertFailedRuns(t *testing.T, owner harness.Credential, api string, numerator, denominator int) {
 	t.Helper()
-	health := harness.GetJSON[healthFailedRuns](t, e.s, owner, api+"/health?"+harness.RecentWindow())
+	health := harness.GetJSON[healthFailedRuns](t, e.s, owner, api+"/health?"+harness.Window)
 	got := harness.Deref(t, health.Data.Pipelines.FailedRuns.Value, "failed runs value")
 	harness.Equal(t, "failed runs", [2]int{got.Numerator, got.Denominator}, [2]int{numerator, denominator})
 }

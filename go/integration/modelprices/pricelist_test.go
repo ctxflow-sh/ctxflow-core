@@ -370,7 +370,7 @@ func priceOrder(t *testing.T) {
 	creator := harness.NewListPrice("gcp.gemini", "model-a", "5")
 	creator.ModelOwner = true
 	later := harness.NewListPrice("openai", "model-a", "1")
-	later.ValidFrom = new(time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC).Unix())
+	later.ValidFrom = new(time.Now().AddDate(50, 0, 0).Unix())
 	s := listOnly(t, creator, harness.NewListPrice("openai", "model-a", "4"), later)
 
 	anyProvider := body("model-a", "2", "10")

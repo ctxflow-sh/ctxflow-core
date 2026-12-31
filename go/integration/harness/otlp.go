@@ -56,17 +56,14 @@ func IntList(key string, values []int) KeyValue {
 	return arrayAttribute(key, items)
 }
 
-// scenarioDay is the date of the scenarios that give a bare wall-clock time.
-const scenarioDay = "2027-01-15"
-
-// Nano returns the time as OTLP nanoseconds since the epoch: a bare "HH:MM:SS" is on 2027-01-15 (UTC), a full
+// Nano returns the time as OTLP nanoseconds since the epoch: a bare "HH:MM:SS" is on ScenarioDay (UTC), a full
 // RFC 3339 time keeps its own date. plusMs shifts it by milliseconds.
 func Nano(at string, plusMs int) string { return nanoMicros(at, plusMs, 0) }
 
 // nanoMicros is Nano with a further shift in microseconds.
 func nanoMicros(at string, plusMs, plusMicros int) string {
 	if !strings.Contains(at, "T") {
-		at = scenarioDay + "T" + at + "Z"
+		at = ScenarioDay + "T" + at + "Z"
 	}
 	ts, err := time.Parse(time.RFC3339, at)
 	if err != nil {
@@ -248,10 +245,10 @@ func StepSpan(o StepOptions) OTLPSpan {
 }
 
 // SimpleTraceBody is an OTLP request with one root span of the trace and span labelled label (TraceOf, SpanOf), dated
-// 2023-11-14 UTC, with the attributes. It is the smallest request the ingest accepts.
+// SpanStartAt, with the attributes. It is the smallest request the ingest accepts.
 func SimpleTraceBody(name string, label int, attrs ...KeyValue) map[string]any {
 	return RequestBody("it", NewSpan(SpanOptions{
-		Name: name, Trace: label, Span: label, At: "2023-11-14T22:13:20Z", Attributes: attrs,
+		Name: name, Trace: label, Span: label, At: SpanStartAt, Attributes: attrs,
 	}))
 }
 
@@ -266,7 +263,7 @@ func RecentSpan(name string, attrs ...KeyValue) map[string]any {
 const DefaultTrace = "0af7651916cd43dd8448eb211c80319c"
 
 // WireSpanOptions is a span with explicit ids and the nanosecond texts as they travel. The zero value is the smallest
-// valid span: trace DefaultTrace, name "work", kind 1, one second from 1700000000 s. Like a client that leaves out
+// valid span: trace DefaultTrace, name "work", kind 1, one second from SpanStartMs. Like a client that leaves out
 // what it does not set, WireSpan writes parentSpanId, attributes, events, links and status only when the caller sets them
 // (an empty non-nil list is written as an empty list).
 type WireSpanOptions struct {
@@ -296,8 +293,8 @@ func WireSpan(o WireSpanOptions) OTLPSpan {
 	}
 	span := OTLPSpan{
 		"traceId": orDefault(o.TraceID, DefaultTrace), "spanId": o.SpanID, "name": orDefault(o.Name, "work"), "kind": kind,
-		"startTimeUnixNano": orDefault(o.Start, "1700000000000000000"),
-		"endTimeUnixNano":   orDefault(o.End, "1700000001000000000"),
+		"startTimeUnixNano": orDefault(o.Start, SpanNanos(0)),
+		"endTimeUnixNano":   orDefault(o.End, SpanNanos(1000)),
 	}
 	if o.ParentSpanID != "" {
 		span["parentSpanId"] = o.ParentSpanID

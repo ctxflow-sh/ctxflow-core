@@ -3,7 +3,6 @@ package harness
 import (
 	"strconv"
 	"strings"
-	"time"
 )
 
 // withAttributes returns o with the attributes put before its own.
@@ -216,10 +215,4 @@ func ServicesExport(services []string, bySpan map[string][]OTLPSpan) map[string]
 		entries[i] = ServiceResourceSpans(service, bySpan[service]...)
 	}
 	return ExportOf(entries...)
-}
-
-// RecentWindow is a window from the epoch to 60 days from now, as the date: the from and to query parameters that
-// cover the data a test sends now.
-func RecentWindow() string {
-	return "from=1970-01-01T00:00:00Z&to=" + time.Now().Add(60*24*time.Hour).UTC().Format("2006-01-02") + "T00:00:00Z"
 }
