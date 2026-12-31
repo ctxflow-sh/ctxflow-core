@@ -339,7 +339,7 @@ type seqRow struct {
 func (e suite) keepsLatestVersion(t *testing.T) {
 	o := setup(t, "duplicate")
 	e.upload(t, o.tenant, makeSpan(30, 1, named("first")))
-	e.upload(t, o.tenant, makeSpan(30, 1, named("latest"), startingAt("1600000000000000000"), endingAt("1600000002000000000")))
+	e.upload(t, o.tenant, makeSpan(30, 1, named("latest"), startingAt(harness.SpanNanos(-86_400_000)), endingAt(harness.SpanNanos(-86_398_000))))
 	events := harness.Rows[seqRow](t, `select seq, hash, prev_hash from evidence_event where tenant_id = $1 order by seq`, o.tenant.TenantID)
 	if len(events) == 0 {
 		t.Fatal("no event in the ledger")

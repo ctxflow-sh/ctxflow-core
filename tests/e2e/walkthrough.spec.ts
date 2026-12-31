@@ -690,8 +690,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       str("gen_ai.operation.name", "invoke_agent"),
       str("gen_ai.agent.name", "records-agent"),
     ];
-    const nano = (ms: number) =>
-      String((1_800_000_000_000n + BigInt(ms)) * 1_000_000n);
+    // Ten minutes ago: Data received says "receiving" only for a recent signal.
+    const base = Date.now() - 10 * 60_000;
+    const nano = (ms: number) => String(BigInt(base + ms) * 1_000_000n);
     const span = (
       id: string,
       parent: string,

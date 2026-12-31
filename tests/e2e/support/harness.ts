@@ -20,8 +20,11 @@ export function postTraces(
   });
 }
 
-/** A time window that covers the data of every test: the `from` and `to` query parameters the read API requires. */
-export const WINDOW = "from=1970-01-01T00:00:00Z&to=2100-01-01T00:00:00Z";
+/**
+ * A time window that covers the data of every test, from the epoch to 60 days from now: the `from` and `to` query
+ * parameters the read API requires.
+ */
+export const WINDOW = `from=${new Date(0).toISOString()}&to=${new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString()}`;
 
 const fixtureUrl = (file: string): URL =>
   new URL(`../../fixtures/agent-traces/${file}`, import.meta.url);
