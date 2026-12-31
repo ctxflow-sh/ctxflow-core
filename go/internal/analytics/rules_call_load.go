@@ -55,6 +55,8 @@ type ToolCallLoad struct {
 	LoadTotals
 	Tools     []LoadGroup
 	MoreTools int
+	// Failed is the failed calls over all of them, as Health counts them.
+	Failed Figure[Ratio]
 }
 
 // AppCallLoad is the app calls of a range.

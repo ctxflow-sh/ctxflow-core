@@ -66,8 +66,10 @@ func (s *Service) ToolCallMetrics(ctx context.Context, c tenant.Context, environ
 	err = s.readWithSignals(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool) error {
 		why := windowWhysOf(present, false).failedTools
 		var tools []callGroupReading
+		var units []unitReading
 		if why == nil {
-			units, err := loadUnitReadings(ctx, tx, env, r.From, r.To)
+			var err error
+			units, err = loadUnitReadings(ctx, tx, env, r.From, r.To)
 			if err != nil {
 				return err
 			}
@@ -78,6 +80,7 @@ func (s *Service) ToolCallMetrics(ctx context.Context, c tenant.Context, environ
 			}
 		}
 		out = toolCallLoadOf(why, tools)
+		out.Failed = unitFigure(why, units, unitTool, noteNoToolCalls).Total
 		return nil
 	})
 	return out, err

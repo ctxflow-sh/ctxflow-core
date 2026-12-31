@@ -68,17 +68,13 @@ func loadIngestEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bo
 	})
 }
 
-func queryKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) ([]KeyRejectionsRow, error) {
-	return db.Queried(ctx, "key rejections", New(db.Q(tx)).KeyRejections, KeyRejectionsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-	})
-}
-
 // loadKeyRejections is the last rejection of each key that has one, newest first.
 func loadKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) ([]KeyLastRejection, error) {
-	rows, err := queryKeyRejections(ctx, tx, env)
+	rows, err := New(db.Q(tx)).KeyRejections(ctx, KeyRejectionsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("key rejections: %w", err)
 	}
 	out := []KeyLastRejection{}
 	for _, r := range rows {
@@ -301,15 +297,8 @@ func loadLastReceived(ctx context.Context, tx db.TenantTx, env db.Environment) (
 
 // countRejectedKeys is the keys whose last rejection is from `from` to before `to`.
 func countRejectedKeys(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (int, error) {
-	rows, err := queryKeyRejections(ctx, tx, env)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, r := range rows {
-		if at := r.LastRejectedAt; at != nil && !at.Before(from) && at.Before(to) {
-			n++
-		}
-	}
-	return n, nil
+	n, err := db.Queried(ctx, "count rejected keys", New(db.Q(tx)).RejectedKeyCount, RejectedKeyCountParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: from, ToAt: to,
+	})
+	return int(n), err
 }

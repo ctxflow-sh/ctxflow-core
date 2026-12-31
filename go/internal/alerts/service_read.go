@@ -15,7 +15,6 @@ type Readers interface {
 	TurnMetrics(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range) (analytics.TurnLoad, error)
 	ModelCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, groupBy string) (analytics.CallLoad, error)
 	ToolCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range) (analytics.ToolCallLoad, error)
-	ContextMetrics(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range) (analytics.ContextLoad, error)
 	OmissionSummary(ctx context.Context, c tenant.Context, environmentID string, q analytics.OmissionQuery) (analytics.OmissionSummary, error)
 	IngestMetrics(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range) (analytics.IngestLoad, error)
 	PipelineMetrics(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range) (analytics.PipelineLoad, error)
@@ -94,15 +93,23 @@ func readModelCalls(ctx context.Context, readers Readers, q readRequest, out *re
 	if err != nil {
 		return err
 	}
-	setCount(out, metricCallCount, valueOr(load.Calls, 0))
+	calls := valueOr(load.Calls, 0)
+	setCount(out, metricCallCount, calls)
 	setLatency(out, metricCallLatency, load.Latency)
-	setTokens(out, load.Tokens.Value)
+	setTokens(out, calls, load.Tokens.Value)
 	return nil
 }
 
-// setTokens sets the token figures: a side no call reports is not measured, and the sum needs one of the two.
-func setTokens(out *reading, t *analytics.Tokens) {
-	if t == nil {
+// setTokens sets the token figures: with no call they are 0; else a side no call reports is not measured, and the sum
+// needs one of the two.
+func setTokens(out *reading, calls int, t *analytics.Tokens) {
+	if calls == 0 {
+		for _, stat := range []string{statSum, statIn, statOut} {
+			out.set(metricCallTokens, stat, 0, 0)
+		}
+		return
+	}
+	if t == nil || (t.In == nil && t.Out == nil) {
 		return
 	}
 	sum := 0
@@ -122,11 +129,7 @@ func readTools(ctx context.Context, readers Readers, q readRequest, out *reading
 	}
 	setCount(out, metricToolCalls, valueOr(calls.Calls, 0))
 	setLatency(out, metricToolLatency, calls.Latency)
-	failures, err := readers.ContextMetrics(ctx, q.caller, q.environmentID, q.window)
-	if err != nil {
-		return err
-	}
-	failed := failures.FailedTools.Total
+	failed := calls.Failed
 	out.set(metricToolFailures, statCount, float64(valueOr(failed, analytics.Ratio{}).Numerator), 0)
 	if r := failed.Value; r != nil {
 		out.set(metricToolFailures, statRatio, r.Ratio, r.Denominator)

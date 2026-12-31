@@ -893,6 +893,34 @@ func (q *Queries) ListAgents(ctx context.Context, arg ListAgentsParams) ([]ListA
 	return items, nil
 }
 
+const rejectedKeyCount = `-- name: RejectedKeyCount :one
+select count(*)::int from api_key k
+where k.tenant_id = $1 and k.project_id = $2 and k.environment_id = $3
+  and k.last_rejected_at >= $4::timestamptz and k.last_rejected_at < $5::timestamptz
+`
+
+type RejectedKeyCountParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FromAt        time.Time
+	ToAt          time.Time
+}
+
+// The keys whose last rejection is in the window.
+func (q *Queries) RejectedKeyCount(ctx context.Context, arg RejectedKeyCountParams) (int32, error) {
+	row := q.db.QueryRow(ctx, rejectedKeyCount,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const runCountsByDay = `-- name: RunCountsByDay :many
 select case when m.s >= $1::timestamptz and m.s < $2::timestamptz
             then to_char(m.s at time zone 'UTC', 'YYYY-MM-DD') else '' end::text as day, count(*)::int as runs
