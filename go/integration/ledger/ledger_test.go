@@ -321,7 +321,7 @@ func (l *ledgerSuite) otherOrganization(t *testing.T) {
 // The ledger viewer reads (listLedgerEvents, getLedgerEvent, findLedgerEvent, getLedgerTimeline).
 
 // viewBase is the time of seq 1 of a dated chain; seq n is received n-1 hours later.
-var viewBase = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+var viewBase = harness.Date(-45)
 
 // viewChain is an environment whose 14 events (resource, scope and 12 spans) were received one hour apart.
 type viewChain struct {

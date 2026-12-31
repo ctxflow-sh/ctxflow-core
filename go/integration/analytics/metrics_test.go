@@ -17,10 +17,10 @@ import (
 )
 
 // The past days of the fixed data. Units without a start time count on the day they are received, which is later.
-const (
-	metricDay1 = "2026-03-10"
-	metricDay2 = "2026-03-11"
-	metricDay3 = "2026-03-12"
+var (
+	metricDay1 = harness.Day(-311)
+	metricDay2 = harness.Day(-310)
+	metricDay3 = harness.Day(-309)
 )
 
 type metricLatency struct {

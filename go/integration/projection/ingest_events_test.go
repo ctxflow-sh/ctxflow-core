@@ -15,9 +15,9 @@ import (
 // and a document read.
 func ingestSpans() []harness.PipelineSpan {
 	return []harness.PipelineSpan{
-		{Name: "ingest.upsert", Service: "pipeline", Trace: 1, Span: 1, At: "2027-01-15T08:00:00.123Z", IDs: []string{"chunk-1"}, SourceID: "doc-1", SourceVersion: "v1"},
-		{Name: "ingest.delete", Service: "pipeline", Trace: 2, Span: 2, At: "2027-01-15T08:05:00.000Z", IDs: []string{"chunk-1"}},
-		{Name: "ingest.parse", Service: "corpus", Trace: 3, Span: 3, At: "2027-01-15T08:10:00.000Z", SourceID: "doc-1", SourceVersion: "v2"},
+		{Name: "ingest.upsert", Service: "pipeline", Trace: 1, Span: 1, At: harness.ScenarioDay + "T08:00:00.123Z", IDs: []string{"chunk-1"}, SourceID: "doc-1", SourceVersion: "v1"},
+		{Name: "ingest.delete", Service: "pipeline", Trace: 2, Span: 2, At: harness.ScenarioDay + "T08:05:00.000Z", IDs: []string{"chunk-1"}},
+		{Name: "ingest.parse", Service: "corpus", Trace: 3, Span: 3, At: harness.ScenarioDay + "T08:10:00.000Z", SourceID: "doc-1", SourceVersion: "v2"},
 	}
 }
 
@@ -82,10 +82,10 @@ func (e ingestEventsSuite) shows(t *testing.T) {
 
 	// Index writes and source reads are present in the capabilities, with first and last seen (the spans start one
 	// second before they end).
-	writes := signalSeen{true, new("2027-01-15T07:59:59.123Z"), new("2027-01-15T08:04:59.000Z")}
+	writes := signalSeen{true, new(harness.ScenarioDay + "T07:59:59.123Z"), new(harness.ScenarioDay + "T08:04:59.000Z")}
 	harness.Equal(t, "index-writes", seenOf(t, s, cred, a.EnvironmentID, "index-writes"), writes)
 	harness.Equal(t, "source-reads", seenOf(t, s, cred, a.EnvironmentID, "source-reads"),
-		signalSeen{true, new("2027-01-15T08:09:59.000Z"), new("2027-01-15T08:09:59.000Z")})
+		signalSeen{true, new(harness.ScenarioDay + "T08:09:59.000Z"), new(harness.ScenarioDay + "T08:09:59.000Z")})
 
 	// A pipeline re-sends a span by design: the same span ids add no event, the times do not move.
 	harness.IngestOK(t, s, a.Secret, harness.PipelineBody(ingestSpans()...))

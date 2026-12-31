@@ -407,7 +407,7 @@ func (m metricsSuite) noCalls(t *testing.T) {
 		httpAt(2, 1, 0, metricDay1, 0, 100, 2),
 	})
 	for _, route := range []string{toolCallsRoute, appCallsRoute} {
-		for _, window := range []string{harness.Window, "from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z"} {
+		for _, window := range []string{harness.Window, harness.NoData.Query()} {
 			assertNoCall(t, m.load(t, a, route, window))
 		}
 	}

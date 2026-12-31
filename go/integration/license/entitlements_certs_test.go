@@ -272,7 +272,7 @@ func (es *entSuite) removedMember(t *testing.T) {
 }
 
 // oneSpan is an OTLP request with one span.
-var oneSpan = harness.RequestBody("it", harness.NewSpan(harness.SpanOptions{Name: "license-limits", Trace: 1, Span: 1, At: "2023-11-14T22:13:20Z"}))
+var oneSpan = harness.RequestBody("it", harness.NewSpan(harness.SpanOptions{Name: "license-limits", Trace: 1, Span: 1, At: harness.ScenarioDay + "T22:13:20Z"}))
 
 // licensedTenant is a tenant, its owner session and an org cert with limits, pushed: the limited server reads it.
 func (es *entSuite) licensedTenant(t *testing.T, label string, limits map[string]any) (harness.Tenant, harness.Credential) {

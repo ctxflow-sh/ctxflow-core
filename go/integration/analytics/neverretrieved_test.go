@@ -15,9 +15,9 @@ import (
 )
 
 // The day of the events of the retrieval scenarios, and the guides the unavailable figures point to.
-const (
-	retrievalDay       = "2027-01-15"
-	retrievalSince     = "2027-01-15T08:00:00.000Z"
+var (
+	retrievalDay       = harness.ScenarioDay
+	retrievalSince     = retrievalDay + "T08:00:00.000Z"
 	ingestionGuide     = "https://docs.ctxflow.sh/instrument/ingestion/"
 	retrievalFarFuture = "2100-01-01T00:00:00.000Z"
 )
@@ -302,12 +302,12 @@ func (n *neverSuite) documentsBySource(t *testing.T) {
 	harness.AssertJSONEqual(t, "matchRate", harness.JSONAt(t, docs.doc, "result", "value", "guard", "matchRate"), ratioText(1, 2))
 	harness.AssertJSONEqual(t, "documents", harness.JSONAt(t, docs.doc, "result", "value", "page", "items"), `[{
 		"sourceId":"doc-y","sourceTitle":null,"indexCount":1,"liveChunks":2,"neverRetrievedChunks":2,"fullyNeverRetrieved":true,
-		"inIndexSince":"2027-01-15T07:30:00.000Z"}]`)
+		"inIndexSince":"`+retrievalDay+`T07:30:00.000Z"}]`)
 	// Chunks keep the chunk-id rule: never = x2 y1 z1 z2 r1 (5 of 6), oldest first (y1 07:30, then 08:00).
 	chunks := n.read(t, a, harness.Window+"&level=chunks")
 	chunks.assertTotal(t, 5, 6)
 	items := pageItems[neverChunk](t, resultOf(t, chunks.neverBody).Page, "chunks")
-	harness.Equal(t, "oldest chunk", harness.First(t, items, "chunks"), neverChunk{"y1", "2027-01-15T07:30:00.000Z"})
+	harness.Equal(t, "oldest chunk", harness.First(t, items, "chunks"), neverChunk{"y1", retrievalDay + "T07:30:00.000Z"})
 	for _, c := range items[1:] {
 		harness.Equal(t, "in index since of "+c.ChunkID, c.InIndexSince, retrievalSince)
 	}

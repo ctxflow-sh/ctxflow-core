@@ -198,7 +198,7 @@ func (k *knowledgeSuite) scenario(t *testing.T) {
 	}
 	sources := harness.GetJSON[struct {
 		Items []sourceRow `json:"items"`
-	}](t, k.s, k.cred, k.tenant.API()+"/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z")
+	}](t, k.s, k.cred, k.tenant.API()+"/data/sources?from="+harness.Day(-14)+"T00:00:00Z&to="+harness.Day(17)+"T00:00:00Z")
 	type sourceFigures struct {
 		Op                  string
 		Live                int

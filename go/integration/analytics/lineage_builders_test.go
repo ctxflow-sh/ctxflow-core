@@ -20,11 +20,8 @@ var (
 	long  = strings.Repeat("L", 300)
 )
 
-// scenarioDay is the date of the lineage scenarios.
-const scenarioDay = "2027-01-15"
-
 // at is a time of the scenario day as an RFC 3339 text with microseconds.
-func at(time string) string { return scenarioDay + "T" + time + ".000000Z" }
+func at(time string) string { return harness.ScenarioDay + "T" + time + ".000000Z" }
 
 // ingestEvent is one event of a source or of an index, written as an ingestion span of the pipeline: a source event is
 // an ingest.parse (insert, update) or a chunk-less ingest.delete of the source, an index event is an ingest.upsert or

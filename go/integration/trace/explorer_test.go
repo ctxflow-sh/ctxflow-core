@@ -108,8 +108,8 @@ func (e suite) filterBasics(t *testing.T, o owned) {
 	t.Helper()
 	root := base(o.tenant)
 	e.uploadFrom(t, o.tenant, "cart", makeSpan(10, 1, named("alpha"), withStatus(2)), makeSpan(10, 2, named("sibling")))
-	e.uploadFrom(t, o.tenant, "billing", makeSpan(11, 3, named("beta"), endingAt("1700000003000000000")))
-	e.uploadFrom(t, o.tenant, "shipping", makeSpan(12, 4, named("gamma"), endingAt("1700000002000000000")))
+	e.uploadFrom(t, o.tenant, "billing", makeSpan(11, 3, named("beta"), endingAt(harness.SpanNanos(3000))))
+	e.uploadFrom(t, o.tenant, "shipping", makeSpan(12, 4, named("gamma"), endingAt(harness.SpanNanos(2000))))
 	first := e.page(t, o.cred, root+"/spans?limit=1&sort=newest")
 	if len(first.Items) != 1 {
 		t.Fatalf("%d spans in a page of limit 1", len(first.Items))
@@ -316,8 +316,8 @@ func (e suite) rejectsMalformed(t *testing.T) {
 		base(other) + "/spans?limit=1&cursor=" + cursor,
 		base(o.tenant) + "/spans?limit=1&status=error&cursor=" + cursor,
 		base(o.tenant) + "/spans?limit=1&sort=oldest&cursor=" + cursor,
-		base(o.tenant) + "/spans?from=2025-02-02T00:00:00Z&to=2025-02-01T00:00:00Z",
-		base(o.tenant) + "/traces?from=2024-01-01T00:00:00Z&to=2025-02-03T00:00:00Z",
+		base(o.tenant) + "/spans?from=" + harness.Day(1) + "T00:00:00Z&to=" + harness.Day(0) + "T00:00:00Z",
+		base(o.tenant) + "/traces?from=" + harness.Day(-400) + "T00:00:00Z&to=" + harness.Day(0) + "T00:00:00Z",
 	} {
 		r := harness.Get(t, e.s, o.cred, path)
 		if r.Status != http.StatusBadRequest {

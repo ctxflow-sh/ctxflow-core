@@ -51,7 +51,7 @@ func (e suite) rebuildsInBatches(t *testing.T) {
 	release := harness.HoldLock(t, `select last_seq from span_rebuild_cursor where `+cursorOf+` for update`, args...)
 	invalid := []string{
 		base(a.tenant) + "/spans?traceId=invalid", base(a.tenant) + "/traces/not-a-ref", base(a.tenant) + "/spans?cursor=invalid",
-		base(a.tenant) + "/traces?from=2025-02-02T00:00:00Z&to=2025-02-01T00:00:00Z",
+		base(a.tenant) + "/traces?from=" + harness.Day(1) + "T00:00:00Z&to=" + harness.Day(0) + "T00:00:00Z",
 	}
 	var statuses []int
 	for _, path := range invalid {

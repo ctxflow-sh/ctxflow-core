@@ -27,11 +27,11 @@ func scenarioCallOf(c actionCallRow) scenarioCall {
 
 // scenarioCalls are the five calls of the action scenario, newest first.
 var scenarioCalls = []scenarioCall{
-	{"update_order", "ok", nil, new("cc"), harness.TurnRef(harness.ActionTurn3), "2026-11-21T09:00:01.000Z", "write"},
-	{"get_order", "ok", new("bob"), new("cb"), harness.TurnRef(harness.ActionTurn2), "2026-11-20T10:00:01.000Z", "read"},
-	{"get_order", "error", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), "2026-11-20T09:00:02.000Z", "unknown"},
-	{"get_order", "ok", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), "2026-11-20T09:00:01.000Z", "read"},
-	{"update_order", "ok", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), "2026-11-20T09:00:00.100Z", "write"},
+	{"update_order", "ok", nil, new("cc"), harness.TurnRef(harness.ActionTurn3), harness.ReadDay2 + "T09:00:01.000Z", "write"},
+	{"get_order", "ok", new("bob"), new("cb"), harness.TurnRef(harness.ActionTurn2), harness.ReadDay1 + "T10:00:01.000Z", "read"},
+	{"get_order", "error", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), harness.ReadDay1 + "T09:00:02.000Z", "unknown"},
+	{"get_order", "ok", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), harness.ReadDay1 + "T09:00:01.000Z", "read"},
+	{"update_order", "ok", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), harness.ReadDay1 + "T09:00:00.100Z", "write"},
 }
 
 // toolTarget is a destination of a tool.
@@ -286,8 +286,8 @@ func (r *actionReads) users(t *testing.T) {
 		Failures int    `json:"failures"`
 	}
 	harness.Equal(t, "calls per tool", harness.Deref(t, summary.ByTool, "byTool"), []byTool{{"get_order", 3, 1}, {"update_order", 2, 0}})
-	if !strings.HasPrefix(summary.Totals.LastCallAt, "2026-11-21T09:00:") {
-		t.Errorf("lastCallAt %q, want a time of 2026-11-21 09:00", summary.Totals.LastCallAt)
+	if !strings.HasPrefix(summary.Totals.LastCallAt, harness.ReadDay2+"T09:00:") {
+		t.Errorf("lastCallAt %q, want a time of "+harness.ReadDay2+" 09:00", summary.Totals.LastCallAt)
 	}
 	if page.NextCursor != nil || page.Unavailable != nil {
 		t.Errorf("nextCursor %v, unavailable %v, want none", page.NextCursor, page.Unavailable)

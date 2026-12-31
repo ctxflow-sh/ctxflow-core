@@ -32,11 +32,23 @@ const droppedTitle = "Title only a dropped item carries"
 
 var titledSource = `{"ctxflow.source_id":"doc-b","ctxflow.source_title":"` + droppedTitle + `"}`
 
-// The day of the traffic, in the past: the record views leave out what is dated after now. The month holds it.
-const (
-	selectionDay   = "2026-12-15"
-	selectionMonth = "from=2026-12-01T00:00:00Z&to=2026-12-30T00:00:00Z"
+// The day of the traffic, two weeks ago: the record views leave out what is dated after now. The month holds it and now,
+// since the reads of records count by the time a span was received.
+var (
+	selectionDate  = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -14)
+	selectionDay   = selectionDate.Format(time.DateOnly)
+	selectionMonth = daysAround(-14, 16)
 )
+
+// daysAround is the window between the midnights that many days from the day of the traffic.
+func daysAround(from, to int) string {
+	return "from=" + selectionDate.AddDate(0, 0, from).Format(time.RFC3339) + "&to=" + selectionDate.AddDate(0, 0, to).Format(time.RFC3339)
+}
+
+// daysBefore is a time of the day that many days before the day of the traffic, as an RFC 3339 text.
+func daysBefore(days int, clock string) string {
+	return selectionDate.AddDate(0, 0, -days).Format(time.DateOnly) + "T" + clock + "Z"
+}
 
 // selectionAt is a time of the day of the traffic as an RFC 3339 text; a text that holds its day stays as it is.
 func selectionAt(clock string) string {
@@ -481,7 +493,7 @@ func (v selectionView) absoluteFigures(t *testing.T) {
 	harness.AssertJSONEqual(t, "records read", harness.JSONAt(t, records.Body, "items"),
 		`[{"dataSource":"crm","records":1,"written":2}]`)
 	harness.Equal(t, "lastSeen of record_reads", v.capability(t, "derived", "id", "record_reads", "lastSeen"),
-		any("2026-12-15T09:20:00.100Z"))
+		any(selectionAt("09:20:00.100")))
 
 	// r-1 was loaded once and then selected: one read, by the load.
 	detail := v.read(t, "{env}/data/record?source=crm&id=r-1")
@@ -562,7 +574,7 @@ func discardScenarios() []discardScenario {
 			name: "a signal that stopped stays stopped",
 			traffic: func(declared bool) []map[string]any {
 				return []map[string]any{
-					turnBody(1, "2026-12-02T09:00:00Z", retrieves("s1", "doc-s")),
+					turnBody(1, daysBefore(13, "09:00:00"), retrieves("s1", "doc-s")),
 					turnBody(2, "09:00:00", discards(declared, "s2", "doc-s")),
 				}
 			},
@@ -700,7 +712,7 @@ func stepCallsBody(trace int, at string, calls ...stepCall) map[string]any {
 }
 
 // stepWindow is the day of the traffic of the step figures.
-const stepWindow = "from=2026-12-15T00:00:00Z&to=2026-12-16T00:00:00Z"
+var stepWindow = daysAround(0, 1)
 
 // stepSuite is the environment whose step figures are read, and the scopes around it that must not add to them.
 type stepSuite struct {
@@ -740,7 +752,7 @@ func newStepSuite(t *testing.T) *stepSuite {
 		stepCallsBody(2, selectionAt("10:00:00"), stepCall{name: "resent", received: 3, kept: 3}),
 		stepCallsBody(2, selectionAt("10:00:00"), stepCall{name: "resent", received: 3, kept: 1}),
 		// Five days before the others.
-		stepCallsBody(3, "2026-12-10T09:00:00Z", stepCall{name: "earlier", received: 2, kept: 1}),
+		stepCallsBody(3, daysBefore(5, "09:00:00"), stepCall{name: "earlier", received: 2, kept: 1}),
 	)
 	for i, other := range []dataAccount{x.sibling, x.far, x.foreign} {
 		harness.IngestAll(t, x.s, other.tenant.Secret,
@@ -902,8 +914,8 @@ func (x *stepSuite) foreignEnvironment(t *testing.T) {
 func (x *stepSuite) ranges(t *testing.T) {
 	want := byStep(append(append(mainRated(), mainUnrated()...), ratedRow("earlier", 2, 1)))
 	// exactly 30 days
-	harness.Equal(t, "rows of 30 days", byStep(x.read(t, x.main, "from=2026-11-16T00:00:00Z&to=2026-12-16T00:00:00Z")), want)
-	harness.Equal(t, "rows of the earlier day", x.read(t, x.main, "from=2026-12-10T00:00:00Z&to=2026-12-11T00:00:00Z"),
+	harness.Equal(t, "rows of 30 days", byStep(x.read(t, x.main, daysAround(-29, 1))), want)
+	harness.Equal(t, "rows of the earlier day", x.read(t, x.main, daysAround(-5, -4)),
 		[]stepRow{ratedRow("earlier", 2, 1)})
 }
 
@@ -927,7 +939,7 @@ func (x *stepSuite) unavailable(t *testing.T) {
 		query string
 	}{
 		{"an environment without spans", empty, stepWindow},
-		{"a range without steps", x.main, "from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z"},
+		{"a range without steps", x.main, daysAround(-14, -13)},
 	} {
 		out, _ := readData[stepsBody](t, x.s, c.a, "selections", c.query)
 		assertUnavailable(t, c.name, out.Result, "")

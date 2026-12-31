@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// replayStartMs is the instant t = 0 of a golden replay (2027-01-15T10:00:00Z), in ms since the epoch.
-var replayStartMs = time.Date(2027, 1, 15, 10, 0, 0, 0, time.UTC).UnixMilli()
+// replayStartMs is the instant t = 0 of a golden replay (10:00 of the scenario day), in ms since the epoch.
+var replayStartMs = Date(0).Add(10 * time.Hour).UnixMilli()
 
 // ReadGolden reads the golden of the core's semconv sync (tests/fixtures/conformance/<name>.golden.json) as decoded JSON.
 func ReadGolden(t testing.TB, name string) any {

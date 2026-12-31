@@ -334,7 +334,7 @@ func (f *ingestSuite) resourceIdentifiers(t *testing.T) {
 // it nothing is stored.
 func (f *ingestSuite) eventIdentifiers(t *testing.T) {
 	const spanID = "eeeeeeeeeeeeee09"
-	event := map[string]any{"timeUnixNano": "1700000000500000000", "name": "note", "attributes": attrsFor(identifierKeys)}
+	event := map[string]any{"timeUnixNano": harness.SpanNanos(500), "name": "note", "attributes": attrsFor(identifierKeys)}
 	body := harness.ExportRequest(harness.ExportOptions{Spans: []harness.OTLPSpan{
 		harness.WireSpan(harness.WireSpanOptions{SpanID: spanID, Name: "work", Events: []any{event}}),
 	}})

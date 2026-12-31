@@ -139,10 +139,10 @@ func (c *costSuite) priceHistory(t *testing.T) {
 	project := c.project(t, "cost-history")
 	c.price(t, project, map[string]any{"model": "model-a", "inputUsd": "2", "outputUsd": "10"})
 	later := c.price(t, project, map[string]any{
-		"model": "model-a", "inputUsd": "1", "outputUsd": "10", "validFrom": "2026-06-01T00:00:00Z",
+		"model": "model-a", "inputUsd": "1", "outputUsd": "10", "validFrom": harness.Day(-228) + "T00:00:00Z",
 	})
-	harness.SendCostTurn(t, c.s, project, 1, "2026-05-31T12:00:00Z", chatCallAt("2026-05-31T12:00:00Z", 1, 2, "model-a", harness.TokenUsage(1_000_000, 0)...))
-	harness.SendCostTurn(t, c.s, project, 2, "2026-06-01T12:00:00Z", chatCallAt("2026-06-01T12:00:00Z", 2, 2, "model-a", harness.TokenUsage(1_000_000, 0)...))
+	harness.SendCostTurn(t, c.s, project, 1, harness.Day(-229)+"T12:00:00Z", chatCallAt(harness.Day(-229)+"T12:00:00Z", 1, 2, "model-a", harness.TokenUsage(1_000_000, 0)...))
+	harness.SendCostTurn(t, c.s, project, 2, harness.Day(-228)+"T12:00:00Z", chatCallAt(harness.Day(-228)+"T12:00:00Z", 2, 2, "model-a", harness.TokenUsage(1_000_000, 0)...))
 
 	harness.AssertCost(t, harness.ReadCostTurn(t, c.s, c.w.A.As(harness.RoleViewer), project, 1).Cost.TurnCost, harness.AvailableCost("2", 1))
 	harness.AssertCost(t, harness.ReadCostTurn(t, c.s, c.w.A.As(harness.RoleViewer), project, 2).Cost.TurnCost, harness.AvailableCost("1", 1))
@@ -247,7 +247,7 @@ func (c *costSuite) whichOwnPrice(t *testing.T) {
 		},
 		{
 			"a price with a future date is not used yet", "cost-future",
-			[]map[string]any{price("2"), price("1", "validFrom", "2099-01-01T00:00:00Z")},
+			[]map[string]any{price("2"), price("1", "validFrom", harness.ISOText(time.Now().AddDate(50, 0, 0)))},
 			0, "2",
 		},
 	} {

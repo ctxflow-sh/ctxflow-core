@@ -60,7 +60,7 @@ func assertContextFigure(t *testing.T, what string, got contextFigure, want expe
 	assertSame(t, what+" days", got.Days, want.days)
 }
 
-// sourceVersions are doc-a, which changes on 2026-03-02, and doc-d, which never does.
+// sourceVersions are doc-a, which changes between its two versions, and doc-d, which never does.
 func sourceVersions() map[string]any {
 	source := func(label int, id, hash, at string) harness.PipelineSpan {
 		return harness.PipelineSpan{
@@ -69,8 +69,8 @@ func sourceVersions() map[string]any {
 		}
 	}
 	return harness.PipelineBody(
-		source(1, "doc-a", hash1, "2026-03-01T08:00:00Z"), source(2, "doc-a", hash2, "2026-03-02T08:00:00Z"),
-		source(3, "doc-d", hash1, "2026-03-01T08:00:00Z"))
+		source(1, "doc-a", hash1, harness.Day(-320)+"T08:00:00Z"), source(2, "doc-a", hash2, harness.Day(-319)+"T08:00:00Z"),
+		source(3, "doc-d", hash1, harness.Day(-320)+"T08:00:00Z"))
 }
 
 // contextItem is a retrieved item: stale when it served the first version of doc-a, current when that of doc-d, of
@@ -193,7 +193,7 @@ func assertNothingToDivide(t *testing.T, what string, f contextFigure) {
 // nothingToDivide is a turn with neither retrieval nor tool call, and a range in which nothing was received.
 func (m metricsSuite) nothingToDivide(t *testing.T) {
 	a := m.contextAccount(t, "metrics-context-nothing", supportTurn(1, metricDay1, 8))
-	for _, window := range []string{harness.Window, "from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z"} {
+	for _, window := range []string{harness.Window, harness.NoData.Query()} {
 		got := m.context(t, a, window)
 		assertNothingToDivide(t, "stale", got.Stale)
 		assertNothingToDivide(t, "missing retrieval", got.MissingRetrieval)

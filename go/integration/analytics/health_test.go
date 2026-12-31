@@ -16,8 +16,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// t0 is the instant, in ms, the turns of these tests count from (2027-01-15).
-const t0 int64 = 1_800_000_000_000
+// t0 is the instant, in ms, the turns of these tests count from (08:00 of the scenario day).
+var t0 = harness.Date(0).Add(8 * time.Hour).UnixMilli()
 
 const hourMs = int64(time.Hour / time.Millisecond)
 
