@@ -45,6 +45,18 @@ type viewDeps struct {
 	logger     *slog.Logger
 }
 
+// openAlertPool opens the pool of the alert evaluator at url.
+func openAlertPool(ctx context.Context, url string) (*db.Pool, error) {
+	return db.Open(ctx, db.Config{URL: url, MaxConns: alertConns})
+}
+
+// newAlertEvaluator returns the evaluator of the alert rules on its pool, for the server and the sweep command. No alert
+// metric reads a score or a cost, so its readings need neither entitlements nor list prices.
+func newAlertEvaluator(pool *db.Pool, notices *notifications.Service, logger *slog.Logger) *alerts.Evaluator {
+	readers := analytics.NewService(pool, evals.NewService(pool, nil), modelprices.Books{})
+	return alerts.NewEvaluator(pool, readers, notices, logger)
+}
+
 // registerViews declares the analytics reads and the evaluator runs (registerReads), then the operations of the alerts
 // and, unless offline, the kind that evaluates the rules on a pool of its own at url.
 func registerViews(ctx context.Context, contract *api.API, d viewDeps, url string, offline bool) (*analytics.Service, alerting, error) {
@@ -56,10 +68,10 @@ func registerViews(ctx context.Context, contract *api.API, d viewDeps, url strin
 	if offline {
 		return views, alerting{}, nil
 	}
-	own, err := db.Open(ctx, db.Config{URL: url, MaxConns: alertConns})
+	own, err := openAlertPool(ctx, url)
 	if err != nil {
 		return nil, alerting{}, err
 	}
-	evaluator := alerts.NewEvaluator(own, analytics.NewService(own, d.scores, d.books), d.notices, d.logger)
+	evaluator := newAlertEvaluator(own, d.notices, d.logger)
 	return views, alerting{evaluator: evaluator, pool: own}, alerts.RegisterEvaluation(d.executions, evaluator)
 }

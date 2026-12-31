@@ -52,7 +52,7 @@ type Metric struct {
 
 // UsesMinSamples is whether some stat of the metric holds only over enough samples.
 func (m Metric) UsesMinSamples() bool {
-	return slices.ContainsFunc(m.Stats, func(s string) bool { return slices.Contains(sampled, s) })
+	return slices.ContainsFunc(m.Stats, isSampled)
 }
 
 const (

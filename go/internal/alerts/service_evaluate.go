@@ -99,7 +99,7 @@ func groupRules(rules []AlertRule) []grouped {
 		if !ok {
 			continue
 		}
-		key := group{r.TenantID, r.EnvironmentID, metric.Family, time.Duration(r.WindowSeconds) * time.Second}
+		key := group{r.TenantID, r.EnvironmentID, metric.Family, windowOf(r)}
 		i, seen := index[key]
 		if !seen {
 			i = len(out)
@@ -177,7 +177,7 @@ func (e *Evaluator) evaluate(ctx context.Context, g grouped, start time.Time, ou
 	case err != nil:
 		e.log.Error("alert reading failed", "family", g.family, "environment", g.environmentID, "err", err)
 		out.Failed += len(g.rules)
-		e.postpone(ctx, g, nil, func(r AlertRule) time.Time { return start.Add(cadenceOf(r)) })
+		e.postpone(ctx, g, nil, func(r AlertRule) time.Time { return start.Add(cadence(windowOf(r))) })
 		return
 	}
 	for _, r := range g.rules {
@@ -188,9 +188,7 @@ func (e *Evaluator) evaluate(ctx context.Context, g grouped, start time.Time, ou
 	}
 }
 
-func cadenceOf(r AlertRule) time.Duration {
-	return cadence(time.Duration(r.WindowSeconds) * time.Second)
-}
+func windowOf(r AlertRule) time.Duration { return time.Duration(r.WindowSeconds) * time.Second }
 
 // slow marks the rules of a group that was not read; they stay due, behind the ones that waited longer.
 func (e *Evaluator) slow(ctx context.Context, g grouped, start time.Time, out *EvalResult) {
@@ -245,7 +243,7 @@ func (e *Evaluator) write(ctx context.Context, r AlertRule, read reading, start 
 		}
 		return storeEvaluation(ctx, tx, SaveEvaluationParams{
 			LastEvaluatedAt: &now, LastOutcome: v.outcome, LastValue: v.value, OkStreak: done.okStreak,
-			NextEvalAt: start.Add(cadenceOf(rule)), TenantID: rule.TenantID, ProjectID: rule.ProjectID, ID: rule.ID,
+			NextEvalAt: start.Add(cadence(windowOf(rule))), TenantID: rule.TenantID, ProjectID: rule.ProjectID, ID: rule.ID,
 		})
 	})
 	if err != nil {
@@ -263,7 +261,7 @@ func (e *Evaluator) write(ctx context.Context, r AlertRule, read reading, start 
 func conditionOf(r AlertRule) Condition {
 	return Condition{
 		Metric: r.Metric, Stat: r.Stat, Comparator: r.Comparator, Threshold: r.Threshold,
-		Window: time.Duration(r.WindowSeconds) * time.Second, MinSamples: int(r.MinSamples),
+		Window: windowOf(r), MinSamples: int(r.MinSamples),
 	}
 }
 

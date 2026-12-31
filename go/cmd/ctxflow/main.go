@@ -593,8 +593,7 @@ func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, logger *slog.Logge
 	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions, notices); err != nil {
 		return nil, err
 	}
-	readers := analytics.NewService(alertPool, evals.NewService(alertPool, nil), modelprices.Books{})
-	if err := alerts.RegisterEvaluation(executions, alerts.NewEvaluator(alertPool, readers, notices, logger)); err != nil {
+	if err := alerts.RegisterEvaluation(executions, newAlertEvaluator(alertPool, notices, logger)); err != nil {
 		return nil, err
 	}
 	if cfg.AuthSecret == "" {
@@ -635,7 +634,7 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
-	alertPool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL, MaxConns: alertConns})
+	alertPool, err := openAlertPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}

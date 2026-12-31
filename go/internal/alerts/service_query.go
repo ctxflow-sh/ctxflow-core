@@ -108,7 +108,8 @@ func episodesAfter(ctx context.Context, tx db.TenantTx, p ListEpisodesParams, af
 	var out []ListEpisodesRow
 	started := after.ID != ""
 	for _, open := range []bool{true, false} {
-		if started && !after.Open && open {
+		full := len(out) == int(p.RowLimit)
+		if full || (started && !after.Open && open) {
 			continue
 		}
 		part := p
