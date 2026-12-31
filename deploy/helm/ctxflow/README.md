@@ -1,5 +1,7 @@
 # ctxflow Helm chart
 
+[ctxflow](https://ctxflow.sh) is observability for LLM applications and AI agents, built on OpenTelemetry. Documentation: [docs.ctxflow.sh](https://docs.ctxflow.sh).
+
 Runs the self-hosted ctxflow core on Kubernetes, against an **external** PostgreSQL: the chart installs no database, no TLS proxy and no backups. The core is source-available under [ELv2](https://github.com/ctxflow-sh/ctxflow-core/blob/main/LICENSE). For a single server without Kubernetes, use the [Compose kit](https://github.com/ctxflow-sh/ctxflow-core/blob/main/deploy/README.md).
 
 ## Requirements
@@ -51,10 +53,10 @@ ingress:
 ```
 
 ```sh
-helm install ctxflow <chart-oci-url> --version <version> -n ctxflow -f values.yaml
+helm install ctxflow oci://ghcr.io/ctxflow-sh/charts/ctxflow --version <X.Y.Z> -n ctxflow -f values.yaml
 ```
 
-From a clone of the repository, use `deploy/helm/ctxflow` as the chart and set `image.tag` to a release.
+`<X.Y.Z>` is a ctxflow release: the chart has the version of the release and brings its image. From a clone of the repository, use `deploy/helm/ctxflow` as the chart and set `image.tag` to a release.
 
 Keep a copy of the Secret: a restore of the database needs the same passwords, and another `auth-secret` signs every user out and makes the encrypted stored data unreadable.
 
@@ -86,7 +88,7 @@ The first start creates the database roles (a Job, before the other resources) a
 | `config.mailFrom`, `.mailTransport`                    | server default                            | Mail sender and transport                                                                                             |
 | `config.googleClientId`, `.githubClientId`             | server default                            | OAuth sign-in                                                                                                         |
 | `config.trustedIpHeader`                               | `""`                                      | Header with the client address that your proxy sets and replaces (`x-real-ip`). Without it, rate limits are per proxy |
-| `config.versionCheck`                                  | on                                        | `"off"` stops the version check                                                                                       |
+| `config.versionCheck`                                  | on                                        | See Version check below                                                                                               |
 | `extraEnv`                                             | `{}`                                      | Any other variable, as `NAME: value`, for the app and the Job                                                         |
 | `bootstrapRoles.enabled`                               | `true`                                    | Job that creates the roles. With `false`, create them yourself                                                        |
 | `replicaCount`                                         | `1`                                       | With more than one, the sign-in rate limits are multiplied                                                            |
@@ -107,10 +109,10 @@ All variables: [configuration reference](https://github.com/ctxflow-sh/ctxflow-c
 
 ## Upgrade
 
-Read the release notes and take a backup of the database first (the chart makes none). Then install the new chart version, which brings its image:
+Read the release notes and take a backup of the database first (the chart makes none). Then install the new chart version:
 
 ```sh
-helm upgrade ctxflow <chart-oci-url> --version <new version> -n ctxflow -f values.yaml
+helm upgrade ctxflow oci://ghcr.io/ctxflow-sh/charts/ctxflow --version <new X.Y.Z> -n ctxflow -f values.yaml
 ```
 
 The Job runs again, and in `auto` mode the new pod applies the migrations before it serves. The old pod serves meanwhile: this is supported from the previous release only. If you skip releases, scale the Deployment to 0 first. With `schema-manual` or `manual`, run the `migrate` command of the new image yourself before the upgrade ([Upgrades](https://github.com/ctxflow-sh/ctxflow-core/blob/main/CONTRIBUTING.md#upgrades)). Migrations do not go backwards.

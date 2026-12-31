@@ -42,6 +42,34 @@ app.kubernetes.io/component: core
 {{- end -}}
 {{- end -}}
 
+{{/* securityContext and resources of a container, the same for the server and the Job. */}}
+{{- define "ctxflow.containerSettings" -}}
+{{- with .Values.securityContext -}}
+securityContext:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.resources }}
+resources:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{/* Where the pods run, the same for the server and the Job. */}}
+{{- define "ctxflow.scheduling" -}}
+{{- with .Values.nodeSelector -}}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
 {{/* A value as an environment string. YAML numbers arrive as floats (5242880 would print as 5.24288e+06). */}}
 {{- define "ctxflow.string" -}}
 {{- if and (kindIs "float64" .) (eq (float64 (int64 .)) .) -}}
