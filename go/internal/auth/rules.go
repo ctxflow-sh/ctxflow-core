@@ -51,6 +51,7 @@ var (
 		"evaluator":     {"read"},
 		"modelPrice":    {"read"},
 		"prompt":        {"read"},
+		"alertRule":     {"read"},
 	}
 	adminStatements = statements{
 		"organization":  {"update"},
@@ -64,10 +65,12 @@ var (
 		"evaluator":     {"read", "run", "configure"},
 		"modelPrice":    {"read", "configure"},
 		"prompt":        {"read", "create", "publish"},
+		"alertRule":     {"read", "silence", "configure"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
-	// A member reads everything, creates environments, manages API keys, annotates, runs evaluators and writes prompts.
-	memberStatements = withResource(
+	// A member reads everything, creates environments, manages API keys, annotates, runs evaluators, writes prompts
+	// and silences alert rules.
+	memberStatements = withResource(withResource(
 		withResource(
 			withResource(
 				withResource(
@@ -75,7 +78,8 @@ var (
 					"apiKey", "create", "read", "revoke"),
 				"score", "read", "annotate"),
 			"evaluator", "read", "run"),
-		"prompt", "read", "create")
+		"prompt", "read", "create"),
+		"alertRule", "read", "silence")
 )
 
 // withResource returns a copy of s where resource allows actions.
