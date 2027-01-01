@@ -2,7 +2,11 @@
  * The actions on one rule, and on what they change: the rules, the episodes and the side menu are read again. Each
  * answers the notice to show; the caller shows it where its person looks.
  */
-import { useMutation, useQueryClient } from "@tanstack/vue-query";
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/vue-query";
 import { computed } from "vue";
 import {
   deleteAlertRuleMutation,
@@ -20,15 +24,29 @@ export type Silence = NonNullable<RulePatch["silence"]>;
 /** The testid of the success notice of an action on a rule. */
 export const RULE_NOTICE = "alert-rule-notice";
 
-const SILENCE_MS: Partial<Record<Silence, number>> = {
-  "1h": 3_600_000,
-  "8h": 8 * 3_600_000,
-  "24h": 86_400_000,
-  "7d": 7 * 86_400_000,
-};
+/** The silences that end by themselves. */
+const TIMED: ReadonlySet<Silence> = new Set(["1h", "8h", "24h", "7d"]);
 
 /** The queries that a change of a rule makes stale, in every project and environment. */
-const CHANGED = ["listAlertRules", "getAlertRule", "listAlertEpisodes"];
+const RULE_QUERIES = ["listAlertRules", "getAlertRule", "listAlertEpisodes"];
+
+/** Reads again the queries of these operations, in every project and environment. */
+export function invalidateOperations(
+  queryClient: QueryClient,
+  operations: readonly string[],
+): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: (q) => {
+      const [key] = q.queryKey;
+      return (
+        typeof key === "object" &&
+        key !== null &&
+        "_id" in key &&
+        operations.includes(String(key._id))
+      );
+    },
+  });
+}
 
 /** Silence, enable or delete the rules of a project. */
 export function useAlertActions(projectId: string) {
@@ -36,41 +54,30 @@ export function useAlertActions(projectId: string) {
   const update = useMutation(updateAlertRuleMutation());
   const remove = useMutation(deleteAlertRuleMutation());
 
-  function refresh(): Promise<void> {
-    return queryClient.invalidateQueries({
-      predicate: (q) => {
-        const [key] = q.queryKey;
-        return (
-          typeof key === "object" &&
-          key !== null &&
-          "_id" in key &&
-          CHANGED.includes(String(key._id))
-        );
-      },
-    });
-  }
+  const refresh = (): Promise<void> =>
+    invalidateOperations(queryClient, RULE_QUERIES);
 
-  async function patch(rule: Rule, body: RulePatch): Promise<void> {
-    await update.mutateAsync({
+  async function patch(rule: Rule, body: RulePatch): Promise<Rule> {
+    const changed = await update.mutateAsync({
       path: { projectId, ruleId: rule.id },
       body,
     });
     await refresh();
+    return changed;
   }
 
   async function silence(rule: Rule, value: Silence): Promise<Notice> {
-    await patch(rule, { silence: value });
+    const { silencedUntil } = await patch(rule, { silence: value });
     if (value === "off")
       return {
         testid: RULE_NOTICE,
         title: `“${rule.name}” is no longer silenced`,
         detail: "It sends notices again from the next check.",
       };
-    const ms = SILENCE_MS[value];
     const until =
-      ms === undefined
-        ? "until you turn it back on"
-        : `until ${formatAlertClock(new Date(Date.now() + ms).toISOString(), Date.now())}`;
+      TIMED.has(value) && silencedUntil !== null
+        ? `until ${formatAlertClock(silencedUntil, Date.now())}`
+        : "until you turn it back on";
     return {
       testid: RULE_NOTICE,
       title: `“${rule.name}” is silenced ${until}`,

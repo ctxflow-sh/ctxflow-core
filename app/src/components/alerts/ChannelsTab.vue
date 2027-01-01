@@ -11,6 +11,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import RowsSkeleton from "@/components/app/RowsSkeleton.vue";
 import SecretOnce from "@/components/app/SecretOnce.vue";
 import { Button } from "@/components/ui/button";
+import { invalidateOperations } from "@/composables/useAlertActions";
 import { useAlertChannels } from "@/composables/useAlertData";
 import {
   deleteAlertChannelMutation,
@@ -40,8 +41,16 @@ const channels = useAlertChannels(props.projectId);
 const usedBy = (id: string): number =>
   props.rules.filter((r) => r.channelIds.includes(id)).length;
 
+/** Reads again the channels, and the rules that name them. */
+const refresh = (): Promise<void> =>
+  invalidateOperations(queryClient, [
+    "listAlertChannels",
+    "listAlertRules",
+    "getAlertRule",
+  ]);
+
 async function done(title: string): Promise<void> {
-  await queryClient.invalidateQueries();
+  await refresh();
   showNotice({ testid: "alert-channel-notice", title }, route.path);
 }
 
@@ -66,7 +75,7 @@ function openDialog(channel: Channel | null): void {
 }
 async function saved(message: string): Promise<void> {
   // A new webhook says so in the block of its secret.
-  if (secret.value?.added) await queryClient.invalidateQueries();
+  if (secret.value?.added) await refresh();
   else await done(message);
 }
 
@@ -107,7 +116,7 @@ async function confirm(): Promise<void> {
       const rotated = await rotate.mutateAsync({ path });
       target.value = null;
       showSecret(rotated, false);
-      await queryClient.invalidateQueries();
+      await refresh();
     }
   } catch (e) {
     failure.value = errorMessage(

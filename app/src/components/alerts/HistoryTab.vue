@@ -162,25 +162,23 @@ function duration(e: Episode, now: number): string {
                 </div>
               </TableCell>
               <TableCell :class="['py-2.5', CARD_CELL]">
-                <template v-if="ruleOf(e)">
-                  <button
-                    type="button"
-                    class="rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                    @click="emit('open', e.ruleId)"
-                  >
-                    {{ e.ruleName }}
-                  </button>
-                  <span
-                    :class="[
-                      'ml-1.5 font-mono text-[11px]',
-                      ruleOf(e)?.severity === 'critical'
-                        ? 'text-destructive'
-                        : 'text-warning',
-                    ]"
-                    >{{ ruleOf(e)?.severity }}</span
-                  >
-                </template>
-                <span v-else class="text-muted-foreground">Deleted rule</span>
+                <button
+                  type="button"
+                  class="rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  @click="emit('open', e.ruleId)"
+                >
+                  {{ e.ruleName }}
+                </button>
+                <span
+                  v-if="ruleOf(e)"
+                  :class="[
+                    'ml-1.5 font-mono text-[11px]',
+                    ruleOf(e)?.severity === 'critical'
+                      ? 'text-destructive'
+                      : 'text-warning',
+                  ]"
+                  >{{ ruleOf(e)?.severity }}</span
+                >
               </TableCell>
               <TableCell
                 v-if="environmentName"
@@ -197,7 +195,7 @@ function duration(e: Episode, now: number): string {
               </TableCell>
               <TableCell
                 :class="['py-2.5 font-mono', CARD_CELL, CARD_LABELLED]"
-                data-label="Lasted"
+                data-label="Duration"
                 >{{ now === null ? "" : duration(e, now) }}</TableCell
               >
               <TableCell

@@ -5,7 +5,7 @@
  */
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import ConditionChart from "@/components/alerts/ConditionChart.vue";
 import RuleActions from "@/components/alerts/RuleActions.vue";
 import RuleState from "@/components/alerts/RuleState.vue";
@@ -55,6 +55,8 @@ const props = defineProps<{
   busy: boolean;
   /** What the last action on the rule did. */
   notice: Notice | null;
+  /** Why the last action on the rule failed; empty when it did not. */
+  error: string;
 }>();
 const emit = defineEmits<{
   silence: [rule: Rule, value: Silence];
@@ -63,6 +65,16 @@ const emit = defineEmits<{
   delete: [rule: Rule];
   close: [];
 }>();
+
+const route = useRoute();
+/** The channels tab, keeping the environment filter of the page. */
+const channelsLink = computed(() => ({
+  path: alertsPath(props.projectId, "channels"),
+  query:
+    route.query.environment === undefined
+      ? {}
+      : { environment: route.query.environment },
+}));
 
 const ruleQuery = useQuery(
   computed(() => ({
@@ -200,6 +212,15 @@ const open = computed({
         :testid="notice.testid"
       />
 
+      <p
+        v-if="error"
+        role="alert"
+        class="mx-4 mb-2 text-sm text-destructive"
+        data-testid="alert-action-error"
+      >
+        {{ error }}
+      </p>
+
       <QueryState
         :pending="ruleQuery.isPending.value"
         :error="ruleQuery.error.value"
@@ -268,7 +289,7 @@ const open = computed({
             <div class="mb-2 flex items-baseline justify-between">
               <h3 class="text-sm font-semibold">Channels</h3>
               <RouterLink
-                :to="alertsPath(projectId, 'channels')"
+                :to="channelsLink"
                 class="text-xs text-muted-foreground hover:underline"
                 >Manage channels</RouterLink
               >

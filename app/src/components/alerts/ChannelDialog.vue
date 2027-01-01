@@ -71,13 +71,13 @@ async function save(): Promise<string> {
   if (target !== null) {
     const saved = await update.mutateAsync({
       path: { projectId: props.projectId, channelId: target.id },
-      body: { name: name.value, ...destination },
+      body: { name: name.value.trim(), ...destination },
     });
     return `“${saved.name}” is saved`;
   }
   const added = await create.mutateAsync({
     path: { projectId: props.projectId },
-    body: { name: name.value, type: channelType.value, ...destination },
+    body: { name: name.value.trim(), type: channelType.value, ...destination },
   });
   if (added.signingSecret !== undefined) emit("secret", added);
   return `“${added.name}” is added`;

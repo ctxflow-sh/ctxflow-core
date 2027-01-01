@@ -313,7 +313,11 @@ const activeSettings = computed(() =>
                       class="text-destructive"
                       data-testid="nav-alerts-badge"
                     >
-                      <span aria-hidden="true">{{ firing }}</span>
+                      <span
+                        aria-hidden="true"
+                        class="group-data-[collapsible=icon]:hidden"
+                        >{{ firing }}</span
+                      >
                       <span class="sr-only"
                         >{{ plural(firing, "rule") }} firing</span
                       >

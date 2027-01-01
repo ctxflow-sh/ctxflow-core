@@ -48,7 +48,7 @@ function outcome(d: Delivery): { word: string; tone: string; why: string } {
       <span :class="['mr-1.5 font-mono text-xs', outcome(d).tone]">{{
         outcome(d).word
       }}</span>
-      <time :datetime="d.at" :title="d.at">{{ channelText(d) }}</time><span
+      <span :title="d.at">{{ channelText(d) }}</span><span
         v-if="outcome(d).why"
         class="text-muted-foreground"
         >, {{ outcome(d).why }}</span

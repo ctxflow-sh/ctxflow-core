@@ -136,7 +136,12 @@ function closeRule(): void {
   });
 }
 const sheetNotice = ref<Notice | null>(null);
-watch(openId, () => (sheetNotice.value = null));
+/** The failure of the last action on a rule, shown where it was asked for. */
+const actionError = ref("");
+watch(openId, () => {
+  sheetNotice.value = null;
+  actionError.value = "";
+});
 
 /* The limit of the organization. */
 const quota = useRuleQuota();
@@ -149,11 +154,12 @@ const limitError = computed(() => {
     data: { code: "limit_reached", limit: RULES_LIMIT, max: quota.max.value },
   });
 });
+/** The limit the server named when it refused, else the one of the license. */
+const ruleMax = computed(() => limitMax(limitError.value) ?? quota.max.value);
 const limitText = computed(() => {
-  const max = limitMax(limitError.value) ?? quota.max.value;
   return {
     title: "Alert rule limit reached",
-    detail: `Your plan allows ${max} alert rules in the organization. The rules you have keep running; delete one to add another.`,
+    detail: `Your plan allows ${ruleMax.value} alert rules in the organization. The rules you have keep running; delete one to add another.`,
   };
 });
 const quotaText = computed(() =>
@@ -164,7 +170,7 @@ const quotaText = computed(() =>
 const limitReason = computed(() =>
   limitError.value === null
     ? ""
-    : `Your plan allows ${quota.max.value} alert rules in the organization. Delete one to add another.`,
+    : `Your plan allows ${ruleMax.value} alert rules in the organization. Delete one to add another.`,
 );
 // Once a rule goes, a refusal no longer holds.
 watch(
@@ -193,13 +199,16 @@ function show(notice: Notice): void {
 
 /* Actions on a rule. */
 const actions = useAlertActions(projectId);
-const actionError = ref("");
 async function run(action: () => Promise<Notice>): Promise<void> {
+  const sheet = openId.value;
   actionError.value = "";
+  sheetNotice.value = null;
   try {
     show(await action());
   } catch (e) {
-    actionError.value = errorMessage(e, "Could not change the rule.");
+    // The sheet of another rule does not get the failure of this one.
+    if (openId.value === sheet)
+      actionError.value = errorMessage(e, "Could not change the rule.");
   }
 }
 const silence = (rule: Rule, value: Silence) =>
@@ -260,7 +269,10 @@ const emptyTitle = computed(() =>
     <DefineActions>
       <span
         v-if="quotaText"
-        class="font-mono text-xs whitespace-nowrap text-muted-foreground"
+        :class="[
+          'font-mono text-xs whitespace-nowrap',
+          limitError === null ? 'text-muted-foreground' : 'text-warning',
+        ]"
         data-testid="alert-rules-count"
         >{{ quotaText }}</span
       >
@@ -419,6 +431,7 @@ const emptyTitle = computed(() =>
       :can-configure="canConfigure"
       :busy="actions.busy.value"
       :notice="sheetNotice"
+      :error="actionError"
       @silence="silence"
       @edit="openDialog"
       @toggle="toggle"
