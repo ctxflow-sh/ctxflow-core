@@ -382,7 +382,8 @@ func (s *channelSuite) assertNoTraceData(t *testing.T, body []byte) {
 }
 
 // assertSlack checks the n-th Slack request: {"text","blocks"} with the rule name, state, the value in the format of
-// the notice (ms as seconds with one decimal) and the link to the alert.
+// the notice (ms as seconds with one decimal) and the link to the alert. A resolved message says that the value is
+// now on the good side of the rule: "is 0.1 s, with the rule above 1.0 s".
 func (s *channelSuite) assertSlack(t *testing.T, event string, n int) {
 	t.Helper()
 	s.assertSent(t, s.slack, event, n)
@@ -400,7 +401,7 @@ func (s *channelSuite) assertSlack(t *testing.T, event string, n int) {
 	}
 	value := "5.0 s" // slow
 	if event == "resolved" {
-		value = "0.1 s" // fast
+		value = "is 0.1 s, with the rule above 1.0 s" // fast, against the threshold
 	}
 	// the decoded strings: JSON may write the & of the link as \u0026
 	var payload any

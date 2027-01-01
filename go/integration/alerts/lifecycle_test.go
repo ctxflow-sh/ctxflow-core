@@ -217,6 +217,7 @@ func (l *lifecycleSuite) deleted(t *testing.T) {
 		t.Fatal("no pending delivery before the delete")
 	}
 	before := l.episodes(t, "?ruleId="+l.id)
+	harness.Equal(t, "notice open before the delete", l.notice(t).ResolvedAt == nil, true)
 
 	path := rulePath(l.tenant.ProjectID, l.id)
 	harness.API(t, l.s, l.owner, http.MethodDelete, path, nil).RequireStatus(t, http.StatusNoContent)
@@ -227,6 +228,16 @@ func (l *lifecycleSuite) deleted(t *testing.T) {
 	harness.Equal(t, "the open episode", rows[len(rows)-1], episodeRow{EndReason: new("deleted")})
 	harness.Equal(t, "channel links", harness.One[int](t, links, l.id), 0)
 	harness.Equal(t, "pending deliveries", harness.One[int](t, pending, l.id), 0)
+	// the delete resolves the notice of the rule
+	harness.Deref(t, l.notice(t).ResolvedAt, "resolvedAt")
+
+	// a deleted rule is never due: a pass over slow turns leaves its row, its episodes and its notice as they were
+	row, resolved := rowOf(t, l.id), l.notice(t)
+	makeDue(t, l.id)
+	run(t, l.s)
+	harness.Equal(t, "row after a pass", rowOf(t, l.id), row)
+	harness.Equal(t, "episodes after a pass", episodeRows(t, l.id), rows)
+	harness.Equal(t, "notice after a pass", l.notice(t), resolved)
 
 	snapshot := harness.SnapshotTenant(t, l.tenant.TenantID)
 	harness.AssertCode(t, harness.API(t, l.s, l.owner, http.MethodDelete, path, nil), http.StatusNotFound, "NOT_FOUND")
