@@ -171,10 +171,13 @@ ORDER BY u.email;
 -- name: ProjectName :one
 SELECT name FROM project WHERE tenant_id = @tenant_id AND id = @id;
 
--- name: RuleChannels :many
-SELECT channel_id FROM alert_rule_channel
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND rule_id = @rule_id
-ORDER BY channel_id;
+-- name: HoldRuleChannels :many
+-- The channels of a rule, which stay until the transaction ends.
+SELECT ch.id FROM alert_rule_channel rc
+JOIN alert_channel ch ON ch.tenant_id = rc.tenant_id AND ch.project_id = rc.project_id AND ch.id = rc.channel_id
+WHERE rc.tenant_id = @tenant_id AND rc.project_id = @project_id AND rc.rule_id = @rule_id
+ORDER BY ch.id
+FOR KEY SHARE OF ch;
 
 -- name: ClearRuleChannels :exec
 DELETE FROM alert_rule_channel WHERE tenant_id = @tenant_id AND project_id = @project_id AND rule_id = @rule_id;

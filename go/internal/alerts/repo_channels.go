@@ -76,9 +76,10 @@ func readProjectName(ctx context.Context, tx db.TenantTx, p ProjectNameParams) (
 	return db.Queried(ctx, "read project name", New(db.Q(tx)).ProjectName, p)
 }
 
-// queryRuleChannels is the channels a rule sends to.
-func queryRuleChannels(ctx context.Context, tx db.TenantTx, p RuleChannelsParams) ([]string, error) {
-	return db.Queried(ctx, "read rule channels", New(db.Q(tx)).RuleChannels, p)
+// keepRuleChannels is the channels of a rule, which cannot be deleted until the transaction ends: one deleted at the
+// same time is left out, and does not fail the deliveries of the others.
+func keepRuleChannels(ctx context.Context, tx db.TenantTx, p HoldRuleChannelsParams) ([]string, error) {
+	return db.Queried(ctx, "hold rule channels", New(db.Q(tx)).HoldRuleChannels, p)
 }
 
 // replaceRuleChannels makes ids the channels of the rule.

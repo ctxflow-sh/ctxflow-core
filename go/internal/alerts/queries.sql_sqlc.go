@@ -214,6 +214,41 @@ func (q *Queries) HoldChannels(ctx context.Context, arg HoldChannelsParams) ([]s
 	return items, nil
 }
 
+const holdRuleChannels = `-- name: HoldRuleChannels :many
+SELECT ch.id FROM alert_rule_channel rc
+JOIN alert_channel ch ON ch.tenant_id = rc.tenant_id AND ch.project_id = rc.project_id AND ch.id = rc.channel_id
+WHERE rc.tenant_id = $1 AND rc.project_id = $2 AND rc.rule_id = $3
+ORDER BY ch.id
+FOR KEY SHARE OF ch
+`
+
+type HoldRuleChannelsParams struct {
+	TenantID  string
+	ProjectID string
+	RuleID    string
+}
+
+// The channels of a rule, which stay until the transaction ends.
+func (q *Queries) HoldRuleChannels(ctx context.Context, arg HoldRuleChannelsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, holdRuleChannels, arg.TenantID, arg.ProjectID, arg.RuleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertChannel = `-- name: InsertChannel :one
 INSERT INTO alert_channel (id, tenant_id, project_id, name, type, recipients, target_sealed, target_hint,
     signing_sealed, created_by)
@@ -980,38 +1015,6 @@ func (q *Queries) PurgeAlerts(ctx context.Context, arg PurgeAlertsParams) (int64
 	var deleted int64
 	err := row.Scan(&deleted)
 	return deleted, err
-}
-
-const ruleChannels = `-- name: RuleChannels :many
-SELECT channel_id FROM alert_rule_channel
-WHERE tenant_id = $1 AND project_id = $2 AND rule_id = $3
-ORDER BY channel_id
-`
-
-type RuleChannelsParams struct {
-	TenantID  string
-	ProjectID string
-	RuleID    string
-}
-
-func (q *Queries) RuleChannels(ctx context.Context, arg RuleChannelsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, ruleChannels, arg.TenantID, arg.ProjectID, arg.RuleID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var channel_id string
-		if err := rows.Scan(&channel_id); err != nil {
-			return nil, err
-		}
-		items = append(items, channel_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const rulesByID = `-- name: RulesByID :many
