@@ -3,7 +3,6 @@ package alerts
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
@@ -108,21 +107,14 @@ func ingestSeries(ctx context.Context, readers Readers, q readRequest, period ti
 	}), err
 }
 
-// silenceSeries gives each bucket the longest time in it with no span received: the whole bucket, up to the end of the
-// window, when none was. An environment that never received anything has no silence to show.
+// silenceSeries gives each bucket the time since the last span received at its end, capped at the end of the window:
+// what a rule would judge at that instant. A bucket that ends before the first span has no value.
 func silenceSeries(ctx context.Context, readers Readers, q readRequest, period time.Duration) (bucketReading, error) {
-	last, err := readers.LastReceived(ctx, q.caller, q.environmentID)
-	if err != nil || last == nil {
-		return bucket(func(int64, *reading) {}), err
-	}
 	quiet, err := readers.SilenceSeries(ctx, q.caller, q.environmentID, q.window, period)
 	return bucket(func(at int64, out *reading) {
-		longest, ok := quiet[at]
-		if !ok {
-			start := time.Unix(at, 0)
-			longest = slices.MinFunc([]time.Time{start.Add(period), q.window.To}, time.Time.Compare).Sub(start)
+		if since, ok := quiet[at]; ok {
+			out.set(metricIngestSilence, statMinutes, since.Minutes(), 0)
 		}
-		out.set(metricIngestSilence, statMinutes, longest.Minutes(), 0)
 	}), err
 }
 

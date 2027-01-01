@@ -805,19 +805,17 @@ where k.tenant_id = @tenant_id and k.project_id = @project_id and k.environment_
 group by 1;
 
 -- name: SilenceBuckets :many
--- The longest time with no span received inside each bucket that has one, in seconds: before the first span of the
--- bucket, between two of them and after the last one (up to the end of the window for the last bucket). One ordered
--- walk of the spans received in the window.
-with walk as (
-  select extract(epoch from s.received_at)::float8 as at_s,
-         extract(epoch from lag(s.received_at) over (order by s.received_at))::float8 as previous_s,
-         (floor(extract(epoch from s.received_at) / @bucket_seconds::bigint) * @bucket_seconds::bigint)::bigint as bucket_s
-  from span s
-  where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
-    and s.received_at >= @from_at::timestamptz and s.received_at < @to_at::timestamptz)
-select bucket_s::text as bucket,
-       greatest(max(at_s - greatest(coalesce(previous_s, 0), bucket_s)),
-         least(bucket_s + @bucket_seconds::bigint, extract(epoch from @to_at::timestamptz)) - max(at_s))::float8
-         as quiet_seconds
-from walk
-group by bucket_s;
+-- For each bucket of `bucket_seconds` from `from_s` to before `to_s` (epoch seconds), the seconds from the newest span
+-- received at or before the end of the bucket (capped at `to_s`) to that end. A bucket with no span that old (inside the
+-- retention floor) has no row. One index probe per bucket, with no walk of the spans of the range. The ends are made in
+-- a fenced subquery: under row security a call such as to_timestamp in the probe would keep it out of the index condition.
+select b.at_s::text as bucket, extract(epoch from b.end_at - l.received_at)::float8 as quiet_seconds
+from (
+  select g.at_s, to_timestamp(least(g.at_s + sqlc.arg('bucket_seconds')::bigint, sqlc.arg('to_s')::bigint)) as end_at
+  from generate_series(sqlc.arg('from_s')::bigint, sqlc.arg('to_s')::bigint - 1, sqlc.arg('bucket_seconds')::bigint) as g(at_s)
+  offset 0) b
+cross join lateral (
+  select s.received_at from span s
+  where s.tenant_id = sqlc.arg('tenant_id') and s.project_id = sqlc.arg('project_id') and s.environment_id = sqlc.arg('environment_id')
+    and s.received_at >= sqlc.arg('floor_at')::timestamptz and s.received_at <= b.end_at
+  order by s.received_at desc limit 1) l;

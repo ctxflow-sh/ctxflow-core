@@ -1034,28 +1034,26 @@ func (q *Queries) RunCountsByDay(ctx context.Context, arg RunCountsByDayParams) 
 }
 
 const silenceBuckets = `-- name: SilenceBuckets :many
-with walk as (
-  select extract(epoch from s.received_at)::float8 as at_s,
-         extract(epoch from lag(s.received_at) over (order by s.received_at))::float8 as previous_s,
-         (floor(extract(epoch from s.received_at) / $1::bigint) * $1::bigint)::bigint as bucket_s
-  from span s
-  where s.tenant_id = $3 and s.project_id = $4 and s.environment_id = $5
-    and s.received_at >= $6::timestamptz and s.received_at < $2::timestamptz)
-select bucket_s::text as bucket,
-       greatest(max(at_s - greatest(coalesce(previous_s, 0), bucket_s)),
-         least(bucket_s + $1::bigint, extract(epoch from $2::timestamptz)) - max(at_s))::float8
-         as quiet_seconds
-from walk
-group by bucket_s
+select b.at_s::text as bucket, extract(epoch from b.end_at - l.received_at)::float8 as quiet_seconds
+from (
+  select g.at_s, to_timestamp(least(g.at_s + $1::bigint, $2::bigint)) as end_at
+  from generate_series($3::bigint, $2::bigint - 1, $1::bigint) as g(at_s)
+  offset 0) b
+cross join lateral (
+  select s.received_at from span s
+  where s.tenant_id = $4 and s.project_id = $5 and s.environment_id = $6
+    and s.received_at >= $7::timestamptz and s.received_at <= b.end_at
+  order by s.received_at desc limit 1) l
 `
 
 type SilenceBucketsParams struct {
 	BucketSeconds int64
-	ToAt          time.Time
+	ToS           int64
+	FromS         int64
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-	FromAt        time.Time
+	FloorAt       time.Time
 }
 
 type SilenceBucketsRow struct {
@@ -1063,17 +1061,19 @@ type SilenceBucketsRow struct {
 	QuietSeconds float64
 }
 
-// The longest time with no span received inside each bucket that has one, in seconds: before the first span of the
-// bucket, between two of them and after the last one (up to the end of the window for the last bucket). One ordered
-// walk of the spans received in the window.
+// For each bucket of `bucket_seconds` from `from_s` to before `to_s` (epoch seconds), the seconds from the newest span
+// received at or before the end of the bucket (capped at `to_s`) to that end. A bucket with no span that old (inside the
+// retention floor) has no row. One index probe per bucket, with no walk of the spans of the range. The ends are made in
+// a fenced subquery: under row security a call such as to_timestamp in the probe would keep it out of the index condition.
 func (q *Queries) SilenceBuckets(ctx context.Context, arg SilenceBucketsParams) ([]SilenceBucketsRow, error) {
 	rows, err := q.db.Query(ctx, silenceBuckets,
 		arg.BucketSeconds,
-		arg.ToAt,
+		arg.ToS,
+		arg.FromS,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.FromAt,
+		arg.FloorAt,
 	)
 	if err != nil {
 		return nil, err

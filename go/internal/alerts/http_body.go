@@ -78,7 +78,7 @@ type PreviewBody struct {
 	Reason *string `json:"reason" enum:"no_data,below_min_samples,nothing_received" nullable:"true"`
 	// Period is the length in seconds of each point of the series; null when no range was asked for.
 	Period *int        `json:"period" nullable:"true" doc:"Length in seconds of each point of the series; null without a range."`
-	Series []PointBody `json:"series" nullable:"true" doc:"The value over the range, oldest first, one point per period up to the start of the current minute; null without a range. Points start at multiples of the period since 1970-01-01T00:00:00Z, so the first can start before the range and the last can be unfinished. Each is the stat of the rule over what was received in that period only. The longest silence of a point is at most the period. Rejected keys keep only their last rejection, so a key counts in that point alone."`
+	Series []PointBody `json:"series" nullable:"true" doc:"The value over the range, oldest first, one point per period up to the start of the current minute; null without a range. Points start at multiples of the period since 1970-01-01T00:00:00Z, so the first can start before the range and the last can be unfinished. Each is the stat of the rule over what was received in that period only, except for the time since the last received span. For that one a point is the minutes from the last span received up to the end of that period (or up to now, in the last one), the value the rule would judge then, so it grows past the period while nothing arrives; null before the first span. Rejected keys keep only their last rejection, so a key counts in that point alone."`
 }
 
 // PointBody is one point of a series.

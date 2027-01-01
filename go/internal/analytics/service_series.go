@@ -183,7 +183,7 @@ func (s *Service) PipelineSeries(ctx context.Context, c tenant.Context, environm
 	return out, err
 }
 
-// SilenceSeries is the longest time with no span received inside each bucket of r that has one.
+// SilenceSeries is, at the end of each bucket of r, the time since the last span received; see loadSilenceBuckets.
 func (s *Service) SilenceSeries(ctx context.Context, c tenant.Context, environmentID string, r Range, period time.Duration) (out map[int64]time.Duration, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		out, err = loadSilenceBuckets(ctx, tx, env, r, period)

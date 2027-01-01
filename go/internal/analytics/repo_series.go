@@ -9,12 +9,12 @@ import (
 
 // The loaders of the series reads that no window read has.
 
-// loadSilenceBuckets is the longest quiet time of each bucket of r that received a span. The window starts no earlier
-// than the retention floor.
+// loadSilenceBuckets is, for each bucket of r, how long no span had been received at its end (capped at the end of r).
+// A bucket that ends before the first span inside the retention floor has none.
 func loadSilenceBuckets(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, period time.Duration) (map[int64]time.Duration, error) {
 	rows, err := db.Queried(ctx, "silence buckets", New(db.Q(tx)).SilenceBuckets, SilenceBucketsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		FromAt: env.RaiseToFloor(r.From), ToAt: r.To, BucketSeconds: bucketSeconds(period),
+		FromS: r.From.Unix(), ToS: r.To.Unix(), FloorAt: env.ReceivedFrom(), BucketSeconds: bucketSeconds(period),
 	})
 	if err != nil {
 		return nil, err
