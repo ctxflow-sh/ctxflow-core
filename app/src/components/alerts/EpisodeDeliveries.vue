@@ -5,7 +5,7 @@ import type {
   AlertsEpisodeBody as Episode,
   AlertsDeliveryBody as Delivery,
 } from "@/generated/api/types.gen";
-import { CHANNEL_TYPE_LABEL } from "@/lib/alerts";
+import { CHANNEL_TYPE_LABEL, isSending, SKIPPED_DELIVERY } from "@/lib/alerts";
 import { plural } from "@/lib/format";
 
 const props = defineProps<{ episode: Episode; channels: Channel[] }>();
@@ -25,6 +25,10 @@ function outcome(d: Delivery): { word: string; tone: string; why: string } {
     return { word: "delivered", tone: "text-success", why: "" };
   if (d.status === "failed")
     return { word: "failed", tone: "text-destructive", why };
+  if (d.status === "superseded")
+    return { word: SKIPPED_DELIVERY, tone: "text-muted-foreground", why: "" };
+  if (isSending(d))
+    return { word: "sending", tone: "text-muted-foreground", why: "" };
   return d.attempts > 0
     ? { word: "retrying", tone: "text-warning", why }
     : { word: "pending", tone: "text-muted-foreground", why: "" };

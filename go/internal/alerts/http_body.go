@@ -130,7 +130,7 @@ type DeliveryBody struct {
 	ChannelName string `json:"channelName"`
 	ChannelType string `json:"channelType" enum:"email,slack,webhook"`
 	Event       string `json:"event" enum:"firing,repeat,resolved"`
-	Status      string `json:"status" enum:"pending,sent,failed" doc:"pending also while it is tried again."`
+	Status      string `json:"status" enum:"pending,sent,failed,superseded" doc:"pending also while it is tried again; superseded when it was not sent because the alert was closed by then."`
 	Attempts    int    `json:"attempts"`
 	HTTPStatus  *int   `json:"httpStatus" nullable:"true" doc:"HTTP status of the last attempt; null when there was none."`
 	Reason      string `json:"reason" doc:"Why the last attempt did not send; empty when it did or none was made."`
@@ -139,7 +139,8 @@ type DeliveryBody struct {
 
 func toDelivery(d EpisodeDeliveriesRow) DeliveryBody {
 	out := DeliveryBody{
-		ChannelID: d.ChannelID, ChannelName: d.ChannelName, ChannelType: d.ChannelType, Event: d.Event, Status: d.Status,
+		ChannelID: d.ChannelID, ChannelName: d.ChannelName, ChannelType: d.ChannelType, Event: d.Event,
+		Status:   shownStatus(d.Status, d.LastReason),
 		Attempts: int(d.Attempts), Reason: d.LastReason, At: wire.ISO(d.CreatedAt),
 	}
 	if d.LastStatus != nil {

@@ -7,7 +7,12 @@ import TestResult from "@/components/app/TestResult.vue";
 import { Button } from "@/components/ui/button";
 import { testAlertChannelMutation } from "@/generated/api/@tanstack/vue-query.gen";
 import type { AlertsChannelBody as Channel } from "@/generated/api/types.gen";
-import { CHANNEL_TYPE_LABEL, formatAlertAgo } from "@/lib/alerts";
+import {
+  CHANNEL_TYPE_LABEL,
+  formatAlertAgo,
+  isSending,
+  SKIPPED_DELIVERY,
+} from "@/lib/alerts";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 
@@ -46,8 +51,11 @@ const last = computed(() => {
   const when = props.now === null ? "" : formatAlertAgo(d.at, props.now);
   const what = d.event === "test" ? "Test" : "Last message";
   if (d.status === "sent") return { text: `${what} sent ${when}`, bad: false };
-  if (d.status === "pending")
-    return { text: `${what} pending ${when}`, bad: false };
+  if (d.status === "superseded") return { text: SKIPPED_DELIVERY, bad: false };
+  if (d.status === "pending") {
+    const state = isSending(d) ? "sending" : "pending";
+    return { text: `${what} ${state} ${when}`, bad: false };
+  }
   const why = d.httpStatus === null ? d.reason : `${d.httpStatus} ${d.reason}`;
   return { text: `${what} failed ${when}: ${why}`, bad: true };
 });

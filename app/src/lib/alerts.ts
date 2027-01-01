@@ -50,6 +50,14 @@ export const CHANNEL_TYPE_LABEL: Readonly<Record<ChannelType, string>> = {
   webhook: "Webhook",
 };
 
+/** A message that was not sent because its alert was closed by then. */
+export const SKIPPED_DELIVERY = "Skipped: alert closed";
+
+/** A pending message that is being sent now, not one that waits. */
+export function isSending(d: { status: string; reason: string }): boolean {
+  return d.status === "pending" && d.reason === "sending";
+}
+
 export const WINDOWS: ReadonlyArray<{
   seconds: WindowSeconds;
   short: string;

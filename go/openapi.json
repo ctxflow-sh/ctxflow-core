@@ -236,11 +236,12 @@
             "type": "string"
           },
           "status": {
-            "description": "pending also while it is tried again.",
+            "description": "pending also while it is tried again; superseded when it was not sent because the alert was closed by then.",
             "enum": [
               "pending",
               "sent",
-              "failed"
+              "failed",
+              "superseded"
             ],
             "type": "string"
           }

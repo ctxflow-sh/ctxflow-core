@@ -40,7 +40,8 @@ export const zAlertsDeliveryBody = z.object({
     status: z.enum([
         'pending',
         'sent',
-        'failed'
+        'failed',
+        'superseded'
     ])
 });
 

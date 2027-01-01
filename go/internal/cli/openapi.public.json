@@ -188,8 +188,8 @@
             "type": "string"
           },
           "status": {
-            "description": "pending also while it is tried again.",
-            "enum": ["pending", "sent", "failed"],
+            "description": "pending also while it is tried again; superseded when it was not sent because the alert was closed by then.",
+            "enum": ["pending", "sent", "failed", "superseded"],
             "type": "string"
           }
         },

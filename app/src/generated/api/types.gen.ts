@@ -56,7 +56,7 @@ export type AlertsDeliveryBody = {
     event: 'firing' | 'repeat' | 'resolved';
     httpStatus: number | null;
     reason: string;
-    status: 'pending' | 'sent' | 'failed';
+    status: 'pending' | 'sent' | 'failed' | 'superseded';
 };
 
 export type AlertsEpisodeBody = {
