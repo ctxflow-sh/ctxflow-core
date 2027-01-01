@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -104,22 +105,37 @@ func (d *Deliverer) inProject(ctx context.Context, tenantID, projectID string, f
 	return db.WithTenant(ctx, d.pool, tenantID, db.Options{ProjectID: projectID}, fn)
 }
 
-// claim leases a delivery that is still due; superseded says that it must be closed unsent. False when it is not due,
-// another sender has it, or it waits for an older one that is being sent.
-func (d *Deliverer) claim(ctx context.Context, row DueDeliveriesRow) (out AlertDelivery, superseded, ok bool, err error) {
+// claim leases a delivery that is still due, to be sent. One that is superseded is closed here instead, so that it
+// holds back no newer one; closed says so. Neither when it is not due, another sender has it, or it waits for an older
+// one that is being sent.
+func (d *Deliverer) claim(ctx context.Context, row DueDeliveriesRow) (out AlertDelivery, leased, closed bool, err error) {
 	err = d.inProject(ctx, row.TenantID, row.ProjectID, func(ctx context.Context, tx db.TenantTx) error {
 		held, found, err := holdDueDelivery(ctx, tx, LockDueDeliveryParams{TenantID: row.TenantID, ProjectID: row.ProjectID, ID: row.ID})
 		if err != nil || !found {
 			return err
 		}
-		order, err := readDeliveryOrder(ctx, tx, DeliveryOrderParams{TenantID: row.TenantID, ProjectID: row.ProjectID, ID: row.ID})
-		if err != nil || order.Waiting {
+		order, err := readDeliveryOrder(ctx, tx, DeliveryOrderParams{
+			TenantID: row.TenantID, ProjectID: row.ProjectID, ID: row.ID, Sending: reasonSending,
+		})
+		switch {
+		case err != nil:
 			return err
+		case order.Superseded:
+			closed = true
+			return storeDelivery(ctx, tx, SaveDeliveryParams{
+				Status: deliveryFailed, LastReason: cmp.Or(row.Gone, reasonSuperseded), Attempts: held.Attempts,
+				NextAttemptAt: held.NextAttemptAt, LastStatus: held.LastStatus,
+				TenantID: row.TenantID, ProjectID: row.ProjectID, ID: row.ID,
+			})
+		case order.Waiting:
+			return nil
 		}
-		out, superseded, ok = held, order.Superseded, true
-		return setLease(ctx, tx, LeaseDeliveryParams{NextAttemptAt: d.now().Add(lease), TenantID: row.TenantID, ProjectID: row.ProjectID, ID: row.ID})
+		out, leased = held, true
+		return setLease(ctx, tx, LeaseDeliveryParams{
+			LeaseSeconds: lease.Seconds(), Sending: reasonSending, TenantID: row.TenantID, ProjectID: row.ProjectID, ID: row.ID,
+		})
 	})
-	return out, superseded, ok, err
+	return out, leased, closed, err
 }
 
 // destination is the channel of a delivery as it is now, with the addresses of an email one. It is read right before
@@ -139,18 +155,20 @@ func (d *Deliverer) destination(ctx context.Context, row DueDeliveriesRow, chann
 
 // deliver makes the next attempt of a delivery and returns where it stands, "" when there was none to make.
 func (d *Deliverer) deliver(ctx context.Context, row DueDeliveriesRow) (string, error) {
-	delivery, superseded, ok, err := d.claim(ctx, row)
-	if err != nil || !ok {
+	delivery, leased, closed, err := d.claim(ctx, row)
+	switch {
+	case err != nil:
 		return "", err
+	case closed:
+		return deliveryFailed, nil
+	case !leased:
+		return "", nil
 	}
 	unsent := func(reason string) (string, error) {
 		return deliveryFailed, d.record(ctx, delivery, attempt{reason: reason}, deliveryFailed, int(delivery.Attempts), d.now())
 	}
 	if row.Gone != "" {
 		return unsent(row.Gone)
-	}
-	if superseded {
-		return unsent(reasonSuperseded)
 	}
 	// The daily limit counts a delivery once, at its first attempt.
 	if delivery.Attempts == 0 {

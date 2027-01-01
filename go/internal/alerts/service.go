@@ -325,9 +325,9 @@ func (s *Service) change(ctx context.Context, tx db.TenantTx, old AlertRule, pat
 	}
 	switch {
 	case old.Enabled && !next.Enabled:
-		err = endEpisode(ctx, tx, s.notices, old, EndDisabled, now)
+		err = endEpisode(ctx, tx, s.notices, old, EndDisabled, s.baseURL, now)
 	case edited:
-		err = endEpisode(ctx, tx, s.notices, old, EndEdited, now)
+		err = endEpisode(ctx, tx, s.notices, old, EndEdited, s.baseURL, now)
 	}
 	if err != nil {
 		return err

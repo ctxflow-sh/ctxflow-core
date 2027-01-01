@@ -116,18 +116,19 @@ SELECT
     (d.event IN ('firing', 'repeat') AND (
         EXISTS (SELECT 1 FROM alert_episode a
                 WHERE a.tenant_id = d.tenant_id AND a.project_id = d.project_id AND a.id = d.episode_id
-                  AND a.end_reason = 'resolved')
+                  AND a.ended_at IS NOT NULL)
         OR EXISTS (SELECT 1 FROM alert_delivery n
                    WHERE n.episode_id = d.episode_id AND n.channel_id = d.channel_id AND n.created_at > d.created_at)
     ))::boolean AS superseded,
     EXISTS (SELECT 1 FROM alert_delivery o
             WHERE o.episode_id = d.episode_id AND o.channel_id = d.channel_id AND o.created_at < d.created_at
-              AND o.status = 'pending' AND o.last_reason = 'sending' AND o.next_attempt_at > now())::boolean AS waiting
+              AND o.status = 'pending' AND o.last_reason = $1::text AND o.next_attempt_at > now())::boolean AS waiting
 FROM alert_delivery d
-WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.id = $3
+WHERE d.tenant_id = $2 AND d.project_id = $3 AND d.id = $4
 `
 
 type DeliveryOrderParams struct {
+	Sending   string
 	TenantID  string
 	ProjectID string
 	ID        string
@@ -142,7 +143,12 @@ type DeliveryOrderRow struct {
 // superseded, when it tells a breach that is over or that a newer delivery tells again; waiting, while an older one of
 // the same episode and channel is being sent.
 func (q *Queries) DeliveryOrder(ctx context.Context, arg DeliveryOrderParams) (DeliveryOrderRow, error) {
-	row := q.db.QueryRow(ctx, deliveryOrder, arg.TenantID, arg.ProjectID, arg.ID)
+	row := q.db.QueryRow(ctx, deliveryOrder,
+		arg.Sending,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ID,
+	)
 	var i DeliveryOrderRow
 	err := row.Scan(&i.Superseded, &i.Waiting)
 	return i, err
@@ -268,6 +274,50 @@ type HoldRuleChannelsParams struct {
 // The channels of a rule, which stay until the transaction ends.
 func (q *Queries) HoldRuleChannels(ctx context.Context, arg HoldRuleChannelsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, holdRuleChannels, arg.TenantID, arg.ProjectID, arg.RuleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const holdToldChannels = `-- name: HoldToldChannels :many
+SELECT id FROM alert_channel
+WHERE alert_channel.tenant_id = $1 AND alert_channel.project_id = $2 AND alert_channel.id = ANY(ARRAY(
+    SELECT DISTINCT d.channel_id FROM alert_delivery d
+    WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.episode_id = $3::text
+      AND d.event IN ('firing', 'repeat')
+      AND (d.status = 'sent' OR (d.status = 'pending' AND d.last_reason = $4::text AND d.next_attempt_at > now()))
+))
+FOR KEY SHARE
+`
+
+type HoldToldChannelsParams struct {
+	TenantID  string
+	ProjectID string
+	EpisodeID string
+	Sending   string
+}
+
+// The channels that got a breach message of the episode, or are getting one now; they stay until the transaction ends.
+func (q *Queries) HoldToldChannels(ctx context.Context, arg HoldToldChannelsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, holdToldChannels,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EpisodeID,
+		arg.Sending,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -541,21 +591,25 @@ func (q *Queries) LastDeliveries(ctx context.Context, arg LastDeliveriesParams) 
 }
 
 const leaseDelivery = `-- name: LeaseDelivery :exec
-UPDATE alert_delivery SET next_attempt_at = $1, last_reason = 'sending'
-WHERE tenant_id = $2 AND project_id = $3 AND id = $4
+UPDATE alert_delivery
+SET next_attempt_at = now() + make_interval(secs => $1::double precision), last_reason = $2::text
+WHERE tenant_id = $3 AND project_id = $4 AND id = $5
 `
 
 type LeaseDeliveryParams struct {
-	NextAttemptAt time.Time
-	TenantID      string
-	ProjectID     string
-	ID            string
+	LeaseSeconds float64
+	Sending      string
+	TenantID     string
+	ProjectID    string
+	ID           string
 }
 
-// The delivery is not due again while it is being sent; 'sending' tells it apart from one that waits for a retry.
+// The delivery is not due again while it is being sent; the reason `sending` tells it apart from one that waits for a
+// retry. The lease is counted on the clock of the database, which the reads compare it with.
 func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) error {
 	_, err := q.db.Exec(ctx, leaseDelivery,
-		arg.NextAttemptAt,
+		arg.LeaseSeconds,
+		arg.Sending,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.ID,
@@ -1181,18 +1235,24 @@ const supersedeDeliveries = `-- name: SupersedeDeliveries :exec
 UPDATE alert_delivery SET status = 'failed', last_reason = 'superseded'
 WHERE tenant_id = $1 AND project_id = $2 AND episode_id = $3::text
   AND status = 'pending' AND event IN ('firing', 'repeat')
-  AND NOT (last_reason = 'sending' AND next_attempt_at > now())
+  AND NOT (last_reason = $4::text AND next_attempt_at > now())
 `
 
 type SupersedeDeliveriesParams struct {
 	TenantID  string
 	ProjectID string
 	EpisodeID string
+	Sending   string
 }
 
-// Closes the unsent breach messages of an episode that resolved. One being sent keeps its outcome.
+// Closes the unsent breach messages of an episode that ended. One being sent keeps its outcome.
 func (q *Queries) SupersedeDeliveries(ctx context.Context, arg SupersedeDeliveriesParams) error {
-	_, err := q.db.Exec(ctx, supersedeDeliveries, arg.TenantID, arg.ProjectID, arg.EpisodeID)
+	_, err := q.db.Exec(ctx, supersedeDeliveries,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EpisodeID,
+		arg.Sending,
+	)
 	return err
 }
 

@@ -111,9 +111,14 @@ func readDeliveryOrder(ctx context.Context, tx db.TenantTx, p DeliveryOrderParam
 	return db.Queried(ctx, "read delivery order", New(db.Q(tx)).DeliveryOrder, p)
 }
 
-// closeBreachMessages closes the unsent breach messages of a resolved episode.
+// closeBreachMessages closes the unsent breach messages of an episode that ended.
 func closeBreachMessages(ctx context.Context, tx db.TenantTx, p SupersedeDeliveriesParams) error {
 	return db.Wrap(New(db.Q(tx)).SupersedeDeliveries(ctx, p), "supersede deliveries")
+}
+
+// keepToldChannels is the channels that were told of the breach of an episode.
+func keepToldChannels(ctx context.Context, tx db.TenantTx, p HoldToldChannelsParams) ([]string, error) {
+	return db.Queried(ctx, "hold told channels", New(db.Q(tx)).HoldToldChannels, p)
 }
 
 func setLease(ctx context.Context, tx db.TenantTx, p LeaseDeliveryParams) error {

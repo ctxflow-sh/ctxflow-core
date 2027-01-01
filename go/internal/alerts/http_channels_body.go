@@ -30,7 +30,7 @@ type LastDeliveryBody struct {
 	// At is when it was sent, or written when it was not.
 	At         string `json:"at" format:"date-time"`
 	HTTPStatus *int32 `json:"httpStatus" nullable:"true"`
-	Reason     string `json:"reason"`
+	Reason     string `json:"reason" doc:"Why it was not sent; empty when it was. On a pending delivery, sending means a send in progress."`
 }
 
 func toChannel(c Channel) ChannelBody {

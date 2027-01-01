@@ -212,27 +212,40 @@ SELECT
     (d.event IN ('firing', 'repeat') AND (
         EXISTS (SELECT 1 FROM alert_episode a
                 WHERE a.tenant_id = d.tenant_id AND a.project_id = d.project_id AND a.id = d.episode_id
-                  AND a.end_reason = 'resolved')
+                  AND a.ended_at IS NOT NULL)
         OR EXISTS (SELECT 1 FROM alert_delivery n
                    WHERE n.episode_id = d.episode_id AND n.channel_id = d.channel_id AND n.created_at > d.created_at)
     ))::boolean AS superseded,
     EXISTS (SELECT 1 FROM alert_delivery o
             WHERE o.episode_id = d.episode_id AND o.channel_id = d.channel_id AND o.created_at < d.created_at
-              AND o.status = 'pending' AND o.last_reason = 'sending' AND o.next_attempt_at > now())::boolean AS waiting
+              AND o.status = 'pending' AND o.last_reason = @sending::text AND o.next_attempt_at > now())::boolean AS waiting
 FROM alert_delivery d
 WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.id = @id;
 
 -- name: LeaseDelivery :exec
--- The delivery is not due again while it is being sent; 'sending' tells it apart from one that waits for a retry.
-UPDATE alert_delivery SET next_attempt_at = @next_attempt_at, last_reason = 'sending'
+-- The delivery is not due again while it is being sent; the reason `sending` tells it apart from one that waits for a
+-- retry. The lease is counted on the clock of the database, which the reads compare it with.
+UPDATE alert_delivery
+SET next_attempt_at = now() + make_interval(secs => @lease_seconds::double precision), last_reason = @sending::text
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 
 -- name: SupersedeDeliveries :exec
--- Closes the unsent breach messages of an episode that resolved. One being sent keeps its outcome.
+-- Closes the unsent breach messages of an episode that ended. One being sent keeps its outcome.
 UPDATE alert_delivery SET status = 'failed', last_reason = 'superseded'
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND episode_id = @episode_id::text
   AND status = 'pending' AND event IN ('firing', 'repeat')
-  AND NOT (last_reason = 'sending' AND next_attempt_at > now());
+  AND NOT (last_reason = @sending::text AND next_attempt_at > now());
+
+-- name: HoldToldChannels :many
+-- The channels that got a breach message of the episode, or are getting one now; they stay until the transaction ends.
+SELECT id FROM alert_channel
+WHERE alert_channel.tenant_id = @tenant_id AND alert_channel.project_id = @project_id AND alert_channel.id = ANY(ARRAY(
+    SELECT DISTINCT d.channel_id FROM alert_delivery d
+    WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.episode_id = @episode_id::text
+      AND d.event IN ('firing', 'repeat')
+      AND (d.status = 'sent' OR (d.status = 'pending' AND d.last_reason = @sending::text AND d.next_attempt_at > now()))
+))
+FOR KEY SHARE;
 
 -- name: SaveDelivery :exec
 -- Only a pending delivery takes an outcome: a closed one stays as it was closed.

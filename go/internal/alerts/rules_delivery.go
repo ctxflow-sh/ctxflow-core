@@ -41,6 +41,8 @@ const (
 	reasonDailyLimit   = "daily limit"
 	// reasonSuperseded is also written by SupersedeDeliveries.
 	reasonSuperseded = "superseded"
+	// reasonSending is the reason of a pending delivery while it is sent.
+	reasonSending = "sending"
 )
 
 // backoff is the wait after each failed attempt; the attempt after the last one is final.
