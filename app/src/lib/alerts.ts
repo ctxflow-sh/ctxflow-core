@@ -3,6 +3,7 @@ import { formatSeconds, formatCount, plural } from "@/lib/format";
 import { projectPath } from "@/lib/nav";
 import type {
   AlertsChannelBody as Channel,
+  AlertsEpisodeBody as Episode,
   AlertsMetricBody as Metric,
   AlertsNewRuleBody as NewRule,
   AlertsPreviewRequestBody as PreviewRequest,
@@ -37,6 +38,11 @@ export function alertsPath(
   const base = projectPath(projectId, "alerts");
   return tab === "rules" ? base : `${base}/${tab}`;
 }
+
+export const SEVERITY_TONE: Readonly<Record<Severity, string>> = {
+  warning: "text-warning",
+  critical: "text-destructive",
+};
 
 export const CHANNEL_TYPE_LABEL: Readonly<Record<ChannelType, string>> = {
   email: "Email",
@@ -110,15 +116,15 @@ const SILENCE_METRIC = "ingest.silence";
 
 /** What the samples of a metric are called: "at least 10 turns". */
 export function sampleNoun(metric: Metric, count?: number): string {
-  const plural = samplePlural(metric);
-  return count === 1 ? plural.replace(/s$/, "") : plural;
+  const noun = samplesOf(metric);
+  return count === 1 ? noun.replace(/s$/, "") : noun;
 }
 
-function samplePlural(metric: Metric): string {
-  if (metric.family === "omissions") return "turns";
+function samplesOf(metric: Metric): string {
+  if (metric.family === "omissions" || metric.family === "turns")
+    return "turns";
   if (metric.family === "tools" || metric.family === "model_calls")
     return "calls";
-  if (metric.family === "turns") return "turns";
   return metric.unit === "ms" ? "spans" : metric.unit;
 }
 
@@ -345,6 +351,19 @@ export function formatAlertAgo(iso: string, now: number): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
   return `${plural(Math.floor(seconds / 86_400), "day")} ago`;
+}
+
+/** Why an episode closed without resolving. */
+export const CLOSED_BY = {
+  edited: "rule edited",
+  disabled: "rule disabled",
+  deleted: "rule deleted",
+} as const;
+
+/** How long an episode has lasted; an open one is counted until now. */
+export function episodeLasted(episode: Episode, now: number): string {
+  const end = episode.endedAt === null ? now : Date.parse(episode.endedAt);
+  return formatSeconds((end - Date.parse(episode.startedAt)) / 1000);
 }
 
 /** The names of the channels a rule sends to, as their types: "Slack", "Email". */

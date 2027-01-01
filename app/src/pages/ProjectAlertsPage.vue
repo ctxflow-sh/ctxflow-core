@@ -156,12 +156,10 @@ const limitError = computed(() => {
 });
 /** The limit the server named when it refused, else the one of the license. */
 const ruleMax = computed(() => limitMax(limitError.value) ?? quota.max.value);
-const limitText = computed(() => {
-  return {
-    title: "Alert rule limit reached",
-    detail: `Your plan allows ${ruleMax.value} alert rules in the organization. The rules you have keep running; delete one to add another.`,
-  };
-});
+const limitText = computed(() => ({
+  title: "Alert rule limit reached",
+  detail: `Your plan allows ${ruleMax.value} alert rules in the organization. The rules you have keep running; delete one to add another.`,
+}));
 const quotaText = computed(() =>
   quota.max.value === null || quota.count.value === null
     ? ""

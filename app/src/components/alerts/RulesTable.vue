@@ -18,6 +18,7 @@ import type {
   AlertsRuleBody as Rule,
 } from "@/generated/api/types.gen";
 import {
+  SEVERITY_TONE,
   breaches,
   channelTypesOf,
   conditionLine,
@@ -51,9 +52,7 @@ const metricOf = (rule: Rule): Metric | undefined =>
 
 function line(rule: Rule): string {
   const metric = metricOf(rule);
-  return metric === undefined
-    ? ""
-    : conditionLine({ ...rule, metric, threshold: rule.threshold });
+  return metric === undefined ? "" : conditionLine({ ...rule, metric });
 }
 
 function valueText(rule: Rule): string | null {
@@ -127,11 +126,9 @@ function valueNote(rule: Rule): string | null {
               <span
                 :class="[
                   'ml-1.5 font-mono text-[11px]',
-                  !rule.enabled
-                    ? 'text-muted-foreground'
-                    : rule.severity === 'critical'
-                      ? 'text-destructive'
-                      : 'text-warning',
+                  rule.enabled
+                    ? SEVERITY_TONE[rule.severity]
+                    : 'text-muted-foreground',
                 ]"
                 >{{ rule.severity }}</span
               >

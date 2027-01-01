@@ -129,7 +129,7 @@ func addStaleBuckets(out *OmissionSeries, items []StaleContextItemDay) error {
 		if out.Buckets[at] == nil {
 			out.Buckets[at] = map[string]int{}
 		}
-		out.Buckets[at]["stale_context"] = d.Stale
+		out.Buckets[at][staleContext] = d.Stale
 	}
 	return nil
 }

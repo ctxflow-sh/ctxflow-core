@@ -65,7 +65,7 @@ func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 		return OmissionSummary{}, err
 	}
 	if scope.stale != nil {
-		counts.total["stale_context"] = scope.stale.Stale
+		counts.total[staleContext] = scope.stale.Stale
 	}
 	return omissionSummaryOf(env.EnvironmentID, q.FromText, q.ToText, ptrx.NilIfZero(q.Agent), scope.reasons, counts.total, scope.stale), nil
 }
@@ -105,7 +105,7 @@ func sliceCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w agen
 	out := omissionCounts{total: map[string]int{}}
 	var wanted []string
 	for _, k := range kinds {
-		if k != "stale_context" {
+		if k != staleContext {
 			wanted = append(wanted, k)
 		}
 	}

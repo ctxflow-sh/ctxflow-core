@@ -30,15 +30,11 @@ defineEmits<{
   delete: [];
 }>();
 
-const SILENCES: ReadonlyArray<{
-  value: Silence;
-  id: string;
-  label: string;
-}> = [
-  { value: "1h", id: "1h", label: "1 hour" },
-  { value: "8h", id: "8h", label: "8 hours" },
-  { value: "24h", id: "24h", label: "24 hours" },
-  { value: "7d", id: "7d", label: "7 days" },
+const SILENCES: ReadonlyArray<{ value: Silence; label: string }> = [
+  { value: "1h", label: "1 hour" },
+  { value: "8h", label: "8 hours" },
+  { value: "24h", label: "24 hours" },
+  { value: "7d", label: "7 days" },
 ];
 </script>
 
@@ -77,8 +73,8 @@ const SILENCES: ReadonlyArray<{
           <DropdownMenuLabel>Silence for</DropdownMenuLabel>
           <DropdownMenuItem
             v-for="s in SILENCES"
-            :key="s.id"
-            :data-testid="`alert-rule-silence-${s.id}`"
+            :key="s.value"
+            :data-testid="`alert-rule-silence-${s.value}`"
             @select="$emit('silence', s.value)"
             >{{ s.label }}</DropdownMenuItem
           >

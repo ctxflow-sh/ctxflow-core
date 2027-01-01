@@ -32,15 +32,17 @@ import type {
   AlertsRuleBody as Rule,
 } from "@/generated/api/types.gen";
 import {
+  CLOSED_BY,
+  SEVERITY_TONE,
   alertsPath,
   channelTypesOf,
+  episodeLasted,
   formatAlertAgo,
   formatValue,
   isSampled,
   ruleSentence,
   windowOf,
 } from "@/lib/alerts";
-import { formatSeconds } from "@/lib/format";
 import type { Notice } from "@/lib/notice";
 
 const props = defineProps<{
@@ -136,25 +138,16 @@ function value(n: number): string {
   });
 }
 
-const END_NOTE: Partial<Record<string, string>> = {
-  edited: ", rule edited",
-  disabled: ", rule disabled",
-};
-
 function episodeState(e: Episode): string {
   if (e.endReason === null) return "open";
   return e.endReason === "resolved" ? "resolved" : "closed";
 }
 
 function episodeText(e: Episode, now: number): string {
-  const lasted = formatSeconds(
-    ((e.endedAt === null ? now : Date.parse(e.endedAt)) -
-      Date.parse(e.startedAt)) /
-      1000,
-  );
+  const lasted = episodeLasted(e, now);
   const started = `Started ${formatAlertAgo(e.startedAt, now)}`;
   if (e.endReason === null) return `${started}, ${lasted} so far`;
-  const why = END_NOTE[e.endReason] ?? "";
+  const why = e.endReason === "resolved" ? "" : `, ${CLOSED_BY[e.endReason]}`;
   return `${started}, lasted ${lasted}${why}`;
 }
 
@@ -180,9 +173,7 @@ const open = computed({
             v-if="rule"
             :class="[
               'ml-1.5 font-mono text-[11px] font-normal',
-              rule.severity === 'critical'
-                ? 'text-destructive'
-                : 'text-warning',
+              SEVERITY_TONE[rule.severity],
             ]"
             >{{ rule.severity }}</span
           >

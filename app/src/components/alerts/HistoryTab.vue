@@ -15,8 +15,13 @@ import type {
   AlertsEpisodeBody as Episode,
   AlertsMetricBody as Metric,
 } from "@/generated/api/types.gen";
-import { formatAlertAgo, formatValue } from "@/lib/alerts";
-import { formatSeconds } from "@/lib/format";
+import {
+  CLOSED_BY,
+  SEVERITY_TONE,
+  episodeLasted,
+  formatAlertAgo,
+  formatValue,
+} from "@/lib/alerts";
 import {
   CARD_BODY,
   CARD_CELL,
@@ -74,13 +79,6 @@ function values(e: Episode): [string, string, string] {
   ];
 }
 
-/** Why an episode closed without resolving. */
-const CLOSED_BY = {
-  edited: "rule edited",
-  disabled: "rule disabled",
-  deleted: "rule deleted",
-} as const;
-
 function stateOf(e: Episode) {
   if (e.endReason === null)
     return e.silenced
@@ -89,11 +87,6 @@ function stateOf(e: Episode) {
   if (e.endReason === "resolved")
     return { id: "resolved", word: "resolved", sub: "" };
   return { id: e.endReason, word: "closed", sub: CLOSED_BY[e.endReason] };
-}
-
-function duration(e: Episode, now: number): string {
-  const end = e.endedAt === null ? now : Date.parse(e.endedAt);
-  return formatSeconds((end - Date.parse(e.startedAt)) / 1000);
 }
 </script>
 
@@ -173,9 +166,7 @@ function duration(e: Episode, now: number): string {
                 <span
                   :class="[
                     'ml-1.5 font-mono text-[11px]',
-                    e.ruleSeverity === 'critical'
-                      ? 'text-destructive'
-                      : 'text-warning',
+                    SEVERITY_TONE[e.ruleSeverity],
                   ]"
                   >{{ e.ruleSeverity }}</span
                 >
@@ -196,7 +187,7 @@ function duration(e: Episode, now: number): string {
               <TableCell
                 :class="['py-2.5 font-mono', CARD_CELL, CARD_LABELLED]"
                 data-label="Duration"
-                >{{ now === null ? "" : duration(e, now) }}</TableCell
+                >{{ now === null ? "" : episodeLasted(e, now) }}</TableCell
               >
               <TableCell
                 :class="[
