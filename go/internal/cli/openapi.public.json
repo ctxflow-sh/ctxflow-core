@@ -245,14 +245,19 @@
             "type": "string"
           },
           "ruleMetric": {
-            "description": "Metric of the rule, which gives the unit of the values.",
+            "description": "Current metric of the rule, which gives the unit of the values: an edited rule shows its current unit.",
             "type": "string"
           },
           "ruleName": {
             "type": "string"
           },
+          "ruleSeverity": {
+            "description": "Current severity of the rule.",
+            "enum": ["warning", "critical"],
+            "type": "string"
+          },
           "ruleStat": {
-            "description": "Stat of the rule.",
+            "description": "Current stat of the rule.",
             "type": "string"
           },
           "silenced": {
@@ -273,6 +278,7 @@
           "ruleName",
           "ruleMetric",
           "ruleStat",
+          "ruleSeverity",
           "ruleDeleted",
           "environmentId",
           "startedAt",

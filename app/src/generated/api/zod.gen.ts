@@ -61,6 +61,7 @@ export const zAlertsEpisodeBody = z.object({
     ruleId: z.string(),
     ruleMetric: z.string(),
     ruleName: z.string(),
+    ruleSeverity: z.enum(['warning', 'critical']),
     ruleStat: z.string(),
     silenced: z.boolean(),
     startedAt: z.iso.datetime(),

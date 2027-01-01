@@ -46,12 +46,8 @@ func resolveNotice(ctx context.Context, tx db.TenantTx, notices Notices, r Alert
 // the rule as it was: the channels that were told of the breach are told that it is over, unless the rule is silenced,
 // and what was not sent of it no longer is.
 func endEpisode(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule, reason, baseURL string, now time.Time) error {
-	open, err := findOpenEpisode(ctx, tx, OpenEpisodeParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID})
+	open, err := closeEpisode(ctx, tx, r, reason, now)
 	if err != nil || open == nil {
-		return err
-	}
-	open.EndedAt, open.EndReason = &now, &reason
-	if err := changeEpisode(ctx, tx, *open); err != nil {
 		return err
 	}
 	if err := closeMessages(ctx, tx, r, open.ID); err != nil {
@@ -69,6 +65,17 @@ func endEpisode(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRul
 		}
 	}
 	return resolveNotice(ctx, tx, notices, r)
+}
+
+// closeEpisode ends the open episode of a rule and returns it, or nil when there was none; its notice and its messages
+// stay.
+func closeEpisode(ctx context.Context, tx db.TenantTx, r AlertRule, reason string, now time.Time) (*AlertEpisode, error) {
+	open, err := findOpenEpisode(ctx, tx, OpenEpisodeParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID})
+	if err != nil || open == nil {
+		return nil, err
+	}
+	open.EndedAt, open.EndReason = &now, &reason
+	return open, changeEpisode(ctx, tx, *open)
 }
 
 // closeMessages closes what was not sent of the breach of an episode that ended.

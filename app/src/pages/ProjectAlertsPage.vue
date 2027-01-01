@@ -402,7 +402,6 @@ const emptyTitle = computed(() =>
       :project-id="projectId"
       :environment-id="scope.environmentId.value"
       :rule-id="ruleFilter"
-      :rules="allRules.data.value ?? []"
       :metrics="metricList"
       :channels="channelList"
       :environment-name="environmentColumn"

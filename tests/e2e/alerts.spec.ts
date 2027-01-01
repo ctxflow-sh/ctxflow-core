@@ -128,7 +128,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
   await seed.signIn(context, tenant);
   const receiver = await startReceiver();
   try {
-    // B8: the webhook is created in the UI and its signing secret is shown once.
+    // The webhook is created in the UI and its signing secret is shown once.
     await page.goto(alertsUrl(tenant, "channels"));
     await page.getByTestId("alert-channel-new").click();
     await page.getByTestId("alert-channel-type-webhook").click();
@@ -156,7 +156,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
     ).toBeVisible();
     await expect(secret).toHaveCount(0);
 
-    // B5: the rule is created in the dialog, with the verdict and the chart of the preview.
+    // The rule is created in the dialog, with the verdict and the chart of the preview.
     await page.getByTestId("alerts-tab-rules").click();
     await page.getByTestId("alert-rule-new").click();
     await expect(page.getByTestId("alert-rule-dialog")).toBeVisible();
@@ -166,7 +166,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
     await page.getByTestId("alert-rule-threshold").fill(THRESHOLD_SECONDS);
     await page.getByTestId("alert-rule-min-samples").fill("1");
     await page.getByTestId(`alert-rule-channel-${channelId}`).click();
-    // B5: no span yet, so the preview answers with no value: "unknown", neither pending nor error.
+    // No span yet, so the preview answers with no value: "unknown", neither pending nor error.
     const verdict = page.getByTestId("alert-rule-preview-verdict");
     await expect(verdict).toHaveAttribute("data-would-fire", "unknown");
     await expect(verdict).toBeVisible();
@@ -188,7 +188,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
     >(page, `/projects/${tenant.projectId}/alert-rules`);
     const rule = rules[0];
     if (rule === undefined) throw new Error("the rule was not created");
-    // B5: the threshold is typed in seconds for a metric in milliseconds.
+    // The threshold is typed in seconds for a metric in milliseconds.
     expect(rule).toMatchObject({
       metric: "turns.latency",
       threshold: 1000,
@@ -241,7 +241,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
       .toEqual(["sent"]);
     expect(receiver.received()).toBeGreaterThan(0);
 
-    // B9, A3: the bell shows the alert, and its action opens the sheet of the rule.
+    // The bell shows the alert, and its action opens the sheet of the rule.
     await page.reload();
     await page.getByTestId("notification-bell").click();
     await page
@@ -257,7 +257,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
     );
     await expect(page.getByTestId("alert-rule-sheet")).toBeVisible();
 
-    // B7: the history has the open episode with the delivery of the webhook.
+    // The history has the open episode with the delivery of the webhook.
     await page.goto(alertsUrl(tenant, "history"));
     const episode = page.getByTestId(`alert-episode-row-${episodeId}`);
     await expect(episode.getByTestId("alert-episode-state")).toHaveAttribute(
@@ -268,7 +268,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
       episode.getByTestId(`alert-episode-delivery-${channelId}`),
     ).toHaveAttribute("data-status", "sent");
 
-    // B3: silence from the row of the rule.
+    // Silence from the row of the rule.
     await page.getByTestId("alerts-tab-rules").click();
     await expect(row.getByTestId("alert-rule-state")).toHaveAttribute(
       "data-state",
@@ -315,7 +315,7 @@ test("at the rule limit the page shows the gate and New rule is disabled", async
     },
   );
 
-  // B4: the counter, the gate above the list and the disabled button.
+  // The counter, the gate above the list and the disabled button.
   await page.reload();
   await expect(page.getByTestId(`alert-rule-row-${rule.id}`)).toBeVisible();
   await expect(page.getByTestId("alert-rules-count")).toBeVisible();

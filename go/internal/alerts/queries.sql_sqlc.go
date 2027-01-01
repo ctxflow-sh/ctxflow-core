@@ -753,6 +753,7 @@ func (q *Queries) ListChannels(ctx context.Context, arg ListChannelsParams) ([]A
 
 const listEpisodes = `-- name: ListEpisodes :many
 SELECT o.id, o.tenant_id, o.project_id, o.environment_id, o.rule_id, o.started_at, o.ended_at, o.end_reason, o.first_value, o.last_value, o.worst_value, o.silenced, o.last_sent_at, r.name AS rule_name, r.metric AS rule_metric, r.stat AS rule_stat,
+    r.severity AS rule_severity,
     (r.deleted_at IS NOT NULL)::boolean AS rule_deleted
 FROM alert_episode o
 JOIN alert_rule r ON r.tenant_id = o.tenant_id AND r.project_id = o.project_id AND r.id = o.rule_id
@@ -782,6 +783,7 @@ type ListEpisodesRow struct {
 	RuleName     string
 	RuleMetric   string
 	RuleStat     string
+	RuleSeverity string
 	RuleDeleted  bool
 }
 
@@ -823,6 +825,7 @@ func (q *Queries) ListEpisodes(ctx context.Context, arg ListEpisodesParams) ([]L
 			&i.RuleName,
 			&i.RuleMetric,
 			&i.RuleStat,
+			&i.RuleSeverity,
 			&i.RuleDeleted,
 		); err != nil {
 			return nil, err

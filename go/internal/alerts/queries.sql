@@ -101,6 +101,7 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 -- episode and the order are the ones of the indexes, so a page reads no more than it returns. A deleted rule keeps
 -- its episodes here.
 SELECT sqlc.embed(o), r.name AS rule_name, r.metric AS rule_metric, r.stat AS rule_stat,
+    r.severity AS rule_severity,
     (r.deleted_at IS NOT NULL)::boolean AS rule_deleted
 FROM alert_episode o
 JOIN alert_rule r ON r.tenant_id = o.tenant_id AND r.project_id = o.project_id AND r.id = o.rule_id

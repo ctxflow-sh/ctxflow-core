@@ -201,8 +201,8 @@ func (l *lifecycleSuite) enabled(t *testing.T) {
 	harness.Equal(t, "the closed ones, newest first", reasons, []string{"disabled", "edited"})
 }
 
-// deleted: A5 "Deleted rules keep their history": a soft delete. The rule first gets a channel and an open episode with a
-// pending delivery, so that the delete has links and deliveries to remove.
+// deleted: a deleted rule keeps its history, because the delete is a soft one. The rule first gets a channel and an open
+// episode with a pending delivery, so that the delete has links and deliveries to remove.
 func (l *lifecycleSuite) deleted(t *testing.T) {
 	channel := l.createChannel(t, map[string]any{"name": "hook", "type": "webhook", "url": publicHook + "lifecycle"})
 	l.patch(t, l.id, map[string]any{"channelIds": []string{channel.ID}})

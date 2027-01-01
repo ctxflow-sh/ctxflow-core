@@ -71,6 +71,7 @@ export type AlertsEpisodeBody = {
     ruleId: string;
     ruleMetric: string;
     ruleName: string;
+    ruleSeverity: 'warning' | 'critical';
     ruleStat: string;
     silenced: boolean;
     startedAt: string;

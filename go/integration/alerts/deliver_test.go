@@ -207,13 +207,13 @@ func TestEmailDelivery(t *testing.T) {
 		[2]int{f.s.LoggedMailCount(to.Email, firing), f.s.LoggedMailCount(to.Email, resolved)}, [2]int{1, 1})
 }
 
-// alertLink is the link of A4: every channel message links to the alert in the app.
+// alertLink is the link to the alert in the app, which every channel message of a rule carries.
 func (f *fixture) alertLink(ruleID string) string {
 	return f.s.BaseURL + "/projects/" + f.tenant.ProjectID + "/alerts?rule=" + ruleID +
 		"&environment=" + f.tenant.EnvironmentID
 }
 
-// assertMailLink waits for the mail and checks that its link is the alert (A4).
+// assertMailLink waits for the mail and checks that its link is the alert.
 func (f *fixture) assertMailLink(t *testing.T, email, subject, ruleID string) {
 	t.Helper()
 	link := f.s.LoggedLinks(t, email, subject, 1)[0]
@@ -382,7 +382,7 @@ func (s *channelSuite) assertNoTraceData(t *testing.T, body []byte) {
 }
 
 // assertSlack checks the n-th Slack request: {"text","blocks"} with the rule name, state, the value in the format of
-// the notice (A4: ms as seconds with one decimal) and the link to the alert (A4).
+// the notice (ms as seconds with one decimal) and the link to the alert.
 func (s *channelSuite) assertSlack(t *testing.T, event string, n int) {
 	t.Helper()
 	s.assertSent(t, s.slack, event, n)

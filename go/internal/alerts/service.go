@@ -364,10 +364,10 @@ func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id st
 		if err != nil {
 			return err
 		}
-		if err := endEpisode(ctx, tx, s.notices, rule, EndDeleted, s.now()); err != nil {
+		if _, err := closeEpisode(ctx, tx, rule, EndDeleted, s.now()); err != nil {
 			return err
 		}
-		// Also the notice of an episode that had already ended.
+		// Open episode or not: the notice of one that had already ended goes too.
 		if err := resolveNotice(ctx, tx, s.notices, rule); err != nil {
 			return err
 		}

@@ -14,7 +14,6 @@ import type {
   AlertsChannelBody as Channel,
   AlertsEpisodeBody as Episode,
   AlertsMetricBody as Metric,
-  AlertsRuleBody as Rule,
 } from "@/generated/api/types.gen";
 import { formatAlertAgo, formatValue } from "@/lib/alerts";
 import { formatSeconds } from "@/lib/format";
@@ -31,7 +30,6 @@ const props = defineProps<{
   environmentId: string | undefined;
   /** Only the episodes of this rule; empty for all. */
   ruleId: string;
-  rules: Rule[];
   metrics: Metric[];
   channels: Channel[];
   environmentName: ((id: string) => string) | null;
@@ -65,9 +63,6 @@ const query = useQuery(
 );
 const items = computed(() => query.data.value?.items ?? []);
 const next = computed(() => query.data.value?.nextCursor ?? null);
-
-const ruleOf = (e: Episode): Rule | undefined =>
-  props.rules.find((r) => r.id === e.ruleId);
 
 function values(e: Episode): [string, string, string] {
   const unit = props.metrics.find((m) => m.id === e.ruleMetric)?.unit ?? "";
@@ -176,14 +171,13 @@ function duration(e: Episode, now: number): string {
                   {{ e.ruleName }}
                 </button>
                 <span
-                  v-if="ruleOf(e)"
                   :class="[
                     'ml-1.5 font-mono text-[11px]',
-                    ruleOf(e)?.severity === 'critical'
+                    e.ruleSeverity === 'critical'
                       ? 'text-destructive'
                       : 'text-warning',
                   ]"
-                  >{{ ruleOf(e)?.severity }}</span
+                  >{{ e.ruleSeverity }}</span
                 >
               </TableCell>
               <TableCell
