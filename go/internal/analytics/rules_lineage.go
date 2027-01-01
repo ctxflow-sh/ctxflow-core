@@ -298,4 +298,5 @@ type sliceItem struct {
 	LineageItem
 	turn       string
 	occurredAt *time.Time
+	receivedAt *time.Time
 }

@@ -224,6 +224,72 @@ func (q *Queries) DueRules(ctx context.Context, rowLimit int32) ([]DueRulesRow, 
 	return items, nil
 }
 
+const episodeDeliveries = `-- name: EpisodeDeliveries :many
+SELECT l.episode_id::text AS episode_id, c.id AS channel_id, c.name AS channel_name, c.type AS channel_type,
+    l.event, l.status, l.attempts, l.last_status, l.last_reason, l.sent_at, l.created_at
+FROM (
+    SELECT DISTINCT ON (d.episode_id, d.channel_id) d.id, d.tenant_id, d.project_id, d.episode_id, d.channel_id, d.event, d.payload, d.status, d.attempts, d.next_attempt_at, d.last_status, d.last_reason, d.created_at, d.sent_at
+    FROM alert_delivery d
+    WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.episode_id = ANY($3::text[])
+    ORDER BY d.episode_id, d.channel_id, d.created_at DESC, d.id DESC
+) AS l
+JOIN alert_channel c ON c.tenant_id = l.tenant_id AND c.project_id = l.project_id AND c.id = l.channel_id
+ORDER BY l.episode_id, c.created_at, c.id
+`
+
+type EpisodeDeliveriesParams struct {
+	TenantID   string
+	ProjectID  string
+	EpisodeIds []string
+}
+
+type EpisodeDeliveriesRow struct {
+	EpisodeID   string
+	ChannelID   string
+	ChannelName string
+	ChannelType string
+	Event       string
+	Status      string
+	Attempts    int32
+	LastStatus  *int32
+	LastReason  string
+	SentAt      *time.Time
+	CreatedAt   time.Time
+}
+
+// The newest delivery of each episode to each channel, with the channel, the channels oldest first.
+func (q *Queries) EpisodeDeliveries(ctx context.Context, arg EpisodeDeliveriesParams) ([]EpisodeDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, episodeDeliveries, arg.TenantID, arg.ProjectID, arg.EpisodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpisodeDeliveriesRow
+	for rows.Next() {
+		var i EpisodeDeliveriesRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.ChannelID,
+			&i.ChannelName,
+			&i.ChannelType,
+			&i.Event,
+			&i.Status,
+			&i.Attempts,
+			&i.LastStatus,
+			&i.LastReason,
+			&i.SentAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const holdChannels = `-- name: HoldChannels :many
 SELECT id FROM alert_channel
 WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3::text[])

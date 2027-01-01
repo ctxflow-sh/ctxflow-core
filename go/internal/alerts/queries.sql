@@ -102,6 +102,19 @@ WHERE o.tenant_id = @tenant_id AND o.project_id = @project_id
 ORDER BY o.started_at DESC, o.id
 LIMIT @row_limit::int;
 
+-- name: EpisodeDeliveries :many
+-- The newest delivery of each episode to each channel, with the channel, the channels oldest first.
+SELECT l.episode_id::text AS episode_id, c.id AS channel_id, c.name AS channel_name, c.type AS channel_type,
+    l.event, l.status, l.attempts, l.last_status, l.last_reason, l.sent_at, l.created_at
+FROM (
+    SELECT DISTINCT ON (d.episode_id, d.channel_id) d.*
+    FROM alert_delivery d
+    WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.episode_id = ANY(@episode_ids::text[])
+    ORDER BY d.episode_id, d.channel_id, d.created_at DESC, d.id DESC
+) AS l
+JOIN alert_channel c ON c.tenant_id = l.tenant_id AND c.project_id = l.project_id AND c.id = l.channel_id
+ORDER BY l.episode_id, c.created_at, c.id;
+
 -- name: DueRules :many
 -- The due rules of every tenant (a function that crosses tenants).
 SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.environment_id::text AS environment_id

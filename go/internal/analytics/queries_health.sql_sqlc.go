@@ -893,6 +893,56 @@ func (q *Queries) ListAgents(ctx context.Context, arg ListAgentsParams) ([]ListA
 	return items, nil
 }
 
+const rejectedKeyBuckets = `-- name: RejectedKeyBuckets :many
+select (floor(extract(epoch from k.last_rejected_at) / $1::bigint) * $1::bigint)::bigint::text as bucket, count(*)::bigint as keys
+from api_key k
+where k.tenant_id = $2 and k.project_id = $3 and k.environment_id = $4
+  and k.last_rejected_at >= $5::timestamptz and k.last_rejected_at < $6::timestamptz
+group by 1
+`
+
+type RejectedKeyBucketsParams struct {
+	BucketSeconds int64
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FromAt        time.Time
+	ToAt          time.Time
+}
+
+type RejectedKeyBucketsRow struct {
+	Bucket string
+	Keys   int64
+}
+
+// The keys whose last rejection is in the window, per bucket of `bucket_seconds` (start in epoch seconds).
+func (q *Queries) RejectedKeyBuckets(ctx context.Context, arg RejectedKeyBucketsParams) ([]RejectedKeyBucketsRow, error) {
+	rows, err := q.db.Query(ctx, rejectedKeyBuckets,
+		arg.BucketSeconds,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RejectedKeyBucketsRow
+	for rows.Next() {
+		var i RejectedKeyBucketsRow
+		if err := rows.Scan(&i.Bucket, &i.Keys); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rejectedKeyCount = `-- name: RejectedKeyCount :one
 select count(*)::int from api_key k
 where k.tenant_id = $1 and k.project_id = $2 and k.environment_id = $3
@@ -973,6 +1023,66 @@ func (q *Queries) RunCountsByDay(ctx context.Context, arg RunCountsByDayParams) 
 	for rows.Next() {
 		var i RunCountsByDayRow
 		if err := rows.Scan(&i.Day, &i.Runs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const silenceBuckets = `-- name: SilenceBuckets :many
+with walk as (
+  select extract(epoch from s.received_at)::float8 as at_s,
+         extract(epoch from lag(s.received_at) over (order by s.received_at))::float8 as previous_s,
+         (floor(extract(epoch from s.received_at) / $1::bigint) * $1::bigint)::bigint as bucket_s
+  from span s
+  where s.tenant_id = $3 and s.project_id = $4 and s.environment_id = $5
+    and s.received_at >= $6::timestamptz and s.received_at < $2::timestamptz)
+select bucket_s::text as bucket,
+       greatest(max(at_s - greatest(coalesce(previous_s, 0), bucket_s)),
+         least(bucket_s + $1::bigint, extract(epoch from $2::timestamptz)) - max(at_s))::float8
+         as quiet_seconds
+from walk
+group by bucket_s
+`
+
+type SilenceBucketsParams struct {
+	BucketSeconds int64
+	ToAt          time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FromAt        time.Time
+}
+
+type SilenceBucketsRow struct {
+	Bucket       string
+	QuietSeconds float64
+}
+
+// The longest time with no span received inside each bucket that has one, in seconds: before the first span of the
+// bucket, between two of them and after the last one (up to the end of the window for the last bucket). One ordered
+// walk of the spans received in the window.
+func (q *Queries) SilenceBuckets(ctx context.Context, arg SilenceBucketsParams) ([]SilenceBucketsRow, error) {
+	rows, err := q.db.Query(ctx, silenceBuckets,
+		arg.BucketSeconds,
+		arg.ToAt,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.FromAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SilenceBucketsRow
+	for rows.Next() {
+		var i SilenceBucketsRow
+		if err := rows.Scan(&i.Bucket, &i.QuietSeconds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1073,7 +1183,9 @@ turns as (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
-  select case when coalesce(t.started_at, t.received_at) between $9::timestamptz and $10::timestamptz
+  select case when $9::bigint > 0
+              then (floor(extract(epoch from t.received_at) / $9::bigint) * $9::bigint)::bigint::text
+              when coalesce(t.started_at, t.received_at) between $10::timestamptz and $11::timestamptz
               then to_char(coalesce(t.started_at, t.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
          case when not $1::boolean then null
               when t.trace_turn and whole.ended_at >= whole.started_at
@@ -1095,7 +1207,7 @@ timed as (
         and $1::boolean and t.trace_turn
       order by x.span_id, x.seq desc nulls last) v) whole on true
   where $1::boolean
-     or (t.started_at >= $9::timestamptz and t.started_at <= $10::timestamptz))
+     or (t.started_at >= $10::timestamptz and t.started_at <= $11::timestamptz))
 select (grouping(d.day) = 1)::boolean as is_total, coalesce(d.day, '')::text as day,
        ''::text as dim, null::text as key, null::text as name, null::jsonb as turn_list,
        count(*)::bigint as turns, count(d.ms)::bigint as measured,
@@ -1109,9 +1221,11 @@ union all
 select (grouping(k.day) = 1)::boolean, coalesce(k.day, '')::text, k.dim, k.key, min(k.name), null::jsonb,
        count(*)::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
 from (
-  select 'agent'::text as dim, a.agent as key, a.agent_name as name, a.day from timed a where $1::boolean
+  select 'agent'::text as dim, a.agent as key, a.agent_name as name, a.day from timed a
+  where $1::boolean and $9::bigint = 0
   union all
-  select 'service'::text, v.service, v.service, v.day from timed v where $1::boolean) k
+  select 'service'::text, v.service, v.service, v.day from timed v
+  where $1::boolean and $9::bigint = 0) k
 group by grouping sets ((k.dim, k.key), (k.dim, k.key, k.day))
 union all
 select false, ''::text, 'turns'::text, null::text, null::text,
@@ -1131,6 +1245,7 @@ type TurnsByDayParams struct {
 	FromAt        time.Time
 	ToAt          time.Time
 	FloorAt       time.Time
+	BucketSeconds int64
 	BucketFrom    time.Time
 	BucketLast    time.Time
 }
@@ -1156,6 +1271,8 @@ type TurnsByDayRow struct {
 // day (”), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
 // the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
 // start inside [bucket_from, bucket_last] count and there is no latency.
+// With `bucket_seconds` above 0 the turns are counted per bucket of that many seconds (aligned with the epoch) of the
+// time they were received instead of per day, and `day` is the start of the bucket in epoch seconds.
 // `whole_range` also adds, per agent and per service (`dim`), the turns of each one (`key`) in total and per day: the
 // agent of the agent span, and the service of the turn span, which for a trace turn is the first root span of the
 // trace, or its earliest span when no root was received. `list_turns` also returns the agent turns as one JSON list
@@ -1170,6 +1287,7 @@ func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]Turns
 		arg.FromAt,
 		arg.ToAt,
 		arg.FloorAt,
+		arg.BucketSeconds,
 		arg.BucketFrom,
 		arg.BucketLast,
 	)
@@ -1332,21 +1450,24 @@ failed as (
   from g join tstat t on t.trace_id = g.trace_id and t.turn_span is not distinct from g.turn_span
   where g.tool_failed),
 units as (
-  select 'unit_turn'::text as unit, coalesce(t.started_at, a.received_at) as at, null::text as name,
+  select 'unit_turn'::text as unit, coalesce(t.started_at, a.received_at) as at, a.received_at, null::text as name,
          t.unretrieved as bad, null::float8 as ms
   from judged t
   join act a on a.trace_id = t.trace_id and a.span_id = t.ref_span
   union all
-  select case when g.tool then 'unit_tool' else 'unit_retrieval' end, coalesce(g.started_at, a.received_at), g.name,
+  select case when g.tool then 'unit_tool' else 'unit_retrieval' end, coalesce(g.started_at, a.received_at),
+         a.received_at, g.name,
          case when g.tool then g.tool_failed else g.errored end,
          case when g.ended_at >= g.started_at then extract(epoch from g.ended_at - g.started_at) * 1000 end::float8
   from g join act a on a.id = g.first_id),
 dated as (
   select u.unit, u.name, u.bad, u.ms,
-         case when u.at between $7::timestamptz and $8::timestamptz
+         case when $7::bigint > 0
+              then (floor(extract(epoch from u.received_at) / $7::bigint) * $7::bigint)::bigint::text
+              when u.at between $8::timestamptz and $9::timestamptz
               then to_char(u.at at time zone 'UTC', 'YYYY-MM-DD') end as day
   from units u
-  where $9::boolean)
+  where $10::boolean)
 select 'turns'::text as k, count(*)::bigint as n, null::text as agent, null::text as agent_name,
        null::text as tool, null::text as trace_id, null::text as span, null::boolean as trace_turn, false as by_day, false as by_name, ''::text as day, 0::bigint as bad, 0::bigint as measured,
        0::float8 as min_ms, 0::float8 as avg_ms, 0::float8 as max_ms, 0::float8 as p95_ms, 0::float8 as p99_ms
@@ -1387,6 +1508,7 @@ type WindowFiguresParams struct {
 	FromAt        time.Time
 	ToAt          time.Time
 	FloorAt       time.Time
+	BucketSeconds int64
 	BucketFrom    time.Time
 	BucketLast    time.Time
 	ByDay         bool
@@ -1419,7 +1541,8 @@ type WindowFiguresRow struct {
 // range in total, per UTC day of their start and per name (`unit_turn`, `unit_tool`, `unit_retrieval`), with their
 // latency and how many are bad: a turn answered without retrieval, a call that failed. A call lasts from its earliest
 // start to its latest end; with no start it goes to the day it was received; a day outside [bucket_from, bucket_last]
-// is empty. A logical call (`g`) has one name, a known one before `unknown`; `judged` marks the turns answered without
+// is empty. With `bucket_seconds` above 0 the units are instead per bucket of the time they were received, and `day`
+// is the start of the bucket in epoch seconds. A logical call (`g`) has one name, a known one before `unknown`; `judged` marks the turns answered without
 // retrieval.
 func (q *Queries) WindowFigures(ctx context.Context, arg WindowFiguresParams) ([]WindowFiguresRow, error) {
 	rows, err := q.db.Query(ctx, windowFigures,
@@ -1429,6 +1552,7 @@ func (q *Queries) WindowFigures(ctx context.Context, arg WindowFiguresParams) ([
 		arg.FromAt,
 		arg.ToAt,
 		arg.FloorAt,
+		arg.BucketSeconds,
 		arg.BucketFrom,
 		arg.BucketLast,
 		arg.ByDay,

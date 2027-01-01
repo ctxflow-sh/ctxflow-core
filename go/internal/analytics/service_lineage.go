@@ -160,6 +160,7 @@ func aggregateStaleContext(ctx context.Context, tx db.TenantTx, env db.Environme
 		return StaleContextAggregate{}, err
 	}
 	fold := newStaleContextFold()
+	fold.itemPeriod = opts.ItemPeriod
 	for n, e := range evaluated {
 		fold.add(slice.items[n], e)
 	}

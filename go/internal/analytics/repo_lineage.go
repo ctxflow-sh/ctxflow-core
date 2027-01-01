@@ -71,6 +71,7 @@ type itemBody struct {
 	Declared   json.RawMessage `json:"declared"`
 	T          *float64        `json:"t"`
 	StartedAt  *time.Time      `json:"started_at"`
+	ReceivedAt *time.Time      `json:"received_at"`
 	CallsCut   bool            `json:"calls_cut"`
 	CutAt      *time.Time      `json:"cut_at"`
 }
@@ -84,7 +85,7 @@ func sliceItemOf(b itemBody) sliceItem {
 		origin := "tool_call"
 		item.T, item.TOrigin = &t, &origin
 	}
-	return sliceItem{LineageItem: item, turn: b.TraceID, occurredAt: b.StartedAt}
+	return sliceItem{LineageItem: item, turn: b.TraceID, occurredAt: b.StartedAt, receivedAt: b.ReceivedAt}
 }
 
 // sliceItemsOf decodes the rows of the slice or probe query, and when any row says the read of calls was cut, the

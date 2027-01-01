@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Stale context over a slice: the tally of the verdicts of its items and the reason it cannot be shown.
@@ -112,6 +114,8 @@ type staleContextFold struct {
 	staleOrder           []string
 	days                 map[string]*dayAcc
 	itemDays             map[string]*StaleContextItemDay
+	// itemPeriod is the ItemPeriod of the options.
+	itemPeriod time.Duration
 }
 
 func newStaleContextFold() *staleContextFold {
@@ -148,8 +152,14 @@ func (f *staleContextFold) add(item sliceItem, e EvaluatedItem) {
 	}
 }
 
-// addDays counts an item of known state, and its turn, on the day of its call.
+// addDays counts an item of known state, and its turn, on the day of its call, or the item on the bucket of its call.
 func (f *staleContextFold) addDays(item sliceItem, stale bool) {
+	if f.itemPeriod > 0 {
+		if item.receivedAt != nil {
+			f.addItemDay(strconv.FormatInt(bucketOf(*item.receivedAt, f.itemPeriod), 10), stale)
+		}
+		return
+	}
 	if item.occurredAt == nil {
 		return
 	}

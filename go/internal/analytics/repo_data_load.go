@@ -11,10 +11,11 @@ import (
 // The loaders of the data reads: the spans received and the steps of the pipeline runs.
 
 // loadIngestReadings is the spans received in [from, to) and their lag, per UTC day received and in total. The window
-// starts no earlier than the retention floor.
-func loadIngestReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]ingestReading, error) {
+// starts no earlier than the retention floor. With a period the days are instead buckets of that size.
+func loadIngestReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, period time.Duration) ([]ingestReading, error) {
 	rows, err := New(db.Q(tx)).IngestLagFigures(ctx, IngestLagFiguresParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
+		BucketSeconds: bucketSeconds(period),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ingest lag figures: %w", err)

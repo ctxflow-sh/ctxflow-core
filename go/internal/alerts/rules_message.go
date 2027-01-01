@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -69,6 +70,65 @@ func slackMessage(m Message, channel string) SlackMessage {
 			Type: "mrkdwn", Text: fmt.Sprintf("*%s*\n%s\n<%s|Open in ctxflow>", title, body, m.URL),
 		}}},
 	}
+}
+
+// comparatorWords is how a notice says on which side of the threshold a value is.
+var comparatorWords = map[string]string{">": "above", ">=": "at or above", "<": "below", "<=": "at or below"}
+
+// noticeBody is what the notice of a rule says when it fires with value.
+func noticeBody(r AlertRule, value float64, project, environment string) string {
+	metric, _ := findMetric(r.Metric)
+	current, limit := withUnit(value, metric, r.Stat), withUnit(r.Threshold, metric, r.Stat)
+	if r.Metric == metricIngestSilence {
+		return fmt.Sprintf("Nothing was received for %s (%s %s) in %s / %s.",
+			current, comparatorWords[r.Comparator], limit, project, environment)
+	}
+	return fmt.Sprintf("%s (%s) is %s, %s %s, over %s in %s / %s.", metric.Label, r.Stat, current,
+		comparatorWords[r.Comparator], limit, lastWindow(r.WindowSeconds), project, environment)
+}
+
+// lastWindow is a window as a sentence says it: "the last 15 minutes", "the last hour", "the last 6 hours".
+func lastWindow(seconds int32) string {
+	switch {
+	case seconds == 3600:
+		return "the last hour"
+	case seconds%3600 == 0:
+		return fmt.Sprintf("the last %d hours", seconds/3600)
+	}
+	return fmt.Sprintf("the last %d minutes", seconds/60)
+}
+
+// withUnit is a value of a metric as a person reads it: milliseconds in seconds with one decimal, a ratio as a
+// percentage, minutes, and a count with its thousands separated and its unit.
+func withUnit(value float64, m Metric, stat string) string {
+	switch {
+	case stat == statRatio:
+		return strings.TrimSuffix(strconv.FormatFloat(value*100, 'f', 1, 64), ".0") + "%"
+	case m.Unit == "ms":
+		return strconv.FormatFloat(value/1000, 'f', 1, 64) + " s"
+	case m.Unit == "minutes":
+		return thousands(value) + " min"
+	}
+	number, unit := thousands(value), m.Unit
+	if number == "1" {
+		unit = strings.TrimSuffix(unit, "s")
+	}
+	return number + " " + unit
+}
+
+// thousands is a number to two decimals at most, with a comma between the thousands.
+func thousands(value float64) string {
+	whole, decimals, _ := strings.Cut(figure(math.Abs(value)), ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if decimals != "" {
+		whole += "." + decimals
+	}
+	if value < 0 {
+		return "-" + whole
+	}
+	return whole
 }
 
 // windowText is a window as a notice writes it: whole hours as "6h", the others as "15m".

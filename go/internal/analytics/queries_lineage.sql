@@ -136,7 +136,7 @@ agent_traces AS (
   WHERE NOT EXISTS (SELECT 1 FROM sub_roots r WHERE r.trace_id = c.trace_id AND r.span_id = c.span_id)
   GROUP BY c.trace_id),
 calls AS MATERIALIZED (
-  SELECT DISTINCT ON (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id, s.started_at
+  SELECT DISTINCT ON (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id, s.started_at, s.received_at
   FROM span s
   WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
     AND s.received_at >= @floor
@@ -150,13 +150,13 @@ newest AS MATERIALIZED (
 items AS (
   SELECT DISTINCT ON (c.trace_id, d.item_ref) c.trace_id, d.item_ref, d.kind, d.verifiable,
          d.declared, (extract(epoch FROM c.started_at) * 1000000)::float8 AS t,
-         c.started_at AS started_at, c.id
+         c.started_at AS started_at, c.received_at, c.id
   FROM newest c JOIN span_document d ON d.span_id = c.id
   WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id AND NOT d.dropped
   ORDER BY c.trace_id, d.item_ref, (d.declared ->> 'ctxflow.source_id' IS NULL), c.id)
 SELECT jsonb_build_object(
   'trace_id', items.trace_id, 'item_ref', items.item_ref, 'kind', items.kind, 'verifiable', items.verifiable,
-  'declared', items.declared, 't', items.t, 'started_at', items.started_at,
+  'declared', items.declared, 't', items.t, 'started_at', items.started_at, 'received_at', items.received_at,
   'calls_cut', (SELECT count(*) FROM newest) > @call_budget::bigint,
   'cut_at', (SELECT CASE WHEN count(*) = count(n.started_at) THEN min(n.started_at) END FROM newest n)) AS body
 FROM items

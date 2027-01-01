@@ -113,6 +113,10 @@ func queryEpisodes(ctx context.Context, tx db.TenantTx, p ListEpisodesParams) ([
 	return db.Queried(ctx, "list episodes", New(db.Q(tx)).ListEpisodes, p)
 }
 
+func queryEpisodeDeliveries(ctx context.Context, tx db.TenantTx, p EpisodeDeliveriesParams) ([]EpisodeDeliveriesRow, error) {
+	return db.Queried(ctx, "list episode deliveries", New(db.Q(tx)).EpisodeDeliveries, p)
+}
+
 func storeEvaluation(ctx context.Context, tx db.TenantTx, p SaveEvaluationParams) error {
 	return db.Wrap(New(db.Q(tx)).SaveEvaluation(ctx, p), "save evaluation")
 }
