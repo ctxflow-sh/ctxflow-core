@@ -3,6 +3,7 @@
 import { Loader2Icon } from "@lucide/vue";
 import { useMutation } from "@tanstack/vue-query";
 import { computed, watch } from "vue";
+import TestResult from "@/components/app/TestResult.vue";
 import { Button } from "@/components/ui/button";
 import { testLlmConnectionMutation } from "@/generated/api/@tanstack/vue-query.gen";
 import type { LlmconnectionsConnectionBody as Connection } from "@/generated/api/types.gen";
@@ -123,16 +124,6 @@ const result = computed(() => {
         >
       </div>
     </div>
-    <p
-      role="status"
-      :class="[
-        'text-[13px]',
-        result?.ok ? 'text-success' : 'text-destructive',
-        result === null && 'sr-only',
-      ]"
-      data-testid="llm-connection-test-result"
-    >
-      {{ result?.text }}
-    </p>
+    <TestResult :result="result" data-testid="llm-connection-test-result" />
   </li>
 </template>

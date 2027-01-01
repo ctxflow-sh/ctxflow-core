@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The frame of a form about a prompt: title, fields (the default slot), the failure and the two buttons. Closing it or
+ * The frame of a form in a dialog: title, fields (the default slot), the failure and the two buttons. Closing it or
  * leaving the page with something written asks first, and it does not close while its request runs.
  */
 import { watch } from "vue";
