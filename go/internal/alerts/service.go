@@ -356,14 +356,25 @@ func setRuleChannels(ctx context.Context, tx db.TenantTx, r AlertRule, ids []str
 	return replaceRuleChannels(ctx, tx, AddRuleChannelsParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID, ChannelIds: ids})
 }
 
-// Delete removes a rule with its episodes, and ends its notice.
+// Delete marks a rule as deleted: its open episode ends, its channels are unlinked, what was not sent yet is dropped
+// and its notice ends. Its episodes stay in the history.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
 	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		rule, err := holdRule(ctx, tx, c, projectID, id)
 		if err != nil {
 			return err
 		}
+		if err := endEpisode(ctx, tx, s.notices, rule, EndDeleted, s.now()); err != nil {
+			return err
+		}
+		// Also the notice of an episode that had already ended.
 		if err := resolveNotice(ctx, tx, s.notices, rule); err != nil {
+			return err
+		}
+		if err := setRuleChannels(ctx, tx, rule, nil); err != nil {
+			return err
+		}
+		if err := dropPending(ctx, tx, DropPendingDeliveriesParams{TenantID: c.TenantID, ProjectID: projectID, RuleID: id}); err != nil {
 			return err
 		}
 		return dropRule(ctx, tx, DeleteRuleParams{TenantID: c.TenantID, ProjectID: projectID, ID: id})

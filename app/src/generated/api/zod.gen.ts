@@ -49,15 +49,19 @@ export const zAlertsEpisodeBody = z.object({
     endReason: z.enum([
         'resolved',
         'disabled',
-        'edited'
+        'edited',
+        'deleted'
     ]).nullable(),
     endedAt: z.iso.datetime().nullable(),
     environmentId: z.string(),
     firstValue: z.number(),
     id: z.string(),
     lastValue: z.number(),
+    ruleDeleted: z.boolean(),
     ruleId: z.string(),
+    ruleMetric: z.string(),
     ruleName: z.string(),
+    ruleStat: z.string(),
     silenced: z.boolean(),
     startedAt: z.iso.datetime(),
     worstValue: z.number()

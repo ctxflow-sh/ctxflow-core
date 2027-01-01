@@ -272,6 +272,7 @@
               "resolved",
               "disabled",
               "edited",
+              "deleted",
               null
             ],
             "type": [
@@ -300,10 +301,22 @@
             "format": "double",
             "type": "number"
           },
+          "ruleDeleted": {
+            "description": "The rule was deleted: its episodes stay and getAlertRule does not find it.",
+            "type": "boolean"
+          },
           "ruleId": {
             "type": "string"
           },
+          "ruleMetric": {
+            "description": "Metric of the rule, which gives the unit of the values.",
+            "type": "string"
+          },
           "ruleName": {
+            "type": "string"
+          },
+          "ruleStat": {
+            "description": "Stat of the rule.",
             "type": "string"
           },
           "silenced": {
@@ -322,6 +335,9 @@
           "id",
           "ruleId",
           "ruleName",
+          "ruleMetric",
+          "ruleStat",
+          "ruleDeleted",
           "environmentId",
           "startedAt",
           "endedAt",
@@ -44490,7 +44506,7 @@
     },
     "/projects/{projectId}/alert-episodes": {
       "get": {
-        "description": "The open ones first, then the newest. Closed episodes are kept 90 days.",
+        "description": "The open ones first, then the newest, also those of deleted rules. Closed episodes are kept 90 days.",
         "operationId": "listAlertEpisodes",
         "parameters": [
           {
@@ -45470,7 +45486,7 @@
     },
     "/projects/{projectId}/alert-rules/{ruleId}": {
       "delete": {
-        "description": "Its episodes are deleted with it. Owner and admin.",
+        "description": "Its open episode ends and nothing more is sent; its episodes stay in listAlertEpisodes. Owner and admin.",
         "operationId": "deleteAlertRule",
         "parameters": [
           {

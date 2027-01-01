@@ -7,14 +7,14 @@ SELECT sqlc.embed(r), o.started_at AS open_since,
 FROM alert_rule r
 JOIN environment e ON e.tenant_id = r.tenant_id AND e.project_id = r.project_id AND e.id = r.environment_id AND e.deleted_at IS NULL
 LEFT JOIN alert_episode o ON o.rule_id = r.id AND o.ended_at IS NULL
-WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id
+WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.deleted_at IS NULL
   AND (@environment_id::text = '' OR r.environment_id = @environment_id::text)
   AND (@id::text = '' OR r.id = @id::text)
 ORDER BY r.created_at, r.id;
 
 -- name: LockRule :one
 SELECT * FROM alert_rule
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id AND deleted_at IS NULL
 FOR UPDATE;
 
 -- name: LockDueRule :one
@@ -22,7 +22,7 @@ FOR UPDATE;
 -- is skipped.
 SELECT * FROM alert_rule
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
-  AND enabled AND next_eval_at <= now() AND updated_at = @updated_at
+  AND deleted_at IS NULL AND enabled AND next_eval_at <= now() AND updated_at = @updated_at
 FOR UPDATE SKIP LOCKED;
 
 -- name: InsertRule :one
@@ -56,7 +56,16 @@ SET last_outcome = coalesce(sqlc.narg('last_outcome')::text, last_outcome), next
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 
 -- name: DeleteRule :execrows
-DELETE FROM alert_rule WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
+-- The rule is only marked: its episodes stay.
+UPDATE alert_rule SET deleted_at = now(), enabled = false, updated_at = now()
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id AND deleted_at IS NULL;
+
+-- name: DropPendingDeliveries :exec
+-- What was not sent yet of the episodes of a rule.
+DELETE FROM alert_delivery d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.status = 'pending'
+  AND d.episode_id IN (SELECT e.id FROM alert_episode e
+      WHERE e.tenant_id = @tenant_id AND e.project_id = @project_id AND e.rule_id = @rule_id);
 
 -- name: CountOrganizationRules :one
 -- Every project of the organization of the transaction.
@@ -89,8 +98,10 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 
 -- name: ListEpisodes :many
 -- The open or the closed episodes of a project, newest first, after a position. The condition on the end of the
--- episode and the order are the ones of the indexes, so a page reads no more than it returns.
-SELECT sqlc.embed(o), r.name AS rule_name
+-- episode and the order are the ones of the indexes, so a page reads no more than it returns. A deleted rule keeps
+-- its episodes here.
+SELECT sqlc.embed(o), r.name AS rule_name, r.metric AS rule_metric, r.stat AS rule_stat,
+    (r.deleted_at IS NOT NULL)::boolean AS rule_deleted
 FROM alert_episode o
 JOIN alert_rule r ON r.tenant_id = o.tenant_id AND r.project_id = o.project_id AND r.id = o.rule_id
 JOIN environment e ON e.tenant_id = o.tenant_id AND e.project_id = o.project_id AND e.id = o.environment_id AND e.deleted_at IS NULL
@@ -122,7 +133,7 @@ FROM ctxflow_alert_due_rules(@row_limit::int) AS d(id, tenant_id, environment_id
 
 -- name: RulesByID :many
 SELECT * FROM alert_rule
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::text[]);
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::text[]) AND deleted_at IS NULL;
 
 -- name: PurgeAlerts :one
 SELECT ctxflow_alert_purge(@row_limit::int, @days::int)::bigint AS deleted;

@@ -176,7 +176,7 @@ func registerEpisodes(a *api.API, s *Service) {
 			pagecursor.Request{Cursor: in.Cursor, Limit: in.Limit})
 	}
 	api.Register(a, read(operation("listAlertEpisodes", http.MethodGet, episodesPath, "Alert episodes of a project",
-		"The open ones first, then the newest. Closed episodes are kept 90 days.", apierr.NotFound).
+		"The open ones first, then the newest, also those of deleted rules. Closed episodes are kept 90 days.", apierr.NotFound).
 		Columns("id", "ruleName", "environmentId", "startedAt", "endedAt", "endReason", "worstValue", "silenced"),
 		"The alert episodes of a project: what fired, when, and when it ended."),
 		guard.Can(resource, "read"), api.Respond(list, func(p pagecursor.Page[Episode]) EpisodePageBody {
@@ -214,5 +214,5 @@ func registerChanges(a *api.API, s *Service) {
 		return s.Delete(ctx, c, in.ProjectID, in.RuleID)
 	}
 	registerDeletion(a, operation("deleteAlertRule", http.MethodDelete, rulePathT, "Delete an alert rule",
-		"Its episodes are deleted with it. Owner and admin.", apierr.NotFound), remove)
+		"Its open episode ends and nothing more is sent; its episodes stay in listAlertEpisodes. Owner and admin.", apierr.NotFound), remove)
 }

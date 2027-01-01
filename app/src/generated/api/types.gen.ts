@@ -61,14 +61,17 @@ export type AlertsDeliveryBody = {
 
 export type AlertsEpisodeBody = {
     deliveries: Array<AlertsDeliveryBody>;
-    endReason: 'resolved' | 'disabled' | 'edited' | null;
+    endReason: 'resolved' | 'disabled' | 'edited' | 'deleted' | null;
     endedAt: string | null;
     environmentId: string;
     firstValue: number;
     id: string;
     lastValue: number;
+    ruleDeleted: boolean;
     ruleId: string;
+    ruleMetric: string;
     ruleName: string;
+    ruleStat: string;
     silenced: boolean;
     startedAt: string;
     worstValue: number;

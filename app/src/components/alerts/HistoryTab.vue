@@ -70,15 +70,21 @@ const ruleOf = (e: Episode): Rule | undefined =>
   props.rules.find((r) => r.id === e.ruleId);
 
 function values(e: Episode): [string, string, string] {
-  const rule = ruleOf(e);
-  const unit = props.metrics.find((m) => m.id === rule?.metric)?.unit ?? "";
-  const kind = { unit, stat: rule?.stat ?? "" };
+  const unit = props.metrics.find((m) => m.id === e.ruleMetric)?.unit ?? "";
+  const kind = { unit, stat: e.ruleStat };
   return [
     formatValue(e.firstValue, kind),
     formatValue(e.worstValue, kind),
     formatValue(e.lastValue, kind),
   ];
 }
+
+/** Why an episode closed without resolving. */
+const CLOSED_BY = {
+  edited: "rule edited",
+  disabled: "rule disabled",
+  deleted: "rule deleted",
+} as const;
 
 function stateOf(e: Episode) {
   if (e.endReason === null)
@@ -87,11 +93,7 @@ function stateOf(e: Episode) {
       : { id: "open", word: "open", sub: "" };
   if (e.endReason === "resolved")
     return { id: "resolved", word: "resolved", sub: "" };
-  return {
-    id: e.endReason,
-    word: "closed",
-    sub: e.endReason === "edited" ? "rule edited" : "rule disabled",
-  };
+  return { id: e.endReason, word: "closed", sub: CLOSED_BY[e.endReason] };
 }
 
 function duration(e: Episode, now: number): string {
@@ -162,7 +164,11 @@ function duration(e: Episode, now: number): string {
                 </div>
               </TableCell>
               <TableCell :class="['py-2.5', CARD_CELL]">
+                <span v-if="e.ruleDeleted" class="font-medium"
+                  >{{ e.ruleName }} (deleted)</span
+                >
                 <button
+                  v-else
                   type="button"
                   class="rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   @click="emit('open', e.ruleId)"

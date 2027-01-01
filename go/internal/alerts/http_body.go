@@ -106,11 +106,14 @@ type EpisodeBody struct {
 	ID            string  `json:"id"`
 	RuleID        string  `json:"ruleId"`
 	RuleName      string  `json:"ruleName"`
+	RuleMetric    string  `json:"ruleMetric" doc:"Metric of the rule, which gives the unit of the values."`
+	RuleStat      string  `json:"ruleStat" doc:"Stat of the rule."`
+	RuleDeleted   bool    `json:"ruleDeleted" doc:"The rule was deleted: its episodes stay and getAlertRule does not find it."`
 	EnvironmentID string  `json:"environmentId"`
 	StartedAt     string  `json:"startedAt" format:"date-time"`
 	EndedAt       *string `json:"endedAt" format:"date-time" nullable:"true"`
 	// EndReason is why the episode ended; null while it is open.
-	EndReason  *string `json:"endReason" enum:"resolved,disabled,edited" nullable:"true"`
+	EndReason  *string `json:"endReason" enum:"resolved,disabled,edited,deleted" nullable:"true"`
 	FirstValue float64 `json:"firstValue"`
 	LastValue  float64 `json:"lastValue"`
 	WorstValue float64 `json:"worstValue"`
@@ -150,7 +153,8 @@ func toDelivery(d EpisodeDeliveriesRow) DeliveryBody {
 func toEpisode(r Episode) EpisodeBody {
 	e := r.AlertEpisode
 	return EpisodeBody{
-		ID: e.ID, RuleID: e.RuleID, RuleName: r.RuleName, EnvironmentID: e.EnvironmentID, StartedAt: wire.ISO(e.StartedAt),
+		ID: e.ID, RuleID: e.RuleID, RuleName: r.RuleName, RuleMetric: r.RuleMetric, RuleStat: r.RuleStat,
+		RuleDeleted: r.RuleDeleted, EnvironmentID: e.EnvironmentID, StartedAt: wire.ISO(e.StartedAt),
 		EndedAt: wire.ISOPtr(e.EndedAt), EndReason: e.EndReason, FirstValue: e.FirstValue, LastValue: e.LastValue,
 		WorstValue: e.WorstValue, Silenced: e.Silenced, Deliveries: slicesx.Map(r.Deliveries, toDelivery),
 	}

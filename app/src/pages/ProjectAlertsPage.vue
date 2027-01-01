@@ -457,7 +457,7 @@ const emptyTitle = computed(() =>
       v-if="removing !== null"
       v-model:open="removeOpen"
       :title="`Delete “${removing?.name ?? ''}”?`"
-      description="Its episodes are deleted with it and no more notices are sent."
+      description="Its history stays in History. No more notices are sent."
       confirm-label="Delete rule"
       :loading="actions.busy.value"
       @confirm="confirmDelete"
