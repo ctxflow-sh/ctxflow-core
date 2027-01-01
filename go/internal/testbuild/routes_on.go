@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -30,6 +31,10 @@ func Register(a *api.API, h Hooks) {
 	registerOAuthRoutes(a, h)
 	registerAlertRoute(a, h.AlertReads)
 }
+
+// SlackOrigin is the origin that stands for https://hooks.slack.com (CTXFLOW_TEST_SLACK_ORIGIN), so that a test can
+// point Slack at a stub; empty when unset.
+func SlackOrigin() string { return strings.TrimRight(os.Getenv("CTXFLOW_TEST_SLACK_ORIGIN"), "/") }
 
 // registerAlertRoute lets a test count the readings of the alert evaluator: the rules of one group share one.
 func registerAlertRoute(a *api.API, reads func() int64) {

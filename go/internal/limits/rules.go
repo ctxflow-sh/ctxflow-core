@@ -53,6 +53,10 @@ const (
 	ModelPricesMax Name = "model_prices.max"
 	// AlertRulesMax is the alert rules an organization may hold, in every project.
 	AlertRulesMax Name = "alert_rules.max"
+	// AlertTestsPerDay is the test messages of alert channels an organization may send per UTC day.
+	AlertTestsPerDay Name = "alert_tests.per_day"
+	// AlertDeliveriesPerDay is the alert messages an organization may have sent per UTC day.
+	AlertDeliveriesPerDay Name = "alert_deliveries.per_day"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -104,6 +108,13 @@ const defaultEvalRunTurnsMax = 1000
 // project.
 const defaultModelPricesMax = 500
 
+// defaultAlertTestsPerDay and defaultAlertDeliveriesPerDay are the limits of the alert messages when they are not
+// configured: each one calls another server or sends email, so they are never unlimited by default.
+const (
+	defaultAlertTestsPerDay      = 100
+	defaultAlertDeliveriesPerDay = 1000
+)
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -126,6 +137,8 @@ var specs = []struct {
 	{EvalRunTurnsMax, spec{"CTXFLOW_LIMITS_EVAL_RUN_TURNS_MAX", true, 1, positiveInteger, defaultEvalRunTurnsMax}},
 	{ModelPricesMax, spec{"CTXFLOW_LIMITS_MODEL_PRICES_MAX", true, 1, positiveInteger, defaultModelPricesMax}},
 	{AlertRulesMax, spec{"CTXFLOW_LIMITS_ALERT_RULES_MAX", true, 1, positiveInteger, 0}},
+	{AlertTestsPerDay, spec{"CTXFLOW_LIMITS_ALERT_TESTS_PER_DAY", true, 1, positiveInteger, defaultAlertTestsPerDay}},
+	{AlertDeliveriesPerDay, spec{"CTXFLOW_LIMITS_ALERT_DELIVERIES_PER_DAY", true, 1, positiveInteger, defaultAlertDeliveriesPerDay}},
 }
 
 // maxOf is the highest value of the limits that have a maximum.
