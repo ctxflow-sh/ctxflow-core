@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { Page } from "@playwright/test";
 import { postTraces } from "./support/harness.ts";
@@ -31,8 +32,13 @@ test.beforeAll(async () => {
   });
 });
 
-test.afterAll(() => {
-  server?.process.kill("SIGTERM");
+test.afterAll(async () => {
+  const child = server?.process;
+  if (child?.exitCode !== null || child.signalCode !== null) return;
+  // Wait for the exit: open connections would block a later copy of the template database.
+  const exited = once(child, "exit", { signal: AbortSignal.timeout(10_000) });
+  child.kill("SIGTERM");
+  await exited;
 });
 
 /** A webhook endpoint on loopback that accepts every request and counts them. */
@@ -160,10 +166,11 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
     await page.getByTestId("alert-rule-threshold").fill(THRESHOLD_SECONDS);
     await page.getByTestId("alert-rule-min-samples").fill("1");
     await page.getByTestId(`alert-rule-channel-${channelId}`).click();
-    // No span yet: the preview cannot say whether the rule would fire.
-    await expect(
-      page.getByTestId("alert-rule-preview-verdict"),
-    ).toHaveAttribute("data-would-fire", "unknown");
+    // B5: no span yet, so the preview answers with no value: "unknown", neither pending nor error.
+    const verdict = page.getByTestId("alert-rule-preview-verdict");
+    await expect(verdict).toHaveAttribute("data-would-fire", "unknown");
+    await expect(verdict).toBeVisible();
+    await expect(verdict).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByTestId("alert-rule-preview-chart")).toBeVisible();
     await page.getByTestId("alert-rule-submit").click();
     await expect(page.getByTestId("alert-rule-dialog")).toHaveCount(0);
@@ -214,6 +221,7 @@ test("a webhook rule is created, fires, reaches the bell and the history, and is
       .toBe(true);
 
     // The evaluation run (a rule is evaluated only when due), then the run that sends its messages.
+    // Forces time, not the evaluation: the rule is due now.
     await admin`update alert_rule set next_eval_at = now() where id = ${rule.id}`;
     await runJob("alerts.evaluate");
     await runJob("alerts.deliver");
