@@ -71,7 +71,20 @@ export function useConditionPreview(
   const data = computed(() =>
     body.value === null ? null : (query.data.value ?? null),
   );
-  const failed = computed(() => query.isError.value);
+  /** The request for the current input failed. An earlier failure, or one being retried, does not count. */
+  const failed = computed(
+    () =>
+      query.isError.value &&
+      !query.isFetching.value &&
+      key.value === askedKey.value,
+  );
+  const loading = computed(
+    () => body.value !== null && data.value === null && !failed.value,
+  );
+  /** The data shown belongs to an earlier input: a new preview is on its way. */
+  const stale = computed(
+    () => key.value !== askedKey.value || query.isPlaceholderData.value,
+  );
 
   return {
     range,
@@ -84,12 +97,11 @@ export function useConditionPreview(
       chosen.value = value;
     },
     data,
-    loading: computed(
-      () => body.value !== null && data.value === null && !failed.value,
-    ),
-    /** The data shown belongs to an earlier input: a new preview is on its way. */
-    stale: computed(
-      () => key.value !== askedKey.value || query.isPlaceholderData.value,
+    loading,
+    /** A preview for the current input is not here yet, from the first keystroke on. */
+    pending: computed(
+      () =>
+        body.value !== null && !failed.value && (loading.value || stale.value),
     ),
     failed,
     retry: () => void query.refetch(),

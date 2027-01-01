@@ -20,7 +20,7 @@ const props = defineProps<{
 const data = computed(() => props.preview.data.value);
 const failed = computed(() => props.preview.failed.value);
 const loading = computed(() => props.preview.loading.value);
-const busy = computed(() => !failed.value && props.preview.stale.value);
+const pending = computed(() => props.preview.pending.value);
 const noun = computed(() => sampleNoun(props.metric));
 const window = computed(() => windowOf(props.windowSeconds).long);
 
@@ -61,6 +61,13 @@ const view = computed(() => {
       return { value: value ?? "No value", ...fires, help: "" };
   }
 });
+
+/** Absent while the form is too incomplete to ask for a preview. */
+const wouldFire = computed(() => {
+  if (pending.value) return "pending";
+  if (failed.value) return "error";
+  return view.value?.fire;
+});
 </script>
 
 <template>
@@ -68,10 +75,10 @@ const view = computed(() => {
     <p
       role="status"
       aria-live="polite"
-      :aria-busy="busy"
+      :aria-busy="pending"
       class="flex flex-wrap items-baseline gap-x-2.5"
       data-testid="alert-rule-preview-verdict"
-      :data-would-fire="view && !busy && !failed ? view.fire : 'unknown'"
+      :data-would-fire="wouldFire"
     >
       <span v-if="failed" class="text-sm"
         >The preview could not be loaded.</span
@@ -84,11 +91,11 @@ const view = computed(() => {
           :class="[
             'font-mono text-xl font-medium',
             view.tone,
-            busy && 'opacity-40',
+            pending && 'opacity-40',
           ]"
           >{{ view.value }}</span
         >
-        <span v-if="busy" class="font-mono text-xs text-muted-foreground"
+        <span v-if="pending" class="font-mono text-xs text-muted-foreground"
           >updating…</span
         >
         <span v-else :class="['font-mono text-xs', view.tone]">{{
@@ -124,7 +131,7 @@ const view = computed(() => {
       <Skeleton class="h-36 w-full" />
     </div>
     <p
-      v-else-if="view?.help && !busy"
+      v-else-if="view?.help && !pending"
       class="mt-1 text-[13px] text-muted-foreground"
     >
       {{ view.help }}
