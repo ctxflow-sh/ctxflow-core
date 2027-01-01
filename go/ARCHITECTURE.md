@@ -290,8 +290,9 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   transaction open (5 at a time, no new send after 40 s) and records the outcome. It needs `CTXFLOW_AUTH_SECRET`, so it
   has its own queue. Outbound calls go through `platform/egress` (the address is checked after the name is resolved).
   A delivery is retried after 1 min, 5 min, 30 min, 2 h and 6 h on a network error, a 429 or a 5xx; another answer is
-  final. A due delivery of a deleted organization, project or environment is closed as `failed` without being sent. A
-  webhook is signed as [Standard Webhooks](https://www.standardwebhooks.com).
+  final. A due delivery of a deleted organization, project or environment is closed as `failed` without being sent, also
+  when the deletion is undone later in its grace period: a late alert has little value, and the read of the due
+  deliveries stays bounded. A webhook is signed as [Standard Webhooks](https://www.standardwebhooks.com).
 - **Test build.** `POST /api/_test/runs/{kind}` works an execution to its end in the request and answers with its final
   state. The execution keeps a queue row (due in five minutes), so one that does not end is resumed by the queue; an
   execution already active for the kind (the periodic one queued at start) is the one that runs.
