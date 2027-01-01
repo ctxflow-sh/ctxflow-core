@@ -21,3 +21,5 @@ Do not edit the lint configuration (`eslint.config.mjs`, `go/.golangci.yml`, `go
 The quality baselines (`quality-baseline.json`, `go/quality-baseline.json`): never raise a metric and never edit a baseline by hand; lower them with `pnpm quality:update` or `make quality-update`. Any increase needs the owner's approval.
 
 Also: no `any`, no unchecked cast, no `@ts-ignore`, no `//nolint`, no new `eslint-disable`.
+
+A server you start yourself (a local run, a test, a QA build or an image) with a version set asks the hub once a day and counts as an installation. Start it with `CTXFLOW_VERSION_CHECK=off` ([configuration](docs/configuration.md)).
