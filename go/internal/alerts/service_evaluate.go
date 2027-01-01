@@ -44,6 +44,8 @@ type Evaluator struct {
 	pool    *db.Pool
 	readers Readers
 	notices Notices
+	// BaseURL is the public URL of the app, for the link of the messages the rules send.
+	BaseURL string
 	log     *slog.Logger
 	now     func() time.Time
 	reads   atomic.Int64
@@ -59,23 +61,11 @@ func (e *Evaluator) GroupReads() int64 { return e.reads.Load() }
 
 // RegisterEvaluation registers the periodic kind that runs e.
 func RegisterEvaluation(r *runs.Runner, e *Evaluator) error {
-	_, err := runs.Register(r, runs.Kind[struct{}, struct{}, EvalResult]{
-		Name: EvaluateKind, Level: runs.Instance, Interval: evaluateInterval, StepTimeout: stepTimeout,
-		External: runs.External(
-			func(ctx context.Context, tx runs.Tx, _ runs.StepInput[struct{}, struct{}]) ([]DueRulesRow, error) {
-				unscoped, err := tx.Instance()
-				if err != nil {
-					return nil, err
-				}
-				return queryDueRules(ctx, unscoped, passLimit)
-			},
-			e.pass,
-			func(_ context.Context, _ runs.Tx, _ runs.StepInput[struct{}, struct{}], out EvalResult) (runs.StepResult[struct{}, EvalResult], error) {
-				return runs.StepResult[struct{}, EvalResult]{Finished: true, Result: out}, nil
-			},
-		),
-	})
-	return err
+	return registerPass(r, runs.Kind[struct{}, struct{}, EvalResult]{Name: EvaluateKind, Interval: evaluateInterval},
+		func(ctx context.Context, tx db.Unscoped) ([]DueRulesRow, error) {
+			return queryDueRules(ctx, tx, passLimit)
+		},
+		e.pass)
 }
 
 // group is the rules that share one reading: the same family of the same environment over the same window. The filter
@@ -238,7 +228,7 @@ func (e *Evaluator) write(ctx context.Context, r AlertRule, read reading, start 
 		now := e.now()
 		v := judge(conditionOf(rule), read, rule.CreatedAt, now)
 		done = advance(rule, progress{open: open, okStreak: rule.OkStreak}, v, now)
-		if err := applyStep(ctx, tx, e.notices, rule, done); err != nil {
+		if err := applyStep(ctx, tx, e.notices, rule, done, e.BaseURL, now); err != nil {
 			return err
 		}
 		return storeEvaluation(ctx, tx, SaveEvaluationParams{

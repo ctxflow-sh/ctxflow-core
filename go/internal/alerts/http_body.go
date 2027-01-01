@@ -29,13 +29,15 @@ type RuleBody struct {
 	OpenSince *string `json:"openSince" format:"date-time" nullable:"true"`
 	CreatedAt string  `json:"createdAt" format:"date-time"`
 	UpdatedAt string  `json:"updatedAt" format:"date-time"`
+	// ChannelIDs is the channels the rule sends to.
+	ChannelIDs []string `json:"channelIds" nullable:"false"`
 }
 
 func toRule(r Rule) RuleBody {
 	out := RuleBody{
 		ID: r.ID, EnvironmentID: r.EnvironmentID, Name: r.Name, Metric: r.Metric, Stat: r.Stat, Filter: map[string]string{},
 		Comparator: r.Comparator, Threshold: r.Threshold, WindowSeconds: int(r.WindowSeconds), MinSamples: int(r.MinSamples),
-		Severity: r.Severity, RepeatEvery: repeatName(r.RepeatSeconds), Enabled: r.Enabled, Silenced: r.Silenced,
+		ChannelIDs: append([]string{}, r.ChannelIDs...), Severity: r.Severity, RepeatEvery: repeatName(r.RepeatSeconds), Enabled: r.Enabled, Silenced: r.Silenced,
 		State: r.State, LastValue: r.LastValue, LastEvaluatedAt: wire.ISOPtr(r.LastEvaluatedAt),
 		OpenSince: wire.ISOPtr(r.OpenSince), CreatedAt: wire.ISO(r.CreatedAt), UpdatedAt: wire.ISO(r.UpdatedAt),
 	}

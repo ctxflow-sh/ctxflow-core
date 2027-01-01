@@ -1,6 +1,9 @@
 -- name: ListRules :many
 -- The rules of a project in environments that are not deleted, oldest first, each with the start of its open episode.
-SELECT sqlc.embed(r), o.started_at AS open_since
+SELECT sqlc.embed(r), o.started_at AS open_since,
+    ARRAY(SELECT ch.id FROM alert_rule_channel rc
+        JOIN alert_channel ch ON ch.tenant_id = rc.tenant_id AND ch.project_id = rc.project_id AND ch.id = rc.channel_id
+        WHERE rc.rule_id = r.id ORDER BY ch.created_at, ch.id)::text[] AS channel_ids
 FROM alert_rule r
 JOIN environment e ON e.tenant_id = r.tenant_id AND e.project_id = r.project_id AND e.id = r.environment_id AND e.deleted_at IS NULL
 LEFT JOIN alert_episode o ON o.rule_id = r.id AND o.ended_at IS NULL
@@ -110,3 +113,101 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::tex
 
 -- name: PurgeAlerts :one
 SELECT ctxflow_alert_purge(@row_limit::int, @days::int)::bigint AS deleted;
+
+-- name: ListChannels :many
+-- The channels of a project, oldest first; with an id, that one.
+SELECT * FROM alert_channel
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND (@id::text = '' OR id = @id::text)
+ORDER BY created_at, id;
+
+-- name: LastDeliveries :many
+-- The newest delivery of each channel.
+SELECT n.* FROM alert_delivery n
+WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.id IN (
+    SELECT l.id FROM unnest(@channel_ids::text[]) AS c(channel)
+    CROSS JOIN LATERAL (
+        SELECT d.id FROM alert_delivery d WHERE d.channel_id = c.channel ORDER BY d.created_at DESC LIMIT 1
+    ) AS l
+);
+
+-- name: LockChannel :one
+SELECT * FROM alert_channel
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
+FOR UPDATE;
+
+-- name: HoldChannels :many
+-- The channels of the project among the ids, which stay until the transaction ends.
+SELECT id FROM alert_channel
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = ANY(@ids::text[])
+FOR KEY SHARE;
+
+-- name: CountChannels :one
+SELECT count(*)::bigint FROM alert_channel WHERE tenant_id = @tenant_id AND project_id = @project_id;
+
+-- name: InsertChannel :one
+INSERT INTO alert_channel (id, tenant_id, project_id, name, type, recipients, target_sealed, target_hint,
+    signing_sealed, created_by)
+VALUES (@id, @tenant_id, @project_id, @name, @type, @recipients::text[], sqlc.narg('target_sealed'), @target_hint,
+    sqlc.narg('signing_sealed'), sqlc.narg('created_by'))
+RETURNING *;
+
+-- name: UpdateChannel :exec
+UPDATE alert_channel
+SET name = @name, recipients = @recipients::text[], target_sealed = sqlc.narg('target_sealed'),
+    target_hint = @target_hint, signing_sealed = sqlc.narg('signing_sealed'), updated_at = now()
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
+
+-- name: DeleteChannel :execrows
+DELETE FROM alert_channel WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
+
+-- name: VerifiedMembers :many
+-- The members of the organization among the users that have a verified email.
+SELECT m.user_id, u.email
+FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.organization_id = @organization_id AND m.user_id = ANY(@user_ids::text[]) AND u.email_verified
+ORDER BY u.email;
+
+-- name: ProjectName :one
+SELECT name FROM project WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: RuleChannels :many
+SELECT channel_id FROM alert_rule_channel
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND rule_id = @rule_id
+ORDER BY channel_id;
+
+-- name: ClearRuleChannels :exec
+DELETE FROM alert_rule_channel WHERE tenant_id = @tenant_id AND project_id = @project_id AND rule_id = @rule_id;
+
+-- name: AddRuleChannels :exec
+INSERT INTO alert_rule_channel (tenant_id, project_id, rule_id, channel_id)
+SELECT @tenant_id, @project_id, @rule_id, unnest(@channel_ids::text[]);
+
+-- name: InsertDelivery :exec
+INSERT INTO alert_delivery (id, tenant_id, project_id, episode_id, channel_id, event, payload, status, attempts,
+    last_status, last_reason, sent_at)
+VALUES (@id, @tenant_id, @project_id, sqlc.narg('episode_id'), @channel_id, @event, @payload, @status, @attempts,
+    sqlc.narg('last_status'), @last_reason, sqlc.narg('sent_at'));
+
+-- name: DueDeliveries :many
+-- The due deliveries of every tenant (a function that crosses tenants).
+SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.project_id::text AS project_id
+FROM ctxflow_alert_due_deliveries(@row_limit::int) AS d(id, tenant_id, project_id);
+
+-- name: LockDueDelivery :one
+-- A delivery that is still due. Another sender that holds it is skipped.
+SELECT * FROM alert_delivery
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
+  AND status = 'pending' AND next_attempt_at <= now()
+FOR UPDATE SKIP LOCKED;
+
+-- name: LeaseDelivery :exec
+-- The delivery is not due again while it is being sent.
+UPDATE alert_delivery SET next_attempt_at = @next_attempt_at
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
+
+-- name: SaveDelivery :exec
+UPDATE alert_delivery
+SET status = @status, attempts = @attempts, next_attempt_at = @next_attempt_at,
+    last_status = sqlc.narg('last_status'), last_reason = @last_reason, sent_at = sqlc.narg('sent_at')
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;

@@ -26,7 +26,7 @@ type accessSuite struct {
 var placeholderIDs = harness.ReadIDs{
 	ProjectID: "p", Env: "e", RecordEnv: "e", ActionEnv: "e", ConversationRef: "c", TurnRef: "t",
 	TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v", QueueID: "q",
-	ConnectionID: "cn", EvaluatorID: "ev", EvalRunID: "er", AlertRuleID: "ar",
+	ConnectionID: "cn", EvaluatorID: "ev", EvalRunID: "er", AlertRuleID: "ar", ChannelID: "ch",
 }
 
 // notRead are the GET operations of the API that the read cases leave to the blocks that own them.
@@ -110,7 +110,7 @@ func newAccessSuite(t *testing.T) *accessSuite {
 		ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
 		ConversationRef: "unknown-conversation", TurnRef: "unknown-turn", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "unknown-run", VerificationID: "unknown-verification", QueueID: "unknown-queue",
 		ConnectionID: "unknown-connection", EvaluatorID: "unknown-evaluator", EvalRunID: "unknown-run", PromptID: "unknown-prompt",
-		AlertRuleID: "unknown-rule",
+		AlertRuleID: "unknown-rule", ChannelID: "unknown-channel",
 	}
 	a.owner = a.w.A.As(harness.RoleOwner)
 	return a

@@ -381,6 +381,10 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	views, alerted, err := registerViews(ctx, contract, viewDeps{
 		pool: pool, scores: tenancy.evals, models: models, books: modelprices.Books{List: priceList},
 		executions: executions, licenses: licenses, notices: notices, logger: logger,
+		channels: alerts.Channels{
+			Config: alertChannelConfig(cfg.AuthSecret, cfg.PrivateWebhooksAllowed()), Mailer: st.mailer, Meter: meter,
+			BaseURL: cfg.BaseURL,
+		},
 	}, cfg.DatabaseURL, offline)
 	if err != nil {
 		return nil, err
@@ -593,11 +597,14 @@ func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, logger *slog.Logge
 	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions, notices); err != nil {
 		return nil, err
 	}
-	if err := alerts.RegisterEvaluation(executions, newAlertEvaluator(alertPool, notices, logger)); err != nil {
+	if err := alerts.RegisterEvaluation(executions, newAlertEvaluator(alertPool, notices, cfg.BaseURL, logger)); err != nil {
 		return nil, err
 	}
 	if cfg.AuthSecret == "" {
 		return executions, nil
+	}
+	if err := sweepDelivery(executions, pool, alertPool, cfg, logger); err != nil {
+		return nil, err
 	}
 	models := llmconnections.NewService(pool, llmconnections.Config{
 		AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.AllowPrivateModelEndpoints == "1",

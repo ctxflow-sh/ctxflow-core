@@ -10,6 +10,43 @@ export type ActivateInputBody = {
     replace?: boolean;
 };
 
+export type AlertsChannelBody = {
+    createdAt: string;
+    hint: string;
+    id: string;
+    lastDelivery: AlertsLastDeliveryBody | null;
+    name: string;
+    recipients: Array<string>;
+    secretState: 'ok' | 'needs_new_secret';
+    type: 'email' | 'slack' | 'webhook';
+    updatedAt: string;
+};
+
+export type AlertsChannelPatchBody = {
+    name?: string;
+    recipients?: Array<string>;
+    url?: string;
+};
+
+export type AlertsChannelSecretBody = {
+    createdAt: string;
+    hint: string;
+    id: string;
+    lastDelivery: AlertsLastDeliveryBody | null;
+    name: string;
+    recipients: Array<string>;
+    secretState: 'ok' | 'needs_new_secret';
+    signingSecret?: string;
+    type: 'email' | 'slack' | 'webhook';
+    updatedAt: string;
+};
+
+export type AlertsChannelTestBody = {
+    httpStatus: number | null;
+    ok: boolean;
+    reason: string;
+};
+
 export type AlertsConditionFields = {
     comparator: '>' | '>=' | '<' | '<=';
     environmentId: string;
@@ -42,6 +79,14 @@ export type AlertsEpisodePageBody = {
     nextCursor: string | null;
 };
 
+export type AlertsLastDeliveryBody = {
+    at: string;
+    event: 'firing' | 'repeat' | 'resolved' | 'test';
+    httpStatus: number | null;
+    reason: string;
+    status: 'pending' | 'sent' | 'failed';
+};
+
 export type AlertsMetricBody = {
     family: string;
     id: string;
@@ -51,7 +96,15 @@ export type AlertsMetricBody = {
     usesMinSamples: boolean;
 };
 
+export type AlertsNewChannelBody = {
+    name: string;
+    recipients?: Array<string>;
+    type: 'email' | 'slack' | 'webhook';
+    url?: string;
+};
+
 export type AlertsNewRuleBody = {
+    channelIds?: Array<string>;
     comparator: '>' | '>=' | '<' | '<=';
     environmentId: string;
     filter?: {
@@ -75,6 +128,7 @@ export type AlertsPreviewBody = {
 };
 
 export type AlertsRuleBody = {
+    channelIds: Array<string>;
     comparator: '>' | '>=' | '<' | '<=';
     createdAt: string;
     enabled: boolean;
@@ -101,6 +155,7 @@ export type AlertsRuleBody = {
 };
 
 export type AlertsRulePatchBody = {
+    channelIds?: Array<string>;
     comparator?: '>' | '>=' | '<' | '<=';
     enabled?: boolean;
     filter?: {
@@ -8182,6 +8237,200 @@ export type RenameProjectResponses = {
 };
 
 export type RenameProjectResponse = RenameProjectResponses[keyof RenameProjectResponses];
+
+export type ListAlertChannelsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-channels';
+};
+
+export type ListAlertChannelsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAlertChannelsError = ListAlertChannelsErrors[keyof ListAlertChannelsErrors];
+
+export type ListAlertChannelsResponses = {
+    200: Array<AlertsChannelBody>;
+};
+
+export type ListAlertChannelsResponse = ListAlertChannelsResponses[keyof ListAlertChannelsResponses];
+
+export type CreateAlertChannelData = {
+    body: AlertsNewChannelBody;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-channels';
+};
+
+export type CreateAlertChannelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type CreateAlertChannelError = CreateAlertChannelErrors[keyof CreateAlertChannelErrors];
+
+export type CreateAlertChannelResponses = {
+    201: AlertsChannelSecretBody;
+};
+
+export type CreateAlertChannelResponse = CreateAlertChannelResponses[keyof CreateAlertChannelResponses];
+
+export type DeleteAlertChannelData = {
+    body?: never;
+    path: {
+        projectId: string;
+        channelId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-channels/{channelId}';
+};
+
+export type DeleteAlertChannelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteAlertChannelError = DeleteAlertChannelErrors[keyof DeleteAlertChannelErrors];
+
+export type DeleteAlertChannelResponses = {
+    204: void;
+};
+
+export type DeleteAlertChannelResponse = DeleteAlertChannelResponses[keyof DeleteAlertChannelResponses];
+
+export type GetAlertChannelData = {
+    body?: never;
+    path: {
+        projectId: string;
+        channelId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-channels/{channelId}';
+};
+
+export type GetAlertChannelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetAlertChannelError = GetAlertChannelErrors[keyof GetAlertChannelErrors];
+
+export type GetAlertChannelResponses = {
+    200: AlertsChannelBody;
+};
+
+export type GetAlertChannelResponse = GetAlertChannelResponses[keyof GetAlertChannelResponses];
+
+export type UpdateAlertChannelData = {
+    body: AlertsChannelPatchBody;
+    path: {
+        projectId: string;
+        channelId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-channels/{channelId}';
+};
+
+export type UpdateAlertChannelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type UpdateAlertChannelError = UpdateAlertChannelErrors[keyof UpdateAlertChannelErrors];
+
+export type UpdateAlertChannelResponses = {
+    200: AlertsChannelBody;
+};
+
+export type UpdateAlertChannelResponse = UpdateAlertChannelResponses[keyof UpdateAlertChannelResponses];
+
+export type RotateAlertChannelSecretData = {
+    body?: never;
+    path: {
+        projectId: string;
+        channelId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-channels/{channelId}/rotate-secret';
+};
+
+export type RotateAlertChannelSecretErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type RotateAlertChannelSecretError = RotateAlertChannelSecretErrors[keyof RotateAlertChannelSecretErrors];
+
+export type RotateAlertChannelSecretResponses = {
+    200: AlertsChannelSecretBody;
+};
+
+export type RotateAlertChannelSecretResponse = RotateAlertChannelSecretResponses[keyof RotateAlertChannelSecretResponses];
+
+export type TestAlertChannelData = {
+    body?: never;
+    path: {
+        projectId: string;
+        channelId: string;
+    };
+    query?: never;
+    url: '/projects/{projectId}/alert-channels/{channelId}/test';
+};
+
+export type TestAlertChannelErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type TestAlertChannelError = TestAlertChannelErrors[keyof TestAlertChannelErrors];
+
+export type TestAlertChannelResponses = {
+    200: AlertsChannelTestBody;
+};
+
+export type TestAlertChannelResponse = TestAlertChannelResponses[keyof TestAlertChannelResponses];
 
 export type ListAlertEpisodesData = {
     body?: never;

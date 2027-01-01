@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"time"
 
@@ -30,12 +31,18 @@ type Service struct {
 	ent     Entitlements
 	readers Readers
 	notices Notices
+	sender  sender
+	meter   Meter
+	baseURL string
 	now     func() time.Time
 }
 
 // NewService returns a Service that works on pool.
-func NewService(pool *db.Pool, ent Entitlements, readers Readers, notices Notices) *Service {
-	return &Service{pool: pool, ent: ent, readers: readers, notices: notices, now: time.Now}
+func NewService(pool *db.Pool, ent Entitlements, readers Readers, notices Notices, channels Channels, log *slog.Logger) *Service {
+	return &Service{
+		pool: pool, ent: ent, readers: readers, notices: notices, meter: channels.Meter, baseURL: channels.BaseURL,
+		sender: sender{cfg: channels.Config, mailer: channels.Mailer, log: log}, now: time.Now,
+	}
 }
 
 // Rule is a rule with its state.
@@ -45,6 +52,8 @@ type Rule struct {
 	OpenSince *time.Time
 	Silenced  bool
 	State     string
+	// ChannelIDs is the channels the rule sends to, never nil.
+	ChannelIDs []string
 }
 
 func (s *Service) view(r AlertRule, openSince *time.Time) Rule {
@@ -59,6 +68,7 @@ type Spec struct {
 	Threshold                                             float64
 	WindowSeconds                                         int
 	MinSamples                                            *int
+	ChannelIDs                                            []string
 }
 
 // check validates what the contract does not, and returns the spec with its name trimmed and its defaults.
@@ -97,6 +107,7 @@ func checkFilter(filter map[string]string) error {
 type Patch struct {
 	Name, Metric, Stat, Comparator, Severity, RepeatEvery, Silence *string
 	Filter                                                         map[string]string
+	ChannelIDs                                                     []string // nil stays
 	Threshold                                                      *float64
 	WindowSeconds, MinSamples                                      *int
 	Enabled                                                        *bool
@@ -106,7 +117,7 @@ type Patch struct {
 func (p Patch) onlySilence() bool {
 	others := []bool{
 		p.Name != nil, p.Metric != nil, p.Stat != nil, p.Comparator != nil, p.Severity != nil, p.RepeatEvery != nil,
-		p.Filter != nil, p.Threshold != nil, p.WindowSeconds != nil, p.MinSamples != nil, p.Enabled != nil,
+		p.Filter != nil, p.ChannelIDs != nil, p.Threshold != nil, p.WindowSeconds != nil, p.MinSamples != nil, p.Enabled != nil,
 	}
 	for _, set := range others {
 		if set {
@@ -157,9 +168,16 @@ func (s *Service) Metrics(ctx context.Context, c tenant.Context, projectID strin
 }
 
 // List is the rules of a project, oldest first; an empty environmentID is every environment.
-func (s *Service) List(ctx context.Context, c tenant.Context, projectID, environmentID string) (out []Rule, err error) {
+func (s *Service) List(ctx context.Context, c tenant.Context, projectID, environmentID string) ([]Rule, error) {
+	return readProject(ctx, s, c, projectID, func(ctx context.Context, tx db.TenantTx) ([]Rule, error) {
+		return s.rules(ctx, tx, ListRulesParams{TenantID: c.TenantID, ProjectID: projectID, EnvironmentID: environmentID})
+	})
+}
+
+// readProject reads from a project of the caller in one snapshot.
+func readProject[T any](ctx context.Context, s *Service, c tenant.Context, projectID string, read func(context.Context, db.TenantTx) (T, error)) (out T, err error) {
 	err = projectscope.Run(ctx, s.pool, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
-		out, err = s.rules(ctx, tx, ListRulesParams{TenantID: c.TenantID, ProjectID: projectID, EnvironmentID: environmentID})
+		out, err = read(ctx, tx)
 		return err
 	})
 	return out, err
@@ -172,7 +190,9 @@ func (s *Service) rules(ctx context.Context, tx db.TenantTx, p ListRulesParams) 
 	}
 	out := make([]Rule, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, s.view(r.AlertRule, r.OpenSince))
+		rule := s.view(r.AlertRule, r.OpenSince)
+		rule.ChannelIDs = r.ChannelIds
+		out = append(out, rule)
 	}
 	return out, nil
 }
@@ -189,15 +209,21 @@ func (s *Service) rule(ctx context.Context, tx db.TenantTx, tenantID, projectID,
 }
 
 // Get is one rule of a project.
-func (s *Service) Get(ctx context.Context, c tenant.Context, projectID, id string) (out Rule, err error) {
+func (s *Service) Get(ctx context.Context, c tenant.Context, projectID, id string) (Rule, error) {
+	return readOne(ctx, s, c, projectID, id, ruleNotFound, s.rule)
+}
+
+// readOne reads the thing id of a project of the caller with read; no id is NOT_FOUND with missing.
+func readOne[T any](ctx context.Context, s *Service, c tenant.Context, projectID, id, missing string,
+	read func(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) (T, error),
+) (T, error) {
 	if id == "" {
-		return Rule{}, apierr.NewNotFound(ruleNotFound)
+		var none T
+		return none, apierr.NewNotFound(missing)
 	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, true, func(ctx context.Context, tx db.TenantTx) error {
-		out, err = s.rule(ctx, tx, c.TenantID, projectID, id)
-		return err
+	return readProject(ctx, s, c, projectID, func(ctx context.Context, tx db.TenantTx) (T, error) {
+		return read(ctx, tx, c.TenantID, projectID, id)
 	})
-	return out, err
 }
 
 // Create adds a rule to an environment of a project; LIMIT_EXCEEDED at the limit of the organization.
@@ -223,7 +249,13 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 			WindowSeconds: wire.Int32(spec.WindowSeconds), MinSamples: wire.Int32(*spec.MinSamples), Severity: spec.Severity,
 			RepeatSeconds: repeatSeconds(spec.RepeatEvery), CreatedBy: new(c.AuditRef()),
 		})
-		out = s.view(row, nil)
+		if err != nil {
+			return err
+		}
+		if err := setRuleChannels(ctx, tx, row, spec.ChannelIDs); err != nil {
+			return err
+		}
+		out, err = s.rule(ctx, tx, c.TenantID, projectID, row.ID)
 		return err
 	})
 	return out, err
@@ -300,7 +332,28 @@ func (s *Service) change(ctx context.Context, tx db.TenantTx, old AlertRule, pat
 	if err != nil {
 		return err
 	}
+	if patch.ChannelIDs != nil {
+		if err := setRuleChannels(ctx, tx, old, patch.ChannelIDs); err != nil {
+			return err
+		}
+	}
 	return changeRule(ctx, tx, next)
+}
+
+// setRuleChannels makes ids the channels of a rule; VALIDATION for one the project does not have.
+func setRuleChannels(ctx context.Context, tx db.TenantTx, r AlertRule, ids []string) error {
+	ids = distinct(ids)
+	if len(ids) > maxRuleChannels {
+		return invalid("channelIds", "a rule has at most 5 channels")
+	}
+	held, err := keepChannels(ctx, tx, HoldChannelsParams{TenantID: r.TenantID, ProjectID: r.ProjectID, Ids: ids})
+	if err != nil {
+		return err
+	}
+	if len(held) != len(ids) {
+		return invalid("channelIds", "every channel must be one of the project")
+	}
+	return replaceRuleChannels(ctx, tx, AddRuleChannelsParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID, ChannelIds: ids})
 }
 
 // Delete removes a rule with its episodes, and ends its notice.

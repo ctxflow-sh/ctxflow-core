@@ -31,6 +31,8 @@ type ReadIDs struct {
 	PromptID string
 	// AlertRuleID is an alert rule of Env, disabled, with one closed episode.
 	AlertRuleID string
+	// ChannelID is an alert channel of the project.
+	ChannelID string
 }
 
 // ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
@@ -209,6 +211,9 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listAlertRules", "/projects/{projectId}/alert-rules", true, map[string]string{"projectId": ids.ProjectID}),
 		get("getAlertRule", "/projects/{projectId}/alert-rules/{ruleId}", true,
 			map[string]string{"projectId": ids.ProjectID, "ruleId": ids.AlertRuleID}),
+		get("listAlertChannels", "/projects/{projectId}/alert-channels", true, map[string]string{"projectId": ids.ProjectID}),
+		get("getAlertChannel", "/projects/{projectId}/alert-channels/{channelId}", false,
+			map[string]string{"projectId": ids.ProjectID, "channelId": ids.ChannelID}),
 		get("listAlertEpisodes", "/projects/{projectId}/alert-episodes", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluators", "/projects/{projectId}/evaluators", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listEvaluatorVersions", "/projects/{projectId}/evaluators/{evaluatorId}/versions", true,
@@ -295,7 +300,12 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	// a published prompt, so that the prompt reads answer rows
 	promptID := publishPrompt(t, s, owner, chunkEnv)
 	ruleID := seedAlertRule(t, s, owner, chunkEnv)
+	created := API(t, s, owner, http.MethodPost, ProjectsPath+"/"+chunkEnv.ProjectID+"/alert-channels",
+		map[string]any{"name": "ops", "type": "slack", "url": "https://hooks.slack.com/services/T0/B0/token"})
+	created.RequireStatus(t, http.StatusCreated)
+	channelID := Decode[struct{ ID string }](t, created).ID
 	return ReadIDs{
+		ChannelID:    channelID,
 		AlertRuleID:  ruleID,
 		PromptID:     promptID,
 		ConnectionID: judge.ConnectionID, EvaluatorID: judge.EvaluatorID, EvalRunID: run.ID,
