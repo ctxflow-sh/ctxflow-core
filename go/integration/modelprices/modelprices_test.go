@@ -171,8 +171,8 @@ func (f *suite) editors(t *testing.T) {
 
 // call is one request on the prices that has to be refused.
 type call struct {
-	name, method, path string
-	body               any
+	Name, Method, Path string
+	Body               any
 }
 
 func edits(projectID, priceID string) []call {
@@ -184,16 +184,10 @@ func edits(projectID, priceID string) []call {
 	}
 }
 
-// assertRefused sends the calls as cred: each gets the status and the code, and no row of either organization changes.
+// assertRefused is harness.AssertRefused on the server and the world of the suite.
 func (f *suite) assertRefused(t *testing.T, cred harness.Credential, status int, code string, calls []call) {
 	t.Helper()
-	for _, c := range calls {
-		t.Run(c.name, func(t *testing.T) {
-			before := harness.SnapshotWorld(t, f.w)
-			harness.AssertCode(t, harness.API(t, f.s, cred, c.method, c.path, c.body), status, code)
-			before.AssertUnchanged(t, f.w)
-		})
-	}
+	harness.AssertRefused(t, f.s, f.w, cred, status, code, calls)
 }
 
 func (f *suite) refusedRoles(t *testing.T) {

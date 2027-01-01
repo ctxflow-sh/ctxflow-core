@@ -26,6 +26,12 @@ select exists (select 1 from span e
                  and e.received_at >= @floor_at::timestamptz
                order by e.received_at limit 1)::boolean as found;
 
+-- name: RejectedKeyCount :one
+-- The keys whose last rejection is in the window.
+select count(*)::int from api_key k
+where k.tenant_id = @tenant_id and k.project_id = @project_id and k.environment_id = @environment_id
+  and k.last_rejected_at >= @from_at::timestamptz and k.last_rejected_at < @to_at::timestamptz;
+
 -- name: KeyRejections :many
 -- The last rejection of each key that has one, newest first. Only the last one is stored.
 select k.id, k.name, k.last_rejected_at, k.last_rejection_reason
@@ -772,3 +778,10 @@ select coalesce(c.id_mode, '')::text as id_mode, (not bool_and(c.hashed))::boole
        coalesce(sum(c.kept) filter (where c.hashed), 0)::bigint as kept
 from compared c
 group by 1;
+
+-- name: LastReceived :one
+-- When the newest span of the environment was received (inside the retention floor).
+select e.received_at from span e
+where e.tenant_id = @tenant_id and e.project_id = @project_id and e.environment_id = @environment_id
+  and e.received_at >= @floor_at::timestamptz
+order by e.received_at desc limit 1;

@@ -29,4 +29,6 @@ type Hooks struct {
 	Entitler Entitler
 	// Gate is the license gate of the instance, for the paid routes (enterprise code never builds one).
 	Gate license.Gate
+	// AlertReads is the readings the evaluator of the alert rules has made since the server started.
+	AlertReads func() int64
 }

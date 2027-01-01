@@ -261,6 +261,25 @@ sql:
           - db_type: "timestamptz"
             go_type: time.Time
   - <<: *module
+    queries: internal/alerts/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: alerts
+        out: internal/alerts
+        # Casts in the queries (`::timestamptz`) are typed `timestamptz`, not `pg_catalog.timestamptz`.
+        overrides:
+          - db_type: "timestamptz"
+            go_type: "time.Time"
+          - db_type: "pg_catalog.timestamptz"
+            go_type: "time.Time"
+          - db_type: "timestamptz"
+            nullable: true
+            go_type: { type: "time.Time", pointer: true }
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { type: "time.Time", pointer: true }
+  - <<: *module
     queries: internal/llmconnections/queries.sql
     gen:
       go:

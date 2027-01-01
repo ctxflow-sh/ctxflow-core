@@ -29,3 +29,13 @@ func Respond[I, V, B any](run Run[I, V], convert func(V) B) func(context.Context
 func RespondList[I, V, B any](run Run[I, []V], convert func(V) B) func(context.Context, guard.Tenant, *I) (*Output[[]B], error) {
 	return Respond(run, func(in []V) []B { return slicesx.Map(in, convert) })
 }
+
+// NoContent is the handler of an operation that answers with no body: it runs run for the caller.
+func NoContent[I any](run func(ctx context.Context, c tenant.Context, in *I) error) func(context.Context, guard.Tenant, *I) (*struct{}, error) {
+	return func(ctx context.Context, t guard.Tenant, in *I) (*struct{}, error) {
+		if err := run(ctx, tenant.From(t), in); err != nil {
+			return nil, err
+		}
+		return &struct{}{}, nil
+	}
+}

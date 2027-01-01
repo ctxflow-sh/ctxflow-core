@@ -28,6 +28,15 @@ func Register(a *api.API, h Hooks) {
 	registerPaidRoute(a, h.Gate)
 	registerLimitRoute(a, h.Entitler)
 	registerOAuthRoutes(a, h)
+	registerAlertRoute(a, h.AlertReads)
+}
+
+// registerAlertRoute lets a test count the readings of the alert evaluator: the rules of one group share one.
+func registerAlertRoute(a *api.API, reads func() int64) {
+	api.Raw(a, http.MethodGet, "/api/_test/alerts/group-reads", guard.None(),
+		func(w http.ResponseWriter, _ *http.Request, _ guard.Anonymous) {
+			httpserver.WriteJSON(w, http.StatusOK, map[string]int64{"reads": reads()})
+		})
 }
 
 // registerOAuthRoutes adds the seams of the OAuth tests: a client metadata document served from memory, and a consent

@@ -61,3 +61,26 @@ func AssertKeyNotAccepted(t testing.TB, r Resp) {
 	e := AssertCode(t, r, http.StatusForbidden, "FORBIDDEN")
 	Equal(t, "message of "+r.method+" "+r.target, e.Message, keyNotAccepted)
 }
+
+// Call is one request of an error table.
+type Call struct {
+	Name, Method, Path string
+	Body               any
+}
+
+// AssertRefused sends the calls as cred, one subtest each: each gets the status and the code, and no row of either
+// organization of w changes. C is Call or a type of the test package with its fields.
+func AssertRefused[C ~struct {
+	Name, Method, Path string
+	Body               any
+}](t *testing.T, s *Server, w *World, cred Credential, status int, code string, calls []C) {
+	t.Helper()
+	for _, item := range calls {
+		c := Call(item)
+		t.Run(c.Name, func(t *testing.T) {
+			before := SnapshotWorld(t, w)
+			AssertCode(t, API(t, s, cred, c.Method, c.Path, c.Body), status, code)
+			before.AssertUnchanged(t, w)
+		})
+	}
+}

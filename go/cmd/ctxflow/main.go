@@ -18,6 +18,7 @@ import (
 	"time"
 	_ "time/tzdata" // the analytics rules load time zones by name; a slim image has no zoneinfo
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/alerts"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
@@ -214,6 +215,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	defer closePool(logger, a.alerts.pool, clock)
 	a.licenses.InstallEnvCert(txmode.Background(ctx))
 	a.licenses.StartEnvActivation(txmode.Background(ctx))
 
@@ -232,6 +234,7 @@ type assembly struct {
 	executions *runs.Runner
 	purger     *purge.Service
 	ingester   *ingest.Service
+	alerts     alerting
 	// bg tracks the work that outlives a request or a tick (activation, ignored tallies, kicked rebuilds and purges).
 	bg *background.Group
 }
@@ -375,7 +378,10 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays, st.mailer.Configured())
 	credentials.Register(contract, credentialService)
-	views, err := registerReads(contract, pool, tenancy.evals, models, executions, modelprices.Books{List: priceList}, logger)
+	views, alerted, err := registerViews(ctx, contract, viewDeps{
+		pool: pool, scores: tenancy.evals, models: models, books: modelprices.Books{List: priceList},
+		executions: executions, licenses: licenses, notices: notices, logger: logger,
+	}, cfg.DatabaseURL, offline)
 	if err != nil {
 		return nil, err
 	}
@@ -403,6 +409,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		RevokeConsent: oauthSvc.RevokeConsent,
 		Entitler:      licenses,
 		Gate:          licenses.Gate(),
+		AlertReads:    alerted.groupReads,
 		RunExecution: func(ctx context.Context, kind string, tenantID, projectID, environmentID string, input json.RawMessage) (json.RawMessage, error) {
 			return runExecution(ctx, executions, kind, runs.EnvironmentScope(tenantID, projectID, environmentID), input)
 		},
@@ -411,7 +418,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, prices: priceList, trigger: trigger, executions: executions, purger: purger, ingester: ingester, bg: bg}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, prices: priceList, trigger: trigger, executions: executions, purger: purger, ingester: ingester, alerts: alerted, bg: bg}, nil
 }
 
 // listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open
@@ -573,7 +580,7 @@ func registerProjection(ctx context.Context, logger *slog.Logger, mode projectio
 const runsSweepName = "runs"
 
 // sweepRuns builds the runner of the background executions for the sweep command, with every kind registered.
-func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
+func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, &background.Group{}, logger, runs.Config{})
 	if err != nil {
 		return nil, err
@@ -581,9 +588,12 @@ func sweepRuns(ctx context.Context, pool *db.Pool, logger *slog.Logger, cfg conf
 	if err := registerCleanups(executions, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
-	// A step of a verification only records its failure, so the notifications need no sources here.
+	// A step of a verification and a rule that fires only write their notice, so the notifications need no sources here.
 	notices := notifications.NewService(pool, notifications.Sources{})
 	if _, err := ledger.NewVerifications(ledger.NewService(pool), executions, notices); err != nil {
+		return nil, err
+	}
+	if err := alerts.RegisterEvaluation(executions, newAlertEvaluator(alertPool, notices, logger)); err != nil {
 		return nil, err
 	}
 	if cfg.AuthSecret == "" {
@@ -624,7 +634,12 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
-	executions, err := sweepRuns(ctx, pool, logger, cfg)
+	alertPool, err := openAlertPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer alertPool.Close()
+	executions, err := sweepRuns(ctx, pool, alertPool, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -706,7 +721,10 @@ func registerCleanups(executions *runs.Runner, historyDays int) error {
 	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
 		return err
 	}
-	return notifications.RegisterPurge(executions)
+	if err := notifications.RegisterPurge(executions); err != nil {
+		return err
+	}
+	return alerts.RegisterPurge(executions)
 }
 
 // newExecutions is the runner of the background executions of the server, with its daily clean-ups.

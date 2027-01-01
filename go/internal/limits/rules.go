@@ -51,6 +51,8 @@ const (
 	EvalRunTurnsMax Name = "eval_run_turns.max"
 	// ModelPricesMax is the model prices a project may hold.
 	ModelPricesMax Name = "model_prices.max"
+	// AlertRulesMax is the alert rules an organization may hold, in every project.
+	AlertRulesMax Name = "alert_rules.max"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -123,6 +125,7 @@ var specs = []struct {
 	{AnnotationQueueItemsMax, spec{"CTXFLOW_LIMITS_ANNOTATION_QUEUE_ITEMS_MAX", true, 1, positiveInteger, defaultAnnotationQueueItemsMax}},
 	{EvalRunTurnsMax, spec{"CTXFLOW_LIMITS_EVAL_RUN_TURNS_MAX", true, 1, positiveInteger, defaultEvalRunTurnsMax}},
 	{ModelPricesMax, spec{"CTXFLOW_LIMITS_MODEL_PRICES_MAX", true, 1, positiveInteger, defaultModelPricesMax}},
+	{AlertRulesMax, spec{"CTXFLOW_LIMITS_ALERT_RULES_MAX", true, 1, positiveInteger, 0}},
 }
 
 // maxOf is the highest value of the limits that have a maximum.

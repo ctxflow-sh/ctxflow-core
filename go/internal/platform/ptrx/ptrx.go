@@ -29,3 +29,10 @@ func Text[T fmt.Stringer](v *T) *string {
 	text := (*v).String()
 	return &text
 }
+
+// Apply writes what value points to on field; a nil value leaves field as it is.
+func Apply[T any](field, value *T) {
+	if value != nil {
+		*field = *value
+	}
+}

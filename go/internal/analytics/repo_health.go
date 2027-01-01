@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -280,4 +281,24 @@ func loadAgents(ctx context.Context, tx db.TenantTx, env db.Environment, from, t
 		out[i] = agentRefOf(r.ID, name)
 	}
 	return out, nil
+}
+
+// loadLastReceived is when the newest span of the environment was received, nil when none was.
+func loadLastReceived(ctx context.Context, tx db.TenantTx, env db.Environment) (*time.Time, error) {
+	at, err := New(db.Q(tx)).LastReceived(ctx, LastReceivedParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+	})
+	at, found, err := lookup.Found(at, err, "last received span")
+	if !found {
+		return nil, err
+	}
+	return &at, nil
+}
+
+// countRejectedKeys is the keys whose last rejection is from `from` to before `to`.
+func countRejectedKeys(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (int, error) {
+	n, err := db.Queried(ctx, "count rejected keys", New(db.Q(tx)).RejectedKeyCount, RejectedKeyCountParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: from, ToAt: to,
+	})
+	return int(n), err
 }
