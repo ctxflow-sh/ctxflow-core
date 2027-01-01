@@ -204,13 +204,39 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
   AND status = 'pending' AND next_attempt_at <= now()
 FOR UPDATE SKIP LOCKED;
 
+-- name: DeliveryOrder :one
+-- Whether a delivery may be sent now, so that a channel never gets an older event of an episode after a newer one:
+-- superseded, when it tells a breach that is over or that a newer delivery tells again; waiting, while an older one of
+-- the same episode and channel is being sent.
+SELECT
+    (d.event IN ('firing', 'repeat') AND (
+        EXISTS (SELECT 1 FROM alert_episode a
+                WHERE a.tenant_id = d.tenant_id AND a.project_id = d.project_id AND a.id = d.episode_id
+                  AND a.end_reason = 'resolved')
+        OR EXISTS (SELECT 1 FROM alert_delivery n
+                   WHERE n.episode_id = d.episode_id AND n.channel_id = d.channel_id AND n.created_at > d.created_at)
+    ))::boolean AS superseded,
+    EXISTS (SELECT 1 FROM alert_delivery o
+            WHERE o.episode_id = d.episode_id AND o.channel_id = d.channel_id AND o.created_at < d.created_at
+              AND o.status = 'pending' AND o.last_reason = 'sending' AND o.next_attempt_at > now())::boolean AS waiting
+FROM alert_delivery d
+WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.id = @id;
+
 -- name: LeaseDelivery :exec
--- The delivery is not due again while it is being sent.
-UPDATE alert_delivery SET next_attempt_at = @next_attempt_at
+-- The delivery is not due again while it is being sent; 'sending' tells it apart from one that waits for a retry.
+UPDATE alert_delivery SET next_attempt_at = @next_attempt_at, last_reason = 'sending'
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 
+-- name: SupersedeDeliveries :exec
+-- Closes the unsent breach messages of an episode that resolved. One being sent keeps its outcome.
+UPDATE alert_delivery SET status = 'failed', last_reason = 'superseded'
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND episode_id = @episode_id::text
+  AND status = 'pending' AND event IN ('firing', 'repeat')
+  AND NOT (last_reason = 'sending' AND next_attempt_at > now());
+
 -- name: SaveDelivery :exec
+-- Only a pending delivery takes an outcome: a closed one stays as it was closed.
 UPDATE alert_delivery
 SET status = @status, attempts = @attempts, next_attempt_at = @next_attempt_at,
     last_status = sqlc.narg('last_status'), last_reason = @last_reason, sent_at = sqlc.narg('sent_at')
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id AND status = 'pending';

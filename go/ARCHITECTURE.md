@@ -292,7 +292,11 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   A delivery is retried after 1 min, 5 min, 30 min, 2 h and 6 h on a network error, a 429 or a 5xx; another answer is
   final. A due delivery of a deleted organization, project or environment is closed as `failed` without being sent, also
   when the deletion is undone later in its grace period: a late alert has little value, and the read of the due
-  deliveries stays bounded. A webhook is signed as [Standard Webhooks](https://www.standardwebhooks.com).
+  deliveries stays bounded. A webhook is signed as [Standard Webhooks](https://www.standardwebhooks.com). Receivers order by
+  `alert.episodeId` and `occurredAt`. A channel never gets an older event of an episode after a newer one: a resolution
+  closes the unsent `firing` and `repeat` deliveries as `failed` with reason `superseded` (the API reads them as
+  `superseded`), the sender closes in the same way one of a resolved episode or with a newer delivery, and it does not
+  send a delivery while an older one of the same episode and channel is being sent.
 - **Test build.** `POST /api/_test/runs/{kind}` works an execution to its end in the request and answers with its final
   state. The execution keeps a queue row (due in five minutes), so one that does not end is resumed by the queue; an
   execution already active for the kind (the periodic one queued at start) is the one that runs.

@@ -84,7 +84,7 @@ export type AlertsLastDeliveryBody = {
     event: 'firing' | 'repeat' | 'resolved' | 'test';
     httpStatus: number | null;
     reason: string;
-    status: 'pending' | 'sent' | 'failed';
+    status: 'pending' | 'sent' | 'failed' | 'superseded';
 };
 
 export type AlertsMetricBody = {

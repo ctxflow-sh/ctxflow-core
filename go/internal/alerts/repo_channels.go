@@ -106,6 +106,16 @@ func holdDueDelivery(ctx context.Context, tx db.TenantTx, p LockDueDeliveryParam
 	return lookup.Found(row, err, "lock due delivery")
 }
 
+// readDeliveryOrder is whether the order of the messages of the episode lets a delivery be sent now.
+func readDeliveryOrder(ctx context.Context, tx db.TenantTx, p DeliveryOrderParams) (DeliveryOrderRow, error) {
+	return db.Queried(ctx, "read delivery order", New(db.Q(tx)).DeliveryOrder, p)
+}
+
+// closeBreachMessages closes the unsent breach messages of a resolved episode.
+func closeBreachMessages(ctx context.Context, tx db.TenantTx, p SupersedeDeliveriesParams) error {
+	return db.Wrap(New(db.Q(tx)).SupersedeDeliveries(ctx, p), "supersede deliveries")
+}
+
 func setLease(ctx context.Context, tx db.TenantTx, p LeaseDeliveryParams) error {
 	return db.Wrap(New(db.Q(tx)).LeaseDelivery(ctx, p), "lease delivery")
 }

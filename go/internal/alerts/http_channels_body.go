@@ -26,7 +26,7 @@ type ChannelBody struct {
 // LastDeliveryBody is how the newest message of a channel went.
 type LastDeliveryBody struct {
 	Event  string `json:"event" enum:"firing,repeat,resolved,test"`
-	Status string `json:"status" enum:"pending,sent,failed"`
+	Status string `json:"status" enum:"pending,sent,failed,superseded"`
 	// At is when it was sent, or written when it was not.
 	At         string `json:"at" format:"date-time"`
 	HTTPStatus *int32 `json:"httpStatus" nullable:"true"`
@@ -44,7 +44,7 @@ func toChannel(c Channel) ChannelBody {
 			at = *d.SentAt
 		}
 		out.LastDelivery = api.Some(LastDeliveryBody{
-			Event: d.Event, Status: d.Status, At: wire.ISO(at), HTTPStatus: d.LastStatus, Reason: d.LastReason,
+			Event: d.Event, Status: shownStatus(d.Status, d.LastReason), At: wire.ISO(at), HTTPStatus: d.LastStatus, Reason: d.LastReason,
 		})
 	}
 	return out

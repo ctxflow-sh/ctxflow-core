@@ -39,6 +39,8 @@ const (
 	reasonSomeMail     = "some recipients failed"
 	reasonNoRecipients = "no recipients"
 	reasonDailyLimit   = "daily limit"
+	// reasonSuperseded is also written by SupersedeDeliveries.
+	reasonSuperseded = "superseded"
 )
 
 // backoff is the wait after each failed attempt; the attempt after the last one is final.
@@ -79,4 +81,13 @@ func settle(a attempt, made int, now time.Time) (status string, next time.Time) 
 		return deliveryPending, now.Add(backoff[made-1])
 	}
 	return deliveryFailed, now
+}
+
+// shownStatus is the status of a delivery as the API says it: one closed because a newer event replaced it is not a
+// failure.
+func shownStatus(status, reason string) string {
+	if status == deliveryFailed && reason == reasonSuperseded {
+		return reasonSuperseded
+	}
+	return status
 }

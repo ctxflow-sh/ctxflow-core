@@ -374,7 +374,8 @@
             "enum": [
               "pending",
               "sent",
-              "failed"
+              "failed",
+              "superseded"
             ],
             "type": "string"
           }

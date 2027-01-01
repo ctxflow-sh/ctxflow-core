@@ -85,7 +85,9 @@ func applyStep(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule
 	case s.notify:
 		err = writeNotice(ctx, tx, notices, r, e.LastValue)
 	case s.resolve:
-		err = resolveNotice(ctx, tx, notices, r)
+		if err = closeBreachMessages(ctx, tx, SupersedeDeliveriesParams{TenantID: r.TenantID, ProjectID: r.ProjectID, EpisodeID: e.ID}); err == nil {
+			err = resolveNotice(ctx, tx, notices, r)
+		}
 	}
 	if event := s.event(r, now); err == nil && event != "" {
 		err = queueDeliveries(ctx, tx, firing{rule: r, episode: e, baseURL: baseURL, at: now}, event)

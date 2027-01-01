@@ -111,6 +111,43 @@ func (q *Queries) DeleteRule(ctx context.Context, arg DeleteRuleParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const deliveryOrder = `-- name: DeliveryOrder :one
+SELECT
+    (d.event IN ('firing', 'repeat') AND (
+        EXISTS (SELECT 1 FROM alert_episode a
+                WHERE a.tenant_id = d.tenant_id AND a.project_id = d.project_id AND a.id = d.episode_id
+                  AND a.end_reason = 'resolved')
+        OR EXISTS (SELECT 1 FROM alert_delivery n
+                   WHERE n.episode_id = d.episode_id AND n.channel_id = d.channel_id AND n.created_at > d.created_at)
+    ))::boolean AS superseded,
+    EXISTS (SELECT 1 FROM alert_delivery o
+            WHERE o.episode_id = d.episode_id AND o.channel_id = d.channel_id AND o.created_at < d.created_at
+              AND o.status = 'pending' AND o.last_reason = 'sending' AND o.next_attempt_at > now())::boolean AS waiting
+FROM alert_delivery d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.id = $3
+`
+
+type DeliveryOrderParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+type DeliveryOrderRow struct {
+	Superseded bool
+	Waiting    bool
+}
+
+// Whether a delivery may be sent now, so that a channel never gets an older event of an episode after a newer one:
+// superseded, when it tells a breach that is over or that a newer delivery tells again; waiting, while an older one of
+// the same episode and channel is being sent.
+func (q *Queries) DeliveryOrder(ctx context.Context, arg DeliveryOrderParams) (DeliveryOrderRow, error) {
+	row := q.db.QueryRow(ctx, deliveryOrder, arg.TenantID, arg.ProjectID, arg.ID)
+	var i DeliveryOrderRow
+	err := row.Scan(&i.Superseded, &i.Waiting)
+	return i, err
+}
+
 const dueDeliveries = `-- name: DueDeliveries :many
 SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.project_id::text AS project_id, d.gone::text AS gone
 FROM ctxflow_alert_due_deliveries($1::int) AS d(id, tenant_id, project_id, gone)
@@ -504,7 +541,7 @@ func (q *Queries) LastDeliveries(ctx context.Context, arg LastDeliveriesParams) 
 }
 
 const leaseDelivery = `-- name: LeaseDelivery :exec
-UPDATE alert_delivery SET next_attempt_at = $1
+UPDATE alert_delivery SET next_attempt_at = $1, last_reason = 'sending'
 WHERE tenant_id = $2 AND project_id = $3 AND id = $4
 `
 
@@ -515,7 +552,7 @@ type LeaseDeliveryParams struct {
 	ID            string
 }
 
-// The delivery is not due again while it is being sent.
+// The delivery is not due again while it is being sent; 'sending' tells it apart from one that waits for a retry.
 func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) error {
 	_, err := q.db.Exec(ctx, leaseDelivery,
 		arg.NextAttemptAt,
@@ -1077,7 +1114,7 @@ const saveDelivery = `-- name: SaveDelivery :exec
 UPDATE alert_delivery
 SET status = $1, attempts = $2, next_attempt_at = $3,
     last_status = $4, last_reason = $5, sent_at = $6
-WHERE tenant_id = $7 AND project_id = $8 AND id = $9
+WHERE tenant_id = $7 AND project_id = $8 AND id = $9 AND status = 'pending'
 `
 
 type SaveDeliveryParams struct {
@@ -1092,6 +1129,7 @@ type SaveDeliveryParams struct {
 	ID            string
 }
 
+// Only a pending delivery takes an outcome: a closed one stays as it was closed.
 func (q *Queries) SaveDelivery(ctx context.Context, arg SaveDeliveryParams) error {
 	_, err := q.db.Exec(ctx, saveDelivery,
 		arg.Status,
@@ -1136,6 +1174,25 @@ func (q *Queries) SaveEvaluation(ctx context.Context, arg SaveEvaluationParams) 
 		arg.ProjectID,
 		arg.ID,
 	)
+	return err
+}
+
+const supersedeDeliveries = `-- name: SupersedeDeliveries :exec
+UPDATE alert_delivery SET status = 'failed', last_reason = 'superseded'
+WHERE tenant_id = $1 AND project_id = $2 AND episode_id = $3::text
+  AND status = 'pending' AND event IN ('firing', 'repeat')
+  AND NOT (last_reason = 'sending' AND next_attempt_at > now())
+`
+
+type SupersedeDeliveriesParams struct {
+	TenantID  string
+	ProjectID string
+	EpisodeID string
+}
+
+// Closes the unsent breach messages of an episode that resolved. One being sent keeps its outcome.
+func (q *Queries) SupersedeDeliveries(ctx context.Context, arg SupersedeDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, supersedeDeliveries, arg.TenantID, arg.ProjectID, arg.EpisodeID)
 	return err
 }
 
