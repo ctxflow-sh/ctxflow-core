@@ -96,7 +96,7 @@ func applyStep(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule
 // queueDeliveries writes one pending delivery for each channel of the rule, in the transaction of the episode.
 func queueDeliveries(ctx context.Context, tx db.TenantTx, f firing, event string) error {
 	r := f.rule
-	channels, err := queryRuleChannels(ctx, tx, RuleChannelsParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID})
+	channels, err := holdRuleChannels(ctx, tx, r)
 	if err != nil || len(channels) == 0 {
 		return err
 	}
@@ -117,4 +117,14 @@ func queueDeliveries(ctx context.Context, tx db.TenantTx, f firing, event string
 		}
 	}
 	return nil
+}
+
+// holdRuleChannels is the channels of the rule, which cannot be deleted until the transaction ends: one deleted at the
+// same time is left out, and does not fail the deliveries of the others.
+func holdRuleChannels(ctx context.Context, tx db.TenantTx, r AlertRule) ([]string, error) {
+	ids, err := queryRuleChannels(ctx, tx, RuleChannelsParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID})
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	return keepChannels(ctx, tx, HoldChannelsParams{TenantID: r.TenantID, ProjectID: r.ProjectID, Ids: ids})
 }

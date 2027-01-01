@@ -112,14 +112,15 @@ func (q *Queries) DeleteRule(ctx context.Context, arg DeleteRuleParams) (int64, 
 }
 
 const dueDeliveries = `-- name: DueDeliveries :many
-SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.project_id::text AS project_id
-FROM ctxflow_alert_due_deliveries($1::int) AS d(id, tenant_id, project_id)
+SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.project_id::text AS project_id, d.gone::text AS gone
+FROM ctxflow_alert_due_deliveries($1::int) AS d(id, tenant_id, project_id, gone)
 `
 
 type DueDeliveriesRow struct {
 	ID        string
 	TenantID  string
 	ProjectID string
+	Gone      string
 }
 
 // The due deliveries of every tenant (a function that crosses tenants).
@@ -132,7 +133,12 @@ func (q *Queries) DueDeliveries(ctx context.Context, rowLimit int32) ([]DueDeliv
 	var items []DueDeliveriesRow
 	for rows.Next() {
 		var i DueDeliveriesRow
-		if err := rows.Scan(&i.ID, &i.TenantID, &i.ProjectID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.Gone,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

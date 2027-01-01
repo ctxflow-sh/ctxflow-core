@@ -86,6 +86,10 @@ func (s sender) send(ctx context.Context, c AlertChannel, emails []string, m Mes
 	if !ok {
 		return attempt{reason: reasonNeedsSecret}
 	}
+	// A URL over http is stored while the operator allows it, and is not called once they do not.
+	if c.Type == channelWebhook && !s.cfg.AllowPrivate && !isHTTPS(target) {
+		return unanswered(egress.ErrRefused)
+	}
 	var payload any = m
 	if c.Type == channelSlack {
 		payload = slackMessage(m, c.Name)

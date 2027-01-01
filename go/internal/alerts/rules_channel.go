@@ -49,3 +49,8 @@ func distinct(ids []string) []string {
 	slices.Sort(out)
 	return slices.Compact(out)
 }
+
+// isHTTPS says whether the URL is an https one.
+func isHTTPS(target string) bool {
+	return strings.HasPrefix(strings.ToLower(target), "https://")
+}

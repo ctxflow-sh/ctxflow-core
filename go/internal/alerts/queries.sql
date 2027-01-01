@@ -191,8 +191,8 @@ VALUES (@id, @tenant_id, @project_id, sqlc.narg('episode_id'), @channel_id, @eve
 
 -- name: DueDeliveries :many
 -- The due deliveries of every tenant (a function that crosses tenants).
-SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.project_id::text AS project_id
-FROM ctxflow_alert_due_deliveries(@row_limit::int) AS d(id, tenant_id, project_id);
+SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.project_id::text AS project_id, d.gone::text AS gone
+FROM ctxflow_alert_due_deliveries(@row_limit::int) AS d(id, tenant_id, project_id, gone);
 
 -- name: LockDueDelivery :one
 -- A delivery that is still due. Another sender that holds it is skipped.
