@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -248,7 +249,8 @@ func TestPrivateWebhookURLIsRefused(t *testing.T) {
 }
 
 // Validation: the address is "checked at create and update and again on every connection": a channel stored while
-// private addresses were allowed is not connected to by a server that does not allow them.
+// private addresses were allowed is not connected to by a server that does not allow them. Deliveries: "an address
+// refused at send time counts as a network error: retried, then failed".
 func TestPrivateWebhookURLIsNotConnectedAtSend(t *testing.T) {
 	f := newFixtureWith(t, "alert-private-send", harness.WithEnv(privateEnv, "1"))
 	target := newConnections(t, false)
@@ -256,9 +258,12 @@ func TestPrivateWebhookURLIsNotConnectedAtSend(t *testing.T) {
 	id := f.ruleTo(t, channel.ID)
 	f.fire(t, id)
 	strict := newServer(t)
+	start := time.Now()
 	got := harness.RunInstanceKind(t, strict, deliverKind)
 	harness.Equal(t, "status, error", [2]string{got.Status, got.Error}, [2]string{"succeeded", ""})
 	harness.Equal(t, "connections", target.count.Load(), int32(0))
 	row := harness.Only(t, deliveries(t, channel.ID), "deliveries")
-	harness.Equal(t, "attempts, not sent", [2]any{row.Attempts, row.Status != "sent" && row.SentAt == nil}, [2]any{1, true})
+	harness.Equal(t, "status, attempts, no HTTP status, not sent",
+		[4]any{row.Status, row.Attempts, row.LastStatus == nil, row.SentAt == nil}, [4]any{"pending", 1, true, true})
+	assertNextAttemptInOneMinute(t, row, start)
 }

@@ -180,8 +180,8 @@ func (f *fixture) assertPending(t *testing.T, channelID, event string) {
 			where rc.channel_id = $1 order by e.started_at desc limit 1`, channelID))
 }
 
-// Agreed: email channel -> a rule fires -> alerts.deliver -> the mail. Contract: "Email message" subjects; "Deliveries":
-// alerts.evaluate writes one pending row per channel, alerts.deliver sends it.
+// Deliveries: alerts.evaluate writes one pending row per channel of the rule and alerts.deliver sends it. Email
+// message: the subjects, and a link to the alert in the app.
 func TestEmailDelivery(t *testing.T) {
 	f := newFixture(t, "alert-email")
 	to := harness.SeedMember(t, f.tenant, harness.MemberOpts{Role: harness.RoleMember})
@@ -193,7 +193,7 @@ func TestEmailDelivery(t *testing.T) {
 	f.assertPending(t, channel.ID, "firing")
 	harness.Equal(t, "mails before the delivery run", f.s.LoggedMailCount(to.Email, "[ctxflow]"), 0)
 	f.deliver(t)
-	f.s.LoggedLinks(t, to.Email, firing, 1)
+	f.assertMailLink(t, to.Email, firing)
 	f.assertSent(t, channel.ID, "firing", 1)
 	f.deliver(t)
 	harness.Equal(t, "firing mails", f.s.LoggedMailCount(to.Email, firing), 1)
@@ -201,10 +201,17 @@ func TestEmailDelivery(t *testing.T) {
 	f.resolve(t, id)
 	f.assertPending(t, channel.ID, "resolved")
 	f.deliver(t)
-	f.s.LoggedLinks(t, to.Email, resolved, 1)
+	f.assertMailLink(t, to.Email, resolved)
 	f.assertSent(t, channel.ID, "resolved", 2)
 	harness.Equal(t, "firing, resolved mails",
 		[2]int{f.s.LoggedMailCount(to.Email, firing), f.s.LoggedMailCount(to.Email, resolved)}, [2]int{1, 1})
+}
+
+// assertMailLink waits for the mail and checks that its link is a page of the app.
+func (f *fixture) assertMailLink(t *testing.T, email, subject string) {
+	t.Helper()
+	link := f.s.LoggedLinks(t, email, subject, 1)[0]
+	harness.Equal(t, "the link "+link+" is a page of the app", strings.HasPrefix(link, f.s.BaseURL+"/"), true)
 }
 
 // webhookBody is the "Webhook message" of the contract.
@@ -266,8 +273,8 @@ type channelSuite struct {
 
 // The test origin replaces https://hooks.slack.com in the check too, so the Slack URL is one of the receiver.
 //
-// Agreed: Slack and webhook channels to a receiver; signature verified with the signingSecret of create; bodies per
-// "Webhook message" and "Slack message".
+// Webhook message: the body, and the Standard Webhooks signature made with the signingSecret of create. Slack message:
+// text and blocks with the rule name, state, value and a link.
 func TestSlackAndWebhookDelivery(t *testing.T) {
 	r := newReceiver(t)
 	f := newFixtureWith(t, "alert-hooks", harness.WithEnv(privateEnv, "1"), harness.WithEnv(slackOriginEnv, r.URL))
@@ -333,8 +340,10 @@ func (s *channelSuite) assertWebhook(t *testing.T, event string, n int) webhookB
 func (s *channelSuite) assertWebhookValues(t *testing.T, body webhookBody, event string, row deliveryRow) {
 	t.Helper()
 	harness.Equal(t, "type", body.Type, "alert."+event)
-	if body.ID == "" || time.Since(body.OccurredAt).Abs() > 10*time.Minute {
-		t.Errorf("id %q, occurredAt %s: want an id and a recent time", body.ID, body.OccurredAt)
+	// "id is the delivery id (= webhook-id)": the signature check ties webhook-id to the same row.
+	harness.Equal(t, "id", body.ID, row.ID)
+	if time.Since(body.OccurredAt).Abs() > 10*time.Minute {
+		t.Errorf("occurredAt %s: want a recent time", body.OccurredAt)
 	}
 	a := body.Alert
 	harness.Equal(t, "rule", [6]any{a["ruleId"], a["name"], a["metric"], a["stat"], a["comparator"], a["severity"]},
@@ -346,8 +355,9 @@ func (s *channelSuite) assertWebhookValues(t *testing.T, body webhookBody, event
 	harness.Equal(t, "threshold, unit, value", [3]any{a["threshold"], a["unit"], a["value"]},
 		[3]any{float64(threshold), "ms", value})
 	harness.Equal(t, "episodeId", a["episodeId"], any(harness.Deref(t, row.EpisodeID, "episode_id")))
-	if a["startedAt"] == nil || a["window"] == nil {
-		t.Errorf("startedAt %v, window %v: want both", a["startedAt"], a["window"])
+	harness.Equal(t, "window", a["window"], any("5m"))
+	if a["startedAt"] == nil {
+		t.Error("alert.startedAt is null")
 	}
 	harness.Equal(t, "organization, project, environment",
 		[5]string{body.Organization.ID, body.Project.ID, body.Project.Name, body.Environment.ID, body.Environment.Name},
@@ -394,7 +404,7 @@ func (s *channelSuite) assertSlack(t *testing.T, event string, n int) {
 	s.assertNoTraceData(t, h.body)
 }
 
-// Agreed: a retry after a 503 and failed after a 400. "Deliveries": 5xx stays pending, attempts + 1, next attempt 1 min
+// Deliveries: a 5xx stays pending, attempts + 1, next attempt 1 min
 // later; any other 4xx is failed at once; last_reason is never the response body.
 func TestDeliveryRetryAndFailure(t *testing.T) {
 	r := newReceiver(t)
@@ -410,9 +420,7 @@ func TestDeliveryRetryAndFailure(t *testing.T) {
 	start := time.Now()
 	f.deliver(t)
 	first := f.assertAttempt(t, busy, "pending", 1, http.StatusServiceUnavailable)
-	if d := first.NextAttempt.Sub(start); d < 55*time.Second || d > 75*time.Second {
-		t.Errorf("next attempt %s after the run, want 1 minute", d)
-	}
+	assertNextAttemptInOneMinute(t, first, start)
 	f.assertAttempt(t, refused, "failed", 1, http.StatusBadRequest)
 
 	f.deliver(t)
@@ -431,6 +439,14 @@ func TestDeliveryRetryAndFailure(t *testing.T) {
 	harness.Equal(t, "webhook-id of both attempts",
 		[2]string{hits[0].header.Get("webhook-id"), hits[1].header.Get("webhook-id")}, [2]string{first.ID, first.ID})
 	harness.Equal(t, "a failed delivery is not sent again", len(r.got("/refused")), 1)
+}
+
+// assertNextAttemptInOneMinute: "next_attempt_at = now + 1 min" after the first attempt, of a run started at start.
+func assertNextAttemptInOneMinute(t *testing.T, row deliveryRow, start time.Time) {
+	t.Helper()
+	if d := row.NextAttempt.Sub(start); d < 55*time.Second || d > 75*time.Second {
+		t.Errorf("next attempt %s after the run, want 1 minute", d)
+	}
 }
 
 // assertAttempt checks the only delivery of a channel after an attempt, in the database and in the API.
