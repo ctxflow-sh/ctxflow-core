@@ -29,6 +29,9 @@ export interface RuleForm {
   channelIds: string[];
 }
 
+/** The most channels a rule may send to. */
+export const MAX_RULE_CHANNELS = 5;
+
 const DEFAULT_METRIC = "turns.latency";
 
 /** A threshold to start from, in the unit shown, per metric. */

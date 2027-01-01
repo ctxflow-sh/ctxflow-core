@@ -3,8 +3,8 @@
  * stops changing. `condition` is null while it cannot be read (an incomplete form).
  */
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
-import { refDebounced } from "@vueuse/core";
-import { computed, ref, toValue, type MaybeRefOrGetter } from "vue";
+import { watchDebounced } from "@vueuse/core";
+import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter } from "vue";
 import { previewAlertRule } from "@/generated/api/sdk.gen";
 import type { AlertsPreviewRequestBody as PreviewRequest } from "@/generated/api/types.gen";
 import {
@@ -38,28 +38,40 @@ export function useConditionPreview(
       : { ...value, range: range.value, period: period.value };
   });
   // A string, so that an equal body built again does not restart the wait.
-  const key = refDebounced(
-    computed(() => JSON.stringify(body.value)),
-    DEBOUNCE_MS,
+  const key = computed(() => JSON.stringify(body.value));
+  /** The body that was asked for: the live one, once it stops changing. */
+  const asked = shallowRef(body.value);
+  const askedKey = computed(() => JSON.stringify(asked.value));
+  watchDebounced(key, () => (asked.value = body.value), {
+    debounce: DEBOUNCE_MS,
+  });
+
+  const query = useQuery(
+    computed(() => {
+      const request = asked.value;
+      return {
+        queryKey: ["alert-preview", projectId, request],
+        queryFn: async ({ signal }: { signal: AbortSignal }) => {
+          if (request === null) return null;
+          const { data } = await previewAlertRule({
+            path: { projectId },
+            body: request,
+            signal,
+            throwOnError: true,
+          });
+          return data;
+        },
+        enabled: request !== null,
+        placeholderData: keepPreviousData,
+        retry: false,
+      };
+    }),
   );
 
-  const query = useQuery({
-    queryKey: computed(() => ["alert-preview", projectId, key.value]),
-    queryFn: async ({ signal }) => {
-      const request = body.value;
-      if (request === null) return null;
-      const { data } = await previewAlertRule({
-        path: { projectId },
-        body: request,
-        signal,
-        throwOnError: true,
-      });
-      return data;
-    },
-    enabled: computed(() => key.value !== "null"),
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
+  const data = computed(() =>
+    body.value === null ? null : (query.data.value ?? null),
+  );
+  const failed = computed(() => query.isError.value);
 
   return {
     range,
@@ -71,11 +83,15 @@ export function useConditionPreview(
     choosePeriod: (value: Period) => {
       chosen.value = value;
     },
-    data: computed(() =>
-      toValue(condition) === null ? null : (query.data.value ?? null),
+    data,
+    loading: computed(
+      () => body.value !== null && data.value === null && !failed.value,
     ),
-    loading: computed(() => query.isPending.value && key.value !== "null"),
-    failed: computed(() => query.isError.value),
+    /** The data shown belongs to an earlier input: a new preview is on its way. */
+    stale: computed(
+      () => key.value !== askedKey.value || query.isPlaceholderData.value,
+    ),
+    failed,
     retry: () => void query.refetch(),
   };
 }

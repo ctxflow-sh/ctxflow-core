@@ -29,6 +29,7 @@ import type {
   AlertsRuleBody as Rule,
 } from "@/generated/api/types.gen";
 import {
+  MAX_RULE_CHANNELS,
   conditionOf,
   defaultThreshold,
   emptyRuleForm,
@@ -48,7 +49,12 @@ import {
   ruleSentence,
   sampleNoun,
 } from "@/lib/alerts";
-import { ApiError, errorCode, errorMessage } from "@/lib/errors";
+import {
+  ApiError,
+  errorCode,
+  errorMessage,
+  validationIssues,
+} from "@/lib/errors";
 import type { Notice } from "@/lib/notice";
 
 const props = defineProps<{
@@ -71,6 +77,10 @@ const open = defineModel<boolean>("open", { required: true });
 const form = ref(emptyRuleForm(props.environmentId));
 const submitted = ref(false);
 const nameError = ref("");
+/** The fields the server may refuse that show it under themselves, besides the name. */
+const REFUSABLE = ["threshold", "minSamples", "channelIds"] as const;
+type Refusable = (typeof REFUSABLE)[number];
+const refusals = ref<Partial<Record<Refusable, string>>>({});
 const error = ref("");
 const initial = ref("");
 const dirty = computed(() => JSON.stringify(form.value) !== initial.value);
@@ -88,6 +98,7 @@ function reset(isOpen: boolean): void {
         );
   submitted.value = false;
   nameError.value = "";
+  refusals.value = {};
   error.value = "";
   initial.value = JSON.stringify(form.value);
 }
@@ -130,11 +141,28 @@ const usesMin = computed(() => isSampled(form.value.stat));
 const thresholdMessage = computed(() => {
   const m = metric.value;
   if (!m) return "";
-  return form.value.threshold.trim() === "" && !submitted.value
-    ? ""
-    : thresholdError(form.value, m);
+  const typed =
+    form.value.threshold.trim() === "" && !submitted.value
+      ? ""
+      : thresholdError(form.value, m);
+  return typed || (refusals.value.threshold ?? "");
 });
-const minMessage = computed(() => minSamplesError(form.value));
+const minMessage = computed(
+  () => minSamplesError(form.value) || (refusals.value.minSamples ?? ""),
+);
+// What the server refused no longer holds once the field changes.
+watch(
+  () => [form.value.threshold, form.value.metric, form.value.stat],
+  () => delete refusals.value.threshold,
+);
+watch(
+  () => form.value.minSamples,
+  () => delete refusals.value.minSamples,
+);
+watch(
+  () => form.value.channelIds,
+  () => delete refusals.value.channelIds,
+);
 
 const condition = computed(() => conditionOf(form.value, metric.value));
 const preview = useConditionPreview(props.projectId, () =>
@@ -166,6 +194,10 @@ function toggleChannel(id: string, on: boolean): void {
     ? [...form.value.channelIds, id]
     : form.value.channelIds.filter((c) => c !== id);
 }
+
+const channelsFull = computed(
+  () => form.value.channelIds.length >= MAX_RULE_CHANNELS,
+);
 
 const create = useMutation(createAlertRuleMutation());
 const update = useMutation(updateAlertRuleMutation());
@@ -212,14 +244,29 @@ function fail(e: unknown): void {
     nameError.value = `A rule named “${form.value.name.trim()}” already exists in ${environmentName.value}. Pick another name.`;
     return;
   }
-  const message = errorMessage(e, "Could not save the rule.");
-  if (message.startsWith("Name:")) nameError.value = message;
-  else error.value = message;
+  if (!showOnFields(e))
+    error.value = errorMessage(e, "Could not save the rule.");
+}
+
+/** Puts each issue of a VALIDATION error on its field; false when one has no field here. */
+function showOnFields(e: unknown): boolean {
+  const issues = validationIssues(e);
+  let all = issues.length > 0;
+  for (const { path, message } of issues) {
+    const text = message.charAt(0).toUpperCase() + message.slice(1);
+    const field = REFUSABLE.find((f) => f === path[0]);
+    if (path[0] === "name") nameError.value = text;
+    else if (field === "minSamples" && !usesMin.value) all = false;
+    else if (field) refusals.value[field] = text;
+    else all = false;
+  }
+  return all;
 }
 
 async function submit(): Promise<void> {
   submitted.value = true;
   nameError.value = form.value.name.trim() === "" ? "Enter a name." : "";
+  refusals.value = {};
   error.value = "";
   if (saving.value || nameError.value !== "") return;
   try {
@@ -413,6 +460,9 @@ async function submit(): Promise<void> {
           class="w-24 font-mono"
           inputmode="numeric"
           :aria-invalid="minMessage !== ''"
+          :aria-describedby="
+            minMessage ? 'alert-rule-min-samples-error' : undefined
+          "
           data-testid="alert-rule-min-samples"
         />
         <span class="text-sm text-muted-foreground"
@@ -420,7 +470,12 @@ async function submit(): Promise<void> {
           reads no data</span
         >
       </div>
-      <p v-if="minMessage" class="text-[13px] text-destructive">
+      <p
+        v-if="minMessage"
+        id="alert-rule-min-samples-error"
+        class="text-[13px] text-destructive"
+        data-testid="alert-rule-min-samples-error"
+      >
         {{ minMessage }}
       </p>
     </div>
@@ -459,7 +514,12 @@ async function submit(): Promise<void> {
       </div>
     </div>
 
-    <fieldset class="flex flex-col gap-2">
+    <fieldset
+      class="flex flex-col gap-2"
+      :aria-describedby="
+        refusals.channelIds ? 'alert-rule-channels-error' : undefined
+      "
+    >
       <legend class="mb-2 text-sm font-medium">Channels</legend>
       <p v-if="channels.length === 0" class="text-[13px] text-muted-foreground">
         This project has no channel yet. The rule still fires and shows in the
@@ -469,6 +529,7 @@ async function submit(): Promise<void> {
         <Checkbox
           :id="`alert-rule-channel-${c.id}`"
           :model-value="form.channelIds.includes(c.id)"
+          :disabled="channelsFull && !form.channelIds.includes(c.id)"
           :data-testid="`alert-rule-channel-${c.id}`"
           @update:model-value="toggleChannel(c.id, $event === true)"
         />
@@ -477,6 +538,20 @@ async function submit(): Promise<void> {
           <span class="text-xs text-muted-foreground">{{ c.name }}</span>
         </Label>
       </div>
+      <p
+        v-if="channels.length > MAX_RULE_CHANNELS"
+        class="text-xs text-muted-foreground"
+      >
+        A rule sends to {{ MAX_RULE_CHANNELS }} channels at most.
+      </p>
+      <p
+        v-if="refusals.channelIds"
+        id="alert-rule-channels-error"
+        class="text-[13px] text-destructive"
+        data-testid="alert-rule-channels-error"
+      >
+        {{ refusals.channelIds }}
+      </p>
     </fieldset>
 
     <section

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** The value now and whether the rule would fire, or why it is not judged. Its first line is the live region. */
+/** The value now and whether the rule would fire, or why it is not judged. Its first line is the only live region. */
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +18,9 @@ const props = defineProps<{
 }>();
 
 const data = computed(() => props.preview.data.value);
+const failed = computed(() => props.preview.failed.value);
+const loading = computed(() => props.preview.loading.value);
+const busy = computed(() => !failed.value && props.preview.stale.value);
 const noun = computed(() => sampleNoun(props.metric));
 const window = computed(() => windowOf(props.windowSeconds).long);
 
@@ -62,24 +65,42 @@ const view = computed(() => {
 
 <template>
   <div>
-    <div
-      v-if="preview.loading.value"
-      class="flex flex-col gap-2"
-      aria-busy="true"
-      data-testid="alert-rule-preview-loading"
+    <p
+      role="status"
+      aria-live="polite"
+      :aria-busy="busy"
+      class="flex flex-wrap items-baseline gap-x-2.5"
+      data-testid="alert-rule-preview-verdict"
+      :data-would-fire="view && !busy && !failed ? view.fire : 'unknown'"
     >
-      <span class="sr-only">Loading the preview…</span>
-      <Skeleton class="h-6 w-1/2" />
-      <Skeleton class="h-36 w-full" />
-    </div>
+      <span v-if="failed" class="text-sm"
+        >The preview could not be loaded.</span
+      >
+      <template v-else-if="view">
+        <span class="text-xs text-muted-foreground"
+          >Value now, over the last {{ window }}</span
+        >
+        <span
+          :class="[
+            'font-mono text-xl font-medium',
+            view.tone,
+            busy && 'opacity-40',
+          ]"
+          >{{ view.value }}</span
+        >
+        <span v-if="busy" class="font-mono text-xs text-muted-foreground"
+          >updating…</span
+        >
+        <span v-else :class="['font-mono text-xs', view.tone]">{{
+          view.text
+        }}</span>
+      </template>
+    </p>
     <div
-      v-else-if="preview.failed.value"
-      class="flex flex-col items-start gap-1.5"
+      v-if="failed"
+      class="mt-1.5 flex flex-col items-start gap-1.5"
       data-testid="alert-rule-preview-error"
     >
-      <p role="status" aria-live="polite" class="text-sm">
-        The preview could not be loaded.
-      </p>
       <p class="text-xs text-muted-foreground">
         The rule is not affected: you can still save it.
       </p>
@@ -92,27 +113,23 @@ const view = computed(() => {
         >Try again</Button
       >
     </div>
-    <template v-else-if="view">
-      <p
-        role="status"
-        aria-live="polite"
-        class="flex flex-wrap items-baseline gap-x-2.5"
-        data-testid="alert-rule-preview-verdict"
-        :data-would-fire="view.fire"
-      >
-        <span class="text-xs text-muted-foreground"
-          >Value now, over the last {{ window }}</span
-        >
-        <span :class="['font-mono text-xl font-medium', view.tone]">{{
-          view.value
-        }}</span>
-        <span :class="['font-mono text-xs', view.tone]">{{ view.text }}</span>
-      </p>
-      <p v-if="view.help" class="mt-1 text-[13px] text-muted-foreground">
-        {{ view.help }}
-      </p>
-    </template>
-    <p v-else class="text-[13px] text-muted-foreground">
+    <div
+      v-else-if="loading"
+      class="flex flex-col gap-2"
+      aria-busy="true"
+      data-testid="alert-rule-preview-loading"
+    >
+      <span class="sr-only">Loading the preview…</span>
+      <Skeleton class="h-6 w-1/2" />
+      <Skeleton class="h-36 w-full" />
+    </div>
+    <p
+      v-else-if="view?.help && !busy"
+      class="mt-1 text-[13px] text-muted-foreground"
+    >
+      {{ view.help }}
+    </p>
+    <p v-else-if="!view" class="text-[13px] text-muted-foreground">
       Enter a threshold to see the preview.
     </p>
   </div>
