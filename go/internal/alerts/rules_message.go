@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const subjectPrefix = "[ctxflow] "
@@ -24,20 +25,55 @@ func headline(m Message, channel string) string {
 	return "Test alert: " + name
 }
 
-// detail is the value of a message against its threshold, and where.
-func detail(m Message) string {
+// detail is the value of a message against its threshold, and where: the sentence of the notice for a rule that fires.
+// A resolved one names the threshold of the rule instead, since its value is no longer past it.
+func detail(m Message) (string, error) {
 	a := m.Alert
 	if a.Name == nil {
-		return fmt.Sprintf("This is a test of an alert channel of the project %s.", m.Project.Name)
+		return fmt.Sprintf("This is a test of an alert channel of the project %s.", m.Project.Name), nil
 	}
-	return fmt.Sprintf("%s (%s) is %s, with the rule %s %s, over the last %s in %s / %s.",
-		*a.Metric, *a.Stat, figure(*a.Value), *a.Comparator, figure(*a.Threshold), *a.Window,
-		m.Project.Name, m.Environment.Name)
+	window, err := time.ParseDuration(*a.Window)
+	if err != nil {
+		return "", fmt.Errorf("window of the message: %w", err)
+	}
+	return sentence(reported{
+		metric: *a.Metric, stat: *a.Stat, comparator: *a.Comparator, value: *a.Value, threshold: *a.Threshold,
+		window: window, project: m.Project.Name, environment: m.Environment.Name,
+		resolved: m.Type == messageTypes[eventResolved],
+	}), nil
+}
+
+// reported is the value of a rule that a notice or a message tells.
+type reported struct {
+	metric, stat, comparator string
+	value, threshold         float64
+	window                   time.Duration
+	project, environment     string
+	resolved                 bool
+}
+
+// sentence says a value, on which side of the threshold it is (or the rule is, once resolved), over what and where.
+func sentence(r reported) string {
+	metric, _ := findMetric(r.metric)
+	current, limit := withUnit(r.value, metric, r.stat), withUnit(r.threshold, metric, r.stat)
+	side := comparatorWords[r.comparator] + " " + limit
+	if r.resolved {
+		side = "with the rule " + side
+	}
+	switch {
+	case r.metric != metricIngestSilence:
+		return fmt.Sprintf("%s (%s) is %s, %s, over %s in %s / %s.", metric.Label, r.stat, current, side,
+			lastWindow(r.window), r.project, r.environment)
+	case r.resolved:
+		return fmt.Sprintf("The last span was received %s ago, %s, in %s / %s.", current, side, r.project, r.environment)
+	}
+	return fmt.Sprintf("Nothing was received for %s (%s) in %s / %s.", current, side, r.project, r.environment)
 }
 
 // emailText is the subject and the plain text of the email of a message.
-func emailText(m Message, channel string) (subject, text string) {
-	return subjectPrefix + headline(m, channel), detail(m) + "\n\n" + m.URL + "\n"
+func emailText(m Message, channel string) (subject, text string, err error) {
+	body, err := detail(m)
+	return subjectPrefix + headline(m, channel), body + "\n\n" + m.URL + "\n", err
 }
 
 // SlackMessage is the body a Slack incoming webhook takes.
@@ -62,14 +98,15 @@ type SlackText struct {
 var slackEscapes = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // slackMessage is the Slack message of a message: the text is the notification, the block what the channel shows.
-func slackMessage(m Message, channel string) SlackMessage {
-	title, body := slackEscapes.Replace(headline(m, channel)), slackEscapes.Replace(detail(m))
+func slackMessage(m Message, channel string) (SlackMessage, error) {
+	text, err := detail(m)
+	title, body := slackEscapes.Replace(headline(m, channel)), slackEscapes.Replace(text)
 	return SlackMessage{
 		Text: title,
 		Blocks: []SlackBlock{{Type: "section", Text: SlackText{
 			Type: "mrkdwn", Text: fmt.Sprintf("*%s*\n%s\n<%s|Open in ctxflow>", title, body, m.URL),
 		}}},
-	}
+	}, err
 }
 
 // comparatorWords is how a notice says on which side of the threshold a value is.
@@ -77,33 +114,29 @@ var comparatorWords = map[string]string{">": "above", ">=": "at or above", "<": 
 
 // noticeBody is what the notice of a rule says when it fires with value.
 func noticeBody(r AlertRule, value float64, project, environment string) string {
-	metric, _ := findMetric(r.Metric)
-	current, limit := withUnit(value, metric, r.Stat), withUnit(r.Threshold, metric, r.Stat)
-	if r.Metric == metricIngestSilence {
-		return fmt.Sprintf("Nothing was received for %s (%s %s) in %s / %s.",
-			current, comparatorWords[r.Comparator], limit, project, environment)
-	}
-	return fmt.Sprintf("%s (%s) is %s, %s %s, over %s in %s / %s.", metric.Label, r.Stat, current,
-		comparatorWords[r.Comparator], limit, lastWindow(r.WindowSeconds), project, environment)
+	return sentence(reported{
+		metric: r.Metric, stat: r.Stat, comparator: r.Comparator, value: value, threshold: r.Threshold,
+		window: time.Duration(r.WindowSeconds) * time.Second, project: project, environment: environment,
+	})
 }
 
 // lastWindow is a window as a sentence says it: "the last 15 minutes", "the last hour", "the last 6 hours".
-func lastWindow(seconds int32) string {
+func lastWindow(window time.Duration) string {
 	switch {
-	case seconds == 3600:
+	case window == time.Hour:
 		return "the last hour"
-	case seconds%3600 == 0:
-		return fmt.Sprintf("the last %d hours", seconds/3600)
+	case window%time.Hour == 0:
+		return fmt.Sprintf("the last %d hours", window/time.Hour)
 	}
-	return fmt.Sprintf("the last %d minutes", seconds/60)
+	return fmt.Sprintf("the last %d minutes", window/time.Minute)
 }
 
 // withUnit is a value of a metric as a person reads it: milliseconds in seconds with one decimal, a ratio as a
-// percentage, minutes, and a count with its thousands separated and its unit.
+// whole percentage, minutes, and a count with its thousands separated and its unit.
 func withUnit(value float64, m Metric, stat string) string {
 	switch {
 	case stat == statRatio:
-		return strings.TrimSuffix(strconv.FormatFloat(value*100, 'f', 1, 64), ".0") + "%"
+		return strconv.FormatFloat(math.Round(value*100), 'f', 0, 64) + "%"
 	case m.Unit == "ms":
 		return strconv.FormatFloat(value/1000, 'f', 1, 64) + " s"
 	case m.Unit == "minutes":

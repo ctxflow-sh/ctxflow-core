@@ -49,6 +49,11 @@ type MessageRef struct {
 	Name string `json:"name,omitempty"`
 }
 
+// alertPath is the path of the page of the alert of a rule in the app.
+func alertPath(r AlertRule) string {
+	return fmt.Sprintf("/projects/%s/alerts?rule=%s&environment=%s", r.ProjectID, r.ID, r.EnvironmentID)
+}
+
 // firing is what the evaluator knows when it writes the deliveries of an episode.
 type firing struct {
 	rule                 AlertRule
@@ -72,6 +77,6 @@ func (f firing) message(id, event string) Message {
 		Organization: MessageRef{ID: r.TenantID},
 		Project:      MessageRef{ID: r.ProjectID, Name: f.project},
 		Environment:  &MessageRef{ID: r.EnvironmentID, Name: f.environment},
-		URL:          fmt.Sprintf("%s/projects/%s/environments/%s", f.baseURL, r.ProjectID, r.EnvironmentID),
+		URL:          f.baseURL + alertPath(r),
 	}
 }
