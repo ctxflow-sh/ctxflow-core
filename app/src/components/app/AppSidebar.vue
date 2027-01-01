@@ -25,10 +25,13 @@ import {
   ENVIRONMENT_SETTINGS_NAV,
   PROJECT_NAV,
   PROJECT_SETTINGS_NAV,
+  environmentNavHref,
   environmentPath,
   projectPath,
   type EnvironmentNavGroup,
 } from "@/lib/nav";
+import { useAlertRules } from "@/composables/useAlertData";
+import { plural } from "@/lib/format";
 import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import OrgSwitcher from "@/components/app/OrgSwitcher.vue";
 import UserIdentity from "@/components/app/UserIdentity.vue";
@@ -48,6 +51,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -84,6 +88,15 @@ const showDemoNav = computed(
     projectId.value !== null &&
     projectId.value === demoProject.value?.id,
 );
+/** The rules of the environment shown that fire now (a silenced one does not count): the badge of Alerts. */
+const alertRules = useAlertRules(
+  () => projectId.value ?? "",
+  () => environmentId.value ?? undefined,
+  () => projectId.value !== null && environmentId.value !== null,
+);
+const firing = computed(
+  () => alertRules.data.value?.filter((r) => r.state === "firing").length ?? 0,
+);
 /** Groups the user opened or closed, by label, kept in this browser; a group not in the map is open. */
 const groupOpen = useStorage<Record<string, boolean>>(
   "ctxflow-nav-groups-open",
@@ -119,6 +132,11 @@ function hiddenActive(group: EnvironmentNavGroup): boolean {
     !isGroupOpen(group) &&
     group.items.some((i) => i.id === props.shell.activeId.value)
   );
+}
+/** Link of an item of the environment menu. */
+function navHref(item: EnvironmentNavGroup["items"][number]): string {
+  if (projectId.value === null || environmentId.value === null) return "/";
+  return environmentNavHref(item, projectId.value, environmentId.value);
 }
 /** Link of an environment view; null while no environment is known. */
 function hrefOf(segment: string): string | null {
@@ -280,7 +298,7 @@ const activeSettings = computed(() =>
                       :tooltip="item.label"
                     >
                       <RouterLink
-                        :to="hrefOf(item.segment) ?? '/'"
+                        :to="navHref(item)"
                         :aria-current="
                           item.id === shell.activeId.value ? 'page' : undefined
                         "
@@ -290,6 +308,16 @@ const activeSettings = computed(() =>
                         <span>{{ item.label }}</span>
                       </RouterLink>
                     </SidebarMenuButton>
+                    <SidebarMenuBadge
+                      v-if="item.id === 'alerts' && firing > 0"
+                      class="text-destructive"
+                      data-testid="nav-alerts-badge"
+                    >
+                      <span aria-hidden="true">{{ firing }}</span>
+                      <span class="sr-only"
+                        >{{ plural(firing, "rule") }} firing</span
+                      >
+                    </SidebarMenuBadge>
                   </SidebarMenuItem>
                 </SidebarMenu>
               </SidebarGroupContent>

@@ -19,6 +19,7 @@ export { default as SidebarGroupLabel } from "./SidebarGroupLabel.vue";
 export { default as SidebarHeader } from "./SidebarHeader.vue";
 export { default as SidebarInset } from "./SidebarInset.vue";
 export { default as SidebarMenu } from "./SidebarMenu.vue";
+export { default as SidebarMenuBadge } from "./SidebarMenuBadge.vue";
 export { default as SidebarMenuButton } from "./SidebarMenuButton.vue";
 export { default as SidebarMenuItem } from "./SidebarMenuItem.vue";
 export { default as SidebarProvider } from "./SidebarProvider.vue";

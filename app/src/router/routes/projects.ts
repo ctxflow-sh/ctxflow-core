@@ -13,6 +13,12 @@ export const projectRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    // Rules, History and Channels; without a tab it is Rules.
+    path: "/projects/:id/alerts/:tab(rules|history|channels)?",
+    component: () => import("@/pages/ProjectAlertsPage.vue"),
+    meta: { layout: "default" },
+  },
+  {
     path: "/projects/:id/end-users",
     component: () => import("@/pages/ProjectEndUsersPage.vue"),
     meta: { layout: "default" },
