@@ -23,7 +23,9 @@ const (
 	eventTest     = "test"
 )
 
-// Why an attempt did not send, as a delivery keeps it. It never holds what the other side answered.
+// Why an attempt did not send, as a delivery keeps it. It never holds what the other side answered. A delivery of a
+// deleted resource is closed with a reason that only ctxflow_alert_due_deliveries writes (migration 00027):
+// "organization deleted", "project deleted" or "environment deleted".
 const (
 	reasonTimeout      = "timeout"
 	reasonUnreachable  = "connection failed"

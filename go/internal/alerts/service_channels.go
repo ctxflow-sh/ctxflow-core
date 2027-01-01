@@ -430,11 +430,10 @@ func (s *Service) recordTest(ctx context.Context, c tenant.Context, channel Aler
 	if err != nil {
 		return fmt.Errorf("encode test message: %w", err)
 	}
-	status, sentAt := deliveryFailed, new(s.now())
+	status := deliveryFailed
+	var sentAt *time.Time
 	if tried.sent {
-		status = deliverySent
-	} else {
-		sentAt = nil
+		status, sentAt = deliverySent, new(s.now())
 	}
 	return projectscope.Run(ctx, s.pool, c, channel.ProjectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		held, err := keepChannels(ctx, tx, HoldChannelsParams{TenantID: c.TenantID, ProjectID: channel.ProjectID, Ids: []string{channel.ID}})
