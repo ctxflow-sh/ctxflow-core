@@ -92,6 +92,7 @@ type event struct {
 	Action        string    `db:"action"`
 	TargetType    string    `db:"target_type"`
 	TargetID      string    `db:"target_id"`
+	TargetLabel   *string   `db:"target_label"`
 	Changes       string    `db:"changes"`
 }
 
@@ -99,7 +100,8 @@ type event struct {
 func events(t testing.TB, tenantID string) []event {
 	t.Helper()
 	return harness.Rows[event](t, `select id, tenant_id, project_id, environment_id, occurred_at, actor_kind, actor_id,
-		actor_label, action, target_type, target_id, changes::text as changes
+		actor_label, action, target_type, target_id, target_label,
+		changes::text as changes
 		from audit_event where tenant_id = $1 order by occurred_at, id`, tenantID)
 }
 
@@ -142,12 +144,15 @@ func (c call) record(t *testing.T, method, path string, body any) (harness.Resp,
 type diff struct{ from, to any }
 
 // want is what a row must say. An empty project or env is NULL. targets lists the accepted target ids; none means any
-// id that is not empty.
+// id that is not empty. labels lists the accepted human names of the target at the time (a rename accepts both); none
+// means the label is not asserted. secrets are the fields that must read "changed".
 type want struct {
 	action       string
 	actor        actor
 	project, env string
 	targets      []string
+	labels       []string
+	secrets      []string
 	diffs        []diff
 }
 
@@ -164,13 +169,31 @@ func check(t *testing.T, tenantID string, e event, w want) {
 		[4]string{e.Action, e.TenantID, str(e.ProjectID), str(e.EnvironmentID)},
 		[4]string{w.action, tenantID, w.project, w.env})
 	harness.Equal(t, w.action+": actor", actor{e.ActorKind, str(e.ActorID), str(e.ActorLabel)}, w.actor)
-	if e.TargetType == "" || e.TargetID == "" {
-		t.Errorf("%s: empty target %q %q", w.action, e.TargetType, e.TargetID)
+	noun, _, _ := strings.Cut(w.action, ".")
+	harness.Equal(t, w.action+": target type", e.TargetType, noun)
+	if e.TargetID == "" {
+		t.Errorf("%s: empty target id", w.action)
+	}
+	if len(w.labels) > 0 && !slices.Contains(w.labels, str(e.TargetLabel)) {
+		t.Errorf("%s: target label %q, want one of %v", w.action, str(e.TargetLabel), w.labels)
 	}
 	if len(w.targets) > 0 && !slices.Contains(w.targets, e.TargetID) {
 		t.Errorf("%s: target id %q, want one of %v", w.action, e.TargetID, w.targets)
 	}
 	checkChanges(t, w, e.Changes)
+	assertChanged(t, e, w.secrets...)
+}
+
+// assertChanged checks that each of these fields of a row, secret or never stored, is the string "changed".
+func assertChanged(t *testing.T, e event, fields ...string) {
+	t.Helper()
+	changes := map[string]any{}
+	harness.DecodeJSON(t, e.Changes, &changes)
+	for _, field := range fields {
+		if changes[field] != "changed" {
+			t.Errorf("%s: field %s of changes %s is not \"changed\"", e.Action, field, e.Changes)
+		}
+	}
 }
 
 // checkChanges: changes holds {"field": {"from": x, "to": y}} for the changed fields only; a create has only "to", a
