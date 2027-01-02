@@ -610,9 +610,9 @@ func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, licenses *license.
 	}
 	models := llmconnections.NewService(pool, llmconnections.Config{
 		AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.AllowPrivateModelEndpoints == "1",
-	}, nil, nil)
+	}, nil, audit.Off())
 	// The steps of a run read no limit and change nothing the audit trail records.
-	scores := evals.NewService(pool, nil, nil)
+	scores := evals.NewService(pool, nil, audit.Off())
 	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores, modelprices.Books{}), models, executions, logger)
 	if err != nil {
 		return nil, err

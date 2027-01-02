@@ -10,7 +10,6 @@ type Fields interface{ auditFields() }
 type OrganizationFields struct {
 	Name *string `json:"name,omitempty"`
 	Slug *string `json:"slug,omitempty"`
-	Logo *string `json:"logo,omitempty"`
 }
 
 // OwnerFields is who owns an organization.

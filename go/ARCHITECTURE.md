@@ -334,6 +334,18 @@ physical clean-up later.
 - **Deleted environments, projects and organizations** are hidden by the row policies (RLS hides the `environment` row,
   not the rows under it: a read that spans a whole project joins `environment` with `deleted_at IS NULL`).
 
+## Audit trail
+
+`internal/audit` writes one `audit_event` row in the transaction of each recorded change, only for an organization with
+the `audit_record` or `audit_log` feature. The app role cannot update or delete rows; `ctxflow_audit_purge`, which
+`audit.purge` calls, keeps the last 7 days whatever retention it is given. A command that records nothing takes
+`audit.Off()`.
+
+Known limits:
+
+- An account delete writes no `member.left` in the organizations the user shares with others.
+- The compensation delete of a creation that failed leaves the `created` row.
+
 ## Lock order
 
 Saving on an annotation queue locks the items first and then writes the scores of their traces. Everything that changes

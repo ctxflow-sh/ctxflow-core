@@ -134,7 +134,7 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, envir
 		return Environment{}, err
 	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		before, err := find(ctx, tx, c.TenantID, projectID, environmentID)
+		before, err := hold(ctx, tx, c.TenantID, projectID, environmentID)
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 		return nil, err
 	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		before, err := find(ctx, tx, c.TenantID, projectID, environmentID)
+		before, err := hold(ctx, tx, c.TenantID, projectID, environmentID)
 		if err != nil {
 			return err
 		}

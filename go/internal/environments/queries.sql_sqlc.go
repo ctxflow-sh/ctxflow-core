@@ -197,6 +197,22 @@ func (q *Queries) ListProjectLive(ctx context.Context, arg ListProjectLiveParams
 	return id, err
 }
 
+const lockEnvironment = `-- name: LockEnvironment :exec
+SELECT id FROM environment WHERE tenant_id = $1 AND project_id = $2 AND id = $3 FOR NO KEY UPDATE
+`
+
+type LockEnvironmentParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+// Locks the row of an environment against other changes until the transaction ends.
+func (q *Queries) LockEnvironment(ctx context.Context, arg LockEnvironmentParams) error {
+	_, err := q.db.Exec(ctx, lockEnvironment, arg.TenantID, arg.ProjectID, arg.ID)
+	return err
+}
+
 const lockProjectShared = `-- name: LockProjectShared :one
 SELECT id FROM project WHERE tenant_id = $1 AND id = $2 FOR SHARE
 `

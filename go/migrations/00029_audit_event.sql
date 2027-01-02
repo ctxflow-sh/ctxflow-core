@@ -58,7 +58,8 @@ CREATE FUNCTION public.ctxflow_audit_next_tenant(p_after text) RETURNS text
   SELECT a.tenant_id FROM public.audit_event a WHERE a.tenant_id > p_after ORDER BY a.tenant_id LIMIT 1
 $$;
 
--- Deletes up to p_limit rows of one organization that are older than p_days days, oldest first.
+-- Deletes up to p_limit rows of one organization that are older than p_days days, oldest first. Whatever the caller
+-- asks, the last 7 days stay: the app role cannot use this to erase a recent trail.
 CREATE FUNCTION public.ctxflow_audit_purge(p_tenant text, p_days integer, p_limit integer) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
@@ -72,7 +73,7 @@ BEGIN
   DELETE FROM public.audit_event x
   WHERE x.id IN (
     SELECT a.id FROM public.audit_event a
-    WHERE a.tenant_id = p_tenant AND a.occurred_at < now() - make_interval(days => p_days)
+    WHERE a.tenant_id = p_tenant AND a.occurred_at < now() - make_interval(days => greatest(p_days, 7))
     ORDER BY a.occurred_at
     LIMIT least(greatest(p_limit, 1), 1000));
   GET DIAGNOSTICS v_n = ROW_COUNT;

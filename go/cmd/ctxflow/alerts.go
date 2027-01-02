@@ -63,7 +63,7 @@ func openAlertPool(ctx context.Context, url string) (*db.Pool, error) {
 // newAlertEvaluator returns the evaluator of the alert rules on its pool, for the server and the sweep command. No alert
 // metric reads a score or a cost, so its readings need neither entitlements nor list prices.
 func newAlertEvaluator(pool *db.Pool, notices *notifications.Service, baseURL string, logger *slog.Logger) *alerts.Evaluator {
-	readers := analytics.NewService(pool, evals.NewService(pool, nil, nil), modelprices.Books{})
+	readers := analytics.NewService(pool, evals.NewService(pool, nil, audit.Off()), modelprices.Books{})
 	evaluator := alerts.NewEvaluator(pool, readers, notices, logger)
 	evaluator.BaseURL = baseURL
 	return evaluator

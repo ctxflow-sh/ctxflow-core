@@ -42,6 +42,13 @@ type Recorder struct {
 	actor Actor
 }
 
+type off struct{}
+
+func (off) For(context.Context, string, Actor) (Recorder, error) { return Recorder{}, nil }
+
+// Off is the Source of a process that changes nothing the trail records: it records nothing.
+func Off() Source { return off{} }
+
 // For reads whether the organization records its trail. Call it before the transaction of the change: it may read on
 // another connection. It fails closed: when the entitlements cannot be read, the change must not happen.
 func (s *Service) For(ctx context.Context, tenantID string, actor Actor) (Recorder, error) {

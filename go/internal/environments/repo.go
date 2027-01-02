@@ -123,8 +123,12 @@ func signalsSeen(ctx context.Context, q *Queries, tenantID, projectID, environme
 	return seen, nil
 }
 
-// find is one environment of a project; NOT_FOUND when there is none.
-func find(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (Environment, error) {
-	row, err := New(db.Q(tx)).GetEnvironment(ctx, GetEnvironmentParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
+// hold is one environment of a project, its row locked until the transaction ends; NOT_FOUND when there is none.
+func hold(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (Environment, error) {
+	q := New(db.Q(tx))
+	if err := q.LockEnvironment(ctx, LockEnvironmentParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID}); err != nil {
+		return Environment{}, db.Wrap(err, "lock environment")
+	}
+	row, err := q.GetEnvironment(ctx, GetEnvironmentParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
 	return lookup.Or(row, err, "get environment", apierr.NewNotFound(environmentNotFound))
 }

@@ -1,5 +1,5 @@
--- name: InsertEvent :exec
--- One row of the trail. No row when the organization is gone: its trail went with it.
+-- name: InsertEvent :execrows
+-- One row of the trail. No row when the organization is not there: the caller fails the change.
 INSERT INTO audit_event (id, tenant_id, project_id, environment_id, actor_kind, actor_id, actor_label, action,
   target_type, target_id, target_label, changes)
 SELECT @id, o.id, sqlc.narg('project_id'), sqlc.narg('environment_id'), @actor_kind, sqlc.narg('actor_id'), @actor_label,

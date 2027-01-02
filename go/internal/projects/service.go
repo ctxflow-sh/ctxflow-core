@@ -168,7 +168,7 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, name 
 		return Project{}, err
 	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		before, err := find(ctx, tx, c.TenantID, projectID)
+		before, err := hold(ctx, tx, c.TenantID, projectID)
 		if err != nil {
 			return err
 		}
@@ -202,7 +202,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		// 404 for a missing project comes before the limit check.
-		before, err := find(ctx, tx, c.TenantID, projectID)
+		before, err := hold(ctx, tx, c.TenantID, projectID)
 		if err != nil {
 			return err
 		}

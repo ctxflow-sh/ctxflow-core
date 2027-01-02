@@ -190,9 +190,7 @@ func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, 
 		if err != nil {
 			return err
 		}
-		e := fieldEvent(audit.ScoreFieldUpdated, out)
-		e.Before, e.After = scoreFieldFields(before), scoreFieldFields(out)
-		return rec.Record(ctx, tx, e)
+		return recordChange(ctx, tx, rec, audit.ScoreFieldUpdated, before, out)
 	})
 	return out, err
 }
@@ -209,13 +207,10 @@ func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID,
 			return err
 		}
 		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID, Archived: true})
-		// A field that was archived already did not change.
-		if err != nil || before.ArchivedAt != nil {
+		if err != nil {
 			return err
 		}
-		e := fieldEvent(audit.ScoreFieldArchived, out)
-		e.Before, e.After = scoreFieldFields(before), scoreFieldFields(out)
-		return rec.Record(ctx, tx, e)
+		return recordChange(ctx, tx, rec, audit.ScoreFieldArchived, before, out)
 	})
 	return out, err
 }
@@ -235,27 +230,38 @@ func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID,
 		if err := lockActive(ctx, tx, projectID); err != nil {
 			return err
 		}
-		out, err = find(ctx, tx, c.TenantID, projectID, configID)
-		if err != nil || out.ArchivedAt == nil {
-			return err
-		}
-		if _, err := checkRoom(ctx, tx, effective, c.TenantID, projectID); err != nil {
-			return err
-		}
-		before := out
-		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID})
+		before, err := find(ctx, tx, c.TenantID, projectID, configID)
 		if err != nil {
 			return err
 		}
-		e := fieldEvent(audit.ScoreFieldRestored, out)
-		e.Before, e.After = scoreFieldFields(before), scoreFieldFields(out)
-		return rec.Record(ctx, tx, e)
+		if out, err = s.unarchive(ctx, tx, effective, before); err != nil {
+			return err
+		}
+		return recordChange(ctx, tx, rec, audit.ScoreFieldRestored, before, out)
 	})
 	return out, err
 }
 
+// unarchive is the field active again, which takes room under the limit; one that is active already stays as it is.
+func (s *Service) unarchive(ctx context.Context, tx db.TenantTx, effective limits.Effective, f ScoreConfig) (ScoreConfig, error) {
+	if f.ArchivedAt == nil {
+		return f, nil
+	}
+	if _, err := checkRoom(ctx, tx, effective, f.TenantID, f.ProjectID); err != nil {
+		return ScoreConfig{}, err
+	}
+	return setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: f.TenantID, ProjectID: f.ProjectID, ID: f.ID})
+}
+
 func fieldEvent(action audit.Action, f ScoreConfig) audit.Event {
 	return audit.Event{Action: action, ProjectID: f.ProjectID, TargetID: f.ID, TargetLabel: f.Name}
+}
+
+// recordChange records what an action did to a field.
+func recordChange(ctx context.Context, tx db.TenantTx, rec audit.Recorder, action audit.Action, before, after ScoreConfig) error {
+	e := fieldEvent(action, after)
+	e.Before, e.After = scoreFieldFields(before), scoreFieldFields(after)
+	return rec.Record(ctx, tx, e)
 }
 
 // scoreFieldFields is what the audit trail holds of a score field.

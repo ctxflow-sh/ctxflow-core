@@ -310,7 +310,7 @@ func (s *Service) Update(ctx context.Context, c Caller, in UpdateOrganizationInp
 		if err != nil {
 			return Organization{}, err
 		}
-		before, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, id))
+		before, err := lookup.Need[Organization](errOrgNotFound)(holdOrg(ctx, tx, id))
 		if err != nil {
 			return Organization{}, err
 		}
@@ -321,6 +321,7 @@ func (s *Service) Update(ctx context.Context, c Caller, in UpdateOrganizationInp
 		return after, rec.Record(ctx, tx, audit.Event{
 			Action: audit.OrganizationUpdated, TargetID: id, TargetLabel: after.Name,
 			Before: organizationFields(before), After: organizationFields(after),
+			Secrets: logoSecrets(before.Logo, after.Logo),
 		})
 	})
 }

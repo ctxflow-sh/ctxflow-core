@@ -31,7 +31,7 @@ func (q *Queries) ActorKeyName(ctx context.Context, id string) (string, error) {
 	return name, err
 }
 
-const insertEvent = `-- name: InsertEvent :exec
+const insertEvent = `-- name: InsertEvent :execrows
 INSERT INTO audit_event (id, tenant_id, project_id, environment_id, actor_kind, actor_id, actor_label, action,
   target_type, target_id, target_label, changes)
 SELECT $1, o.id, $2, $3, $4, $5, $6,
@@ -55,9 +55,9 @@ type InsertEventParams struct {
 	TenantID      string
 }
 
-// One row of the trail. No row when the organization is gone: its trail went with it.
-func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error {
-	_, err := q.db.Exec(ctx, insertEvent,
+// One row of the trail. No row when the organization is not there: the caller fails the change.
+func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertEvent,
 		arg.ID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -71,7 +71,10 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 		arg.Changes,
 		arg.TenantID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const nextTenant = `-- name: NextTenant :one

@@ -140,5 +140,9 @@ SELECT 'source-reads'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen;
 
+-- name: LockEnvironment :exec
+-- Locks the row of an environment against other changes until the transaction ends.
+SELECT id FROM environment WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id FOR NO KEY UPDATE;
+
 -- name: GetEnvironment :one
 SELECT * FROM environment WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;

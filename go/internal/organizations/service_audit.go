@@ -26,7 +26,20 @@ func runAudited[T any](ctx context.Context, s *Service, organizationID, userID s
 }
 
 func organizationFields(o Organization) audit.OrganizationFields {
-	return audit.OrganizationFields{Name: &o.Name, Slug: &o.Slug, Logo: o.Logo}
+	return audit.OrganizationFields{Name: &o.Name, Slug: &o.Slug}
+}
+
+// logoSecrets says that the logo changed: the trail never holds its value.
+func logoSecrets(before, after *string) []audit.Secret {
+	switch {
+	case ptrx.Or(before) == ptrx.Or(after):
+		return nil
+	case before == nil:
+		return []audit.Secret{audit.SecretSet("logo")}
+	case after == nil:
+		return []audit.Secret{audit.SecretRemoved("logo")}
+	}
+	return []audit.Secret{audit.SecretReplaced("logo")}
 }
 
 // memberEvent is the event of a membership of a user.

@@ -1,6 +1,10 @@
 -- name: GetOrganization :one
 SELECT id, name, slug, logo, created_at, metadata FROM organization WHERE id = @id;
 
+-- name: LockOrganization :exec
+-- Locks the row of an organization against other changes until the transaction ends.
+SELECT id FROM organization WHERE id = @id FOR NO KEY UPDATE;
+
 -- name: GetOrganizationBySlug :one
 SELECT id, name, slug, logo, created_at, metadata FROM organization WHERE slug = @slug;
 
