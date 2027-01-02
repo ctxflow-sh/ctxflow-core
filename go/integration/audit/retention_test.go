@@ -66,4 +66,12 @@ func TestRetention(t *testing.T) {
 		harness.RunKindOK(t, l.s, purgeKind)
 		assertKept(t, "limit of 10", o, ids, 9, 0)
 	})
+	t.Run("AC-6: the last 7 days are kept, whatever the limit says", func(t *testing.T) {
+		l := newLicensing(t, harness.WithEnv(retentionEnv, "1"))
+		o := newLicensedOrg(t, l.s, "audit-keep-floor")
+		l.orgCert(t, o.tenant, map[string]any{}, featureLog)
+		ids := aged(t, o, 8, 6, 0)
+		harness.RunKindOK(t, l.s, purgeKind)
+		assertKept(t, "limit of 1", o, ids, 6, 0)
+	})
 }
