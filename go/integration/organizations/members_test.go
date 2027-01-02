@@ -68,7 +68,7 @@ func (f *membersSuite) removeKeepsKeys(t *testing.T) {
 	if invited.Status != http.StatusOK {
 		t.Fatalf("invite -> %d: %s", invited.Status, invited.Body)
 	}
-	accepted := f.post(t, cookie(invitee.Cookie), authOrg+"/accept-invitation", map[string]any{"invitationId": idOf(t, invited)})
+	accepted := f.post(t, cookie(invitee.Cookie), authOrg+"/accept-invitation", map[string]any{"invitationId": harness.IDOf(t, invited)})
 	if accepted.Status != http.StatusOK {
 		t.Fatalf("accept -> %d: %s", accepted.Status, accepted.Body)
 	}

@@ -4,7 +4,6 @@ package license
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
@@ -50,11 +49,7 @@ func (es *entSuite) pasteCert(t *testing.T, cert string) {
 // pushOrgCert is the push of the hub: no session, no origin; the signature is the credential.
 func (es *entSuite) pushOrgCert(t *testing.T, cert string) harness.Resp {
 	t.Helper()
-	body, err := json.Marshal(map[string]string{"cert": cert})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return harness.Raw(t, es.licensed, http.MethodPost, "/api/license/org-cert", map[string]string{"Content-Type": "application/json"}, body)
+	return harness.PushOrgCert(t, es.licensed, cert)
 }
 
 // paid reads the paid route; the paid operation (huma) must answer the same status and body.
@@ -89,14 +84,6 @@ func paidBody(limits map[string]float64, scope string) entitlementsBody {
 	}
 }
 
-// resetLicenses empties the license tables, so that each case starts with no cert.
-func resetLicenses(t *testing.T) {
-	t.Helper()
-	for _, table := range []string{"instance_license", "license_iat_seen", "org_license"} {
-		harness.Exec(t, `delete from licensing.`+table)
-	}
-}
-
 func orgLicenseCount(t *testing.T) int {
 	t.Helper()
 	return harness.One[int](t, `select count(*)::int from licensing.org_license`)
@@ -125,7 +112,7 @@ func (es *entSuite) withCert(t *testing.T) {
 		{"org cert: a removed member gets the requirePermission error, not the org plan", es.removedMember},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			c.run(t)
 		})
 	}
@@ -151,7 +138,7 @@ func (es *entSuite) certGrace(t *testing.T) {
 	inGrace := es.licensedBody(t, es.cookieA)
 	harness.Equal(t, "in grace", [3]any{inGrace.Plan, inGrace.Features, inGrace.License.State}, [3]any{"paid", paidFeatures, "grace"})
 
-	resetLicenses(t)
+	harness.ResetLicenses(t)
 	es.pasteCert(t, es.makeCert(map[string]any{"iat": nowSec - 40*daySeconds, "exp": nowSec - graceSeconds - daySeconds}))
 	es.expectNotLicensed(t, es.cookieA)
 	es.expectNotLicensed(t, es.cookieB)
@@ -296,7 +283,7 @@ func (es *entSuite) licenseLimits(t *testing.T) {
 		{"retention.max_days: 409 limit_reached above the limit (ledger and text), saved at the limit", es.certRetentionLimit},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			c.run(t)
 		})
 	}

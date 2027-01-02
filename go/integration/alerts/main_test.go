@@ -206,8 +206,7 @@ func makeDue(t *testing.T, ids ...string) {
 
 func run(t *testing.T, s *harness.Server) {
 	t.Helper()
-	got := harness.RunInstanceKind(t, s, evaluateKind)
-	harness.Equal(t, "kind, status, error", [3]string{got.Kind, got.Status, got.Error}, [3]string{evaluateKind, "succeeded", ""})
+	harness.RunKindOK(t, s, evaluateKind)
 }
 
 // evaluate makes the rule due, runs the evaluation and returns the rule as it reads after it.
