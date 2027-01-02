@@ -43,6 +43,11 @@ const (
 	Degraded        Code = "DEGRADED"
 	IngestStale     Code = "INGEST_STALE"
 	Unavailable     Code = "UNAVAILABLE"
+	// The failures of the single sign-on configuration.
+	SSODiscoveryFailed   Code = "SSO_DISCOVERY_FAILED"
+	SSODomainNotAllowed  Code = "SSO_DOMAIN_NOT_ALLOWED"
+	SSODomainTaken       Code = "SSO_DOMAIN_TAKEN"
+	SSODomainNotVerified Code = "SSO_DOMAIN_NOT_VERIFIED"
 )
 
 // Codes the transport answers on its own for a failure the API does not declare. A handler
@@ -87,6 +92,13 @@ var catalogue = map[Code]spec{
 	Degraded:                 {http.StatusServiceUnavailable, "Database unreachable", typeOf[DegradedData]()},
 	IngestStale:              {http.StatusServiceUnavailable, "Ingestion is stale", typeOf[IngestHealthData]()},
 	Unavailable:              {http.StatusServiceUnavailable, "Service unavailable", nil},
+	SSODiscoveryFailed: {
+		http.StatusUnprocessableEntity,
+		"Could not read the OpenID configuration of the issuer. Check that the issuer URL is right and reachable.", nil,
+	},
+	SSODomainNotAllowed:  {http.StatusUnprocessableEntity, "Enter a domain that your organization owns", nil},
+	SSODomainTaken:       {http.StatusConflict, "Another organization has verified this domain", nil},
+	SSODomainNotVerified: {http.StatusConflict, "The DNS TXT record was not found. A new record can take some minutes.", nil},
 }
 
 // transport lists the codes of failures that are not declared. PAYLOAD_TOO_LARGE, NOT_FOUND and
