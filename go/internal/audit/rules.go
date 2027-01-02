@@ -30,9 +30,6 @@ func UserActor(id string) Actor { return Actor{kind: actorUser, id: id} }
 // ServiceKeyActor is a service key.
 func ServiceKeyActor(id string) Actor { return Actor{kind: actorServiceKey, id: id} }
 
-// SystemActor is the server itself.
-func SystemActor() Actor { return Actor{kind: actorSystem} }
-
 // ActorFromRef reads the text of an audit column (tenant.Context.AuditRef): a user id, or "service:<key id>".
 func ActorFromRef(ref string) Actor {
 	if id, ok := strings.CutPrefix(ref, "service:"); ok {
