@@ -31,3 +31,10 @@ func RunInstanceKind(t testing.TB, s *Server, kind string) Execution {
 		Execution Execution `json:"execution"`
 	}](t, r).Execution
 }
+
+// RunKindOK is RunInstanceKind for a run that must succeed.
+func RunKindOK(t testing.TB, s *Server, kind string) {
+	t.Helper()
+	got := RunInstanceKind(t, s, kind)
+	Equal(t, "kind, status, error", [3]string{got.Kind, got.Status, got.Error}, [3]string{kind, "succeeded", ""})
+}

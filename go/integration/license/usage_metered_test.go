@@ -59,18 +59,18 @@ func (es *entSuite) meteredSignal(t *testing.T) {
 		{"warnAt follows spans.warn_percent of the cert, null turns the warning off, no quota gives none", es.warnVariants},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			c.run(t)
 		})
 	}
 	t.Run("a metered organization lists the paid feature in its entitlements", func(t *testing.T) {
-		resetLicenses(t)
+		harness.ResetLicenses(t)
 		_, cookie := es.certTenant(t, "metered-ent", map[string]any{"features": []string{meteredFeature}})
 		got := entitlements(t, es.limited, cookie)
 		harness.Equal(t, "features", got.Features, []featureBody{{Name: meteredFeature, Label: "Metered span billing"}})
 	})
 	t.Run("another organization is not metered by this cert", func(t *testing.T) {
-		resetLicenses(t)
+		harness.ResetLicenses(t)
 		es.certTenant(t, "metered-other", map[string]any{"features": []string{meteredFeature}})
 		other := harness.SeedTenant(t, "metered-other-free")
 		cookie := harness.Credential{Cookie: harness.SeedSession(t, other)}
@@ -181,7 +181,7 @@ func (es *entSuite) warnPercentFromEnv(t *testing.T) {
 
 // mcpGetUsage checks that the MCP tool getUsage returns metered and warnAt, for a metered and for a free organization.
 func (es *entSuite) mcpGetUsage(t *testing.T) {
-	resetLicenses(t)
+	harness.ResetLicenses(t)
 	w := harness.SeedWorld(t, es.limited)
 	harness.Equal(t, "push", es.pushOrgCert(t, es.orgCert(w.A.Tenant.TenantID, map[string]any{
 		"features": []string{meteredFeature}, "limits": map[string]any{"spans.per_month": 5},

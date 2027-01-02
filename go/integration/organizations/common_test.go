@@ -172,18 +172,6 @@ func preview(t *testing.T, s *harness.Server, id string) harness.Resp {
 	return harness.API(t, s, harness.Anonymous, http.MethodGet, "/api/v1/invitation-preview/"+id, nil)
 }
 
-// idOf decodes the id of a response body.
-func idOf(t *testing.T, res harness.Resp) string {
-	t.Helper()
-	id := harness.Decode[struct {
-		ID string `json:"id"`
-	}](t, res).ID
-	if id == "" {
-		t.Fatalf("body without id: %s", res.Body)
-	}
-	return id
-}
-
 // freshOrg is a new organization with an owner of its own, so that the seat limits of the shared world never matter.
 func freshOrg(t *testing.T, label string) (harness.Tenant, harness.Member) {
 	t.Helper()

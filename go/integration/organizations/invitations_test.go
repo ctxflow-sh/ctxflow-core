@@ -131,7 +131,7 @@ func (f *invSuite) sendInvite(t *testing.T, st *invitedState) {
 	if res.Status != http.StatusOK {
 		t.Fatalf("invite -> %d: %s", res.Status, res.Body)
 	}
-	st.id = idOf(t, res)
+	st.id = harness.IDOf(t, res)
 	body := harness.Decode[map[string]any](t, res)
 	want := map[string]any{"organizationId": st.tenant.TenantID, "email": st.invitee.Email, "role": "viewer", "status": "pending", "inviterId": st.owner.UserID}
 	for k, v := range want {
@@ -185,7 +185,7 @@ func (f *invSuite) resend(t *testing.T, st *invitedState) {
 	harness.Exec(t, `update invitation set expires_at = now() + interval '1 hour' where id = $1`, st.id)
 	resent := f.call(t, cookie(st.owner.Cookie), http.MethodPost, authOrg+"/invite-member",
 		map[string]any{"email": st.invitee.Email, "role": "viewer", "resend": true})
-	if resent.Status != http.StatusOK || idOf(t, resent) != st.id {
+	if resent.Status != http.StatusOK || harness.IDOf(t, resent) != st.id {
 		t.Fatalf("resend -> %d %s, want 200 for the same invitation", resent.Status, resent.Body)
 	}
 	renewed := invitationOf(t, st.id)
@@ -272,8 +272,8 @@ func (f *invSuite) cancel(t *testing.T) {
 	adminMember := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleAdmin})
 	invitee := harness.SeedUser(t)
 	sibling := f.invite(t, cookie(owner.Cookie), "sibling-"+uuid.NewString()+"@example.test", harness.RoleMember)
-	id := idOf(t, f.invite(t, cookie(owner.Cookie), invitee.Email, harness.RoleMember))
-	siblingBefore := invitationOf(t, idOf(t, sibling))
+	id := harness.IDOf(t, f.invite(t, cookie(owner.Cookie), invitee.Email, harness.RoleMember))
+	siblingBefore := invitationOf(t, harness.IDOf(t, sibling))
 	membersBefore := memberRows(t, tenant.TenantID)
 	sessionsBefore := harness.SessionOrganizations(t, invitee.UserID)
 

@@ -89,7 +89,7 @@ func (f *orgSuite) requestAndOpen(t *testing.T) {
 	harness.SeedMember(t, shared, harness.MemberOpts{Role: harness.RoleMember, Email: email})
 	harness.SeedMember(t, shared, harness.MemberOpts{Role: harness.RoleOwner})
 	c := cookie(user.Cookie)
-	token := idOf(t, f.ok(t, c, http.MethodPost, "/api/v1/account/personal-tokens", map[string]any{"name": "acct", "expiresInDays": 30}))
+	token := harness.IDOf(t, f.ok(t, c, http.MethodPost, "/api/v1/account/personal-tokens", map[string]any{"name": "acct", "expiresInDays": 30}))
 	soloBefore, sharedBefore := harness.SnapshotTenant(t, solo.TenantID), harness.SnapshotTenant(t, shared.TenantID)
 
 	impact := f.ok(t, c, http.MethodGet, accountDeleteImpact, nil)

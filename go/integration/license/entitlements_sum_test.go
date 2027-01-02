@@ -117,7 +117,7 @@ func TestEntitlementsSum(t *testing.T) {
 		{"AC-8: the org cert of an organization never changes another organization", es.sumIsolation},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			c.run(t)
 		})
 	}
@@ -156,7 +156,7 @@ func (es *entSuite) sumFeatures(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			es.installInstance(t, instance, c.inInstance, map[string]any{})
 			es.installOrg(t, es.tenantA, c.orgDates, c.inOrg, map[string]any{})
 			harness.Equal(t, "entitlements", es.summed(t, es.cookieA), entitlementsBody{
@@ -220,7 +220,7 @@ func (es *entSuite) sumPaidRoute(t *testing.T) {
 		{"feature in neither cert", []string{meteredFeature}, []string{meteredFeature}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			es.installInstance(t, activeDates(10*day, 300*day), c.inInstance, map[string]any{})
 			es.installOrg(t, es.tenantA, activeDates(20*day, 200*day), c.inOrg, map[string]any{})
 			if c.open {
