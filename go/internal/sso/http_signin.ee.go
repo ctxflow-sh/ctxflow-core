@@ -60,10 +60,12 @@ func (s *SignIn) resolveStart(ctx context.Context, in *signInInput) (attempt, er
 	switch {
 	case !auth.ValidEmail(body.Email):
 		return attempt{}, apierr.NewInvalid("Invalid email address", "email")
-	case !auth.TrustedURL(body.CallbackURL, s.cfg.BaseURL) || body.CallbackURL == "":
+	case body.CallbackURL == "":
 		return attempt{}, apierr.NewInvalid("Must be an address of the app", "callbackURL")
-	case body.ErrorCallbackURL != "" && !auth.TrustedURL(body.ErrorCallbackURL, s.cfg.BaseURL):
-		return attempt{}, apierr.NewInvalid("Must be an address of the app", "errorCallbackURL")
+	}
+	urls := map[string]string{"callbackURL": body.CallbackURL, "errorCallbackURL": body.ErrorCallbackURL}
+	if f := auth.Untrusted(urls, s.cfg.BaseURL); f != nil {
+		return attempt{}, api.Undefined(api.ErrorBody{Status: f.Status, Code: f.Code, Message: f.Message})
 	}
 	tenantID, found, err := OrganizationForEmail(ctx, s.pool, body.Email)
 	if err == nil && !found {
