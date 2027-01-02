@@ -4,8 +4,15 @@
 // code. The Go and TypeScript linters check the exact comment form; this covers the languages they do not read.
 // Usage: pnpm check:enterprise-header
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { dirname, posix, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import {
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  posix,
+  resolve,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,8 +25,16 @@ const EXEMPT = new Set([
   "go/tools/layers/testdata/src/ctxflow/internal/projects/mislabelled.go",
 ]);
 
-// eslint-disable-next-line sonarjs/no-os-command-from-path -- a developer and CI gate: git comes from their PATH, with fixed arguments
-const git = spawnSync("git", ["ls-files", "-z"], {
+// git is run by its absolute path, found on the PATH once.
+const gitBin = (process.env.PATH ?? "")
+  .split(delimiter)
+  .map((dir) => join(dir, "git"))
+  .find((file) => isAbsolute(file) && existsSync(file));
+if (gitBin === undefined) {
+  console.error("check:enterprise-header: git is not on the PATH");
+  process.exit(1);
+}
+const git = spawnSync(gitBin, ["ls-files", "-z"], {
   cwd: REPO_ROOT,
   encoding: "utf8",
   maxBuffer: 64 * 1024 * 1024,
