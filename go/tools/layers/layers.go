@@ -2,7 +2,8 @@
 // listed in go/ARCHITECTURE.md ("Enforced rules"); golangci-lint runs it as a module plugin (see
 // .custom-gcl.yml in go/).
 //
-// The role of a file is its name: repo*.go, service*.go, rules*.go, http*.go and the sqlc output *_sqlc.go.
+// The role of a file is its name: repo*.go, service*.go, rules*.go, http*.go (each also as *.ee.go) and the sqlc
+// output *_sqlc.go.
 // Test files are not analyzed. Files behind build constraints are only seen when the linter runs with the tag
 // (CI also runs with -tags testbuild); tools/quality rejects any other constraint.
 package layers
@@ -50,10 +51,10 @@ var roleNames = []struct {
 	re   *regexp.Regexp
 	role role
 }{
-	{regexp.MustCompile(`^repo(_[^.]*)?\.go$`), roleRepo},
-	{regexp.MustCompile(`^service(_[^.]*)?\.go$`), roleService},
-	{regexp.MustCompile(`^rules(_[^.]*)?\.go$`), roleRules},
-	{regexp.MustCompile(`^http(_[^.]*)?\.go$`), roleHTTP},
+	{regexp.MustCompile(`^repo(_[^.]*)?(\.ee)?\.go$`), roleRepo},
+	{regexp.MustCompile(`^service(_[^.]*)?(\.ee)?\.go$`), roleService},
+	{regexp.MustCompile(`^rules(_[^.]*)?(\.ee)?\.go$`), roleRules},
+	{regexp.MustCompile(`^http(_[^.]*)?(\.ee)?\.go$`), roleHTTP},
 	{regexp.MustCompile(`_sqlc\.go$`), roleSQLC},
 }
 
