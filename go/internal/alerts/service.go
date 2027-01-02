@@ -238,11 +238,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 	if err != nil {
 		return Rule{}, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Rule{}, err
-	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		if _, _, err := environmentNames(ctx, tx, c.TenantID, projectID, environmentID); err != nil {
 			return err
 		}
@@ -293,11 +289,7 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 	if !patch.onlySilence() && !auth.Role(c.Role).Allows(auth.Permissions{"alertRule": {"configure"}}) {
 		return Rule{}, apierr.NewForbidden("")
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Rule{}, err
-	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		old, err := holdRule(ctx, tx, c, projectID, id)
 		if err != nil {
 			return err
@@ -381,11 +373,7 @@ func setRuleChannels(ctx context.Context, tx db.TenantTx, r AlertRule, ids []str
 // Delete marks a rule as deleted: its open episode ends, its channels are unlinked, what was not sent yet is dropped
 // and its notice ends. Its episodes stay in the history.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return err
-	}
-	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	return audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		rule, err := holdRule(ctx, tx, c, projectID, id)
 		if err != nil {
 			return err
