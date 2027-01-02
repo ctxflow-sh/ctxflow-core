@@ -93,14 +93,14 @@ func createDomain(ctx context.Context, tx db.TenantTx, domain, token string) (Ss
 	return row, nil
 }
 
-// markVerified marks verified the pending domain that still has the token; else SSO_DOMAIN_NOT_VERIFIED. A domain that
-// another organization verified is SSO_DOMAIN_TAKEN.
-func markVerified(ctx context.Context, tx db.TenantTx, domain, token string) (SsoDomain, error) {
+// markVerified marks verified the pending domain that still has the token; found is false when there is none. A domain
+// that another organization verified is SSO_DOMAIN_TAKEN.
+func markVerified(ctx context.Context, tx db.TenantTx, domain, token string) (SsoDomain, bool, error) {
 	row, err := New(db.Q(tx)).VerifyDomain(ctx, VerifyDomainParams{TenantID: tx.TenantID(), Domain: domain, VerificationToken: token})
 	if _, duplicate := db.UniqueViolation(err); duplicate {
-		return SsoDomain{}, apierr.New(apierr.SSODomainTaken, "")
+		return SsoDomain{}, false, apierr.New(apierr.SSODomainTaken, "")
 	}
-	return lookup.Or(row, err, "verify sso domain", apierr.New(apierr.SSODomainNotVerified, ""))
+	return lookup.Found(row, err, "verify sso domain")
 }
 
 // removeDomain deletes a domain; NOT_FOUND when the organization has no such domain.

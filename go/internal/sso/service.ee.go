@@ -237,17 +237,31 @@ func (s *Service) VerifyDomain(ctx context.Context, tenantID, raw string) (SsoDo
 		return SsoDomain{}, err
 	}
 	err = s.inTenant(ctx, tenantID, func(ctx context.Context, tx db.TenantTx) error {
-		// Again, under the lock: another organization may have verified a parent or a subdomain while DNS was asked.
-		if err := lockDomainTree(ctx, tx, domain); err != nil {
-			return err
-		}
-		if err := refuseTaken(ctx, tx, domain); err != nil {
-			return err
-		}
-		row, err = markVerified(ctx, tx, domain, row.VerificationToken)
+		row, err = verifyChecked(ctx, tx, row)
 		return err
 	})
 	return row, err
+}
+
+// verifyChecked marks verified the domain whose record DNS holds. One that was verified meanwhile is returned as it is;
+// one removed and added again has a token that was not checked (SSO_DOMAIN_NOT_VERIFIED).
+func verifyChecked(ctx context.Context, tx db.TenantTx, checked SsoDomain) (SsoDomain, error) {
+	// Again, under the lock: another organization may have verified a parent or a subdomain while DNS was asked.
+	if err := lockDomainTree(ctx, tx, checked.Domain); err != nil {
+		return SsoDomain{}, err
+	}
+	if err := refuseTaken(ctx, tx, checked.Domain); err != nil {
+		return SsoDomain{}, err
+	}
+	verified, found, err := markVerified(ctx, tx, checked.Domain, checked.VerificationToken)
+	if err != nil || found {
+		return verified, err
+	}
+	current, err := findDomain(ctx, tx, checked.Domain)
+	if err == nil && current.VerifiedAt == nil {
+		err = apierr.New(apierr.SSODomainNotVerified, "")
+	}
+	return current, err
 }
 
 // checkRecord is nil when the TXT records of the domain hold its value; else SSO_DOMAIN_NOT_VERIFIED.
