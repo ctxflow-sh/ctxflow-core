@@ -45,7 +45,7 @@ const list = useQuery(
     ...listAuditEventsOptions({
       query: { ...filters.query.value, cursor: pager.cursor.value },
     }),
-    enabled: allowed.value,
+    enabled: allowed.value && !filters.inverted.value,
     placeholderData: keepPreviousData,
   })),
 );
@@ -90,7 +90,7 @@ function older(): void {
   <EdgePage workspace class="min-w-0" data-testid="audit-page">
     <ViewHeader title="Audit log">
       <Button
-        v-if="allowed && !notLicensed"
+        v-if="allowed && !notLicensed && !filters.inverted.value"
         as-child
         variant="outline"
         size="sm"
@@ -114,7 +114,16 @@ function older(): void {
     </div>
     <template v-else>
       <AuditFilterBar :filters="filters" />
+      <p
+        v-if="filters.inverted.value"
+        role="alert"
+        class="px-3.5 py-2 text-sm text-destructive"
+        data-testid="audit-filter-range-error"
+      >
+        The From date is after the To date.
+      </p>
       <SplitView
+        v-else
         :open="opened !== null"
         storage-key="ctxflow.audit-split"
         label="Change"

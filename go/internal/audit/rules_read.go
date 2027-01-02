@@ -48,16 +48,10 @@ type Entry struct {
 	TargetType          string
 	TargetID            string
 	TargetLabel         *string
-	// ProjectName and EnvironmentName are the current names, nil when there is no project or it is gone.
+	// ProjectName and EnvironmentName are the current names, nil when there is no project or it is purged.
 	ProjectID, ProjectName         *string
 	EnvironmentID, EnvironmentName *string
-	Changes                        map[string]Change
-}
-
-// Change is the values of one field before and after a change; an absent side is not stored.
-type Change struct {
-	From json.RawMessage `json:"from,omitempty"`
-	To   json.RawMessage `json:"to,omitempty"`
+	Changes                        map[string]change
 }
 
 // window is f with its start filled in: the start of the page cursor, else 7 days before the end (now when open). It is

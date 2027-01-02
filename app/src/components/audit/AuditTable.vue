@@ -10,7 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { AuditEvent } from "@/generated/api/types.gen";
-import { placeOf, sentenceOf, summaryOf } from "@/lib/audit";
+import { placeOf, sentenceOf, summaryOf, type Summary } from "@/lib/audit";
 import { formatDate, hourMinuteOf } from "#shared/format-time";
 
 const props = defineProps<{
@@ -30,13 +30,19 @@ function bandOf(day: string): string {
   return day === formatDate(now.toISOString()) ? "Yesterday" : day;
 }
 
+interface Row {
+  event: AuditEvent;
+  summary: Summary;
+}
+
 const days = computed(() => {
-  const out: { day: string; label: string; events: AuditEvent[] }[] = [];
+  const out: { day: string; label: string; rows: Row[] }[] = [];
   for (const event of props.events) {
     const day = formatDate(event.occurredAt);
+    const row = { event, summary: summaryOf(event) };
     const last = out.at(-1);
-    if (last?.day === day) last.events.push(event);
-    else out.push({ day, label: bandOf(day), events: [event] });
+    if (last?.day === day) last.rows.push(row);
+    else out.push({ day, label: bandOf(day), rows: [row] });
   }
   return out;
 });
@@ -62,7 +68,7 @@ const days = computed(() => {
           >
         </TableRow>
         <TableRow
-          v-for="event in group.events"
+          v-for="{ event, summary } in group.rows"
           :key="event.id"
           class="h-[38px] cursor-pointer outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset aria-[current=true]:bg-accent"
           tabindex="0"
@@ -84,10 +90,9 @@ const days = computed(() => {
           <TableCell class="truncate" :title="sentenceOf(event)"
             >{{ sentenceOf(event) }}
             <span class="text-muted-foreground"
-              >{{ summaryOf(event).label }}
-              <template v-if="summaryOf(event).from !== undefined"
-                ><s>{{ summaryOf(event).from }}</s>
-                {{ summaryOf(event).to }}</template
+              >{{ summary.label }}
+              <template v-if="summary.from !== undefined"
+                ><s>{{ summary.from }}</s> {{ summary.to }}</template
               ></span
             ></TableCell
           >

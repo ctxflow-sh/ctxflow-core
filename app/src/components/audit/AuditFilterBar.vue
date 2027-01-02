@@ -26,14 +26,16 @@ const serviceKeys = useQuery(listServiceKeysOptions());
 const projects = useQuery(listProjectsOptions());
 
 const whoOptions = computed(() => [
-  { value: "", label: "Anyone" },
+  { value: "", label: "Anyone", testid: "audit-filter-who-any" },
   ...(organization.data.value?.members ?? []).map((m) => ({
     value: m.userId,
     label: m.user.email,
+    testid: `audit-filter-who-${m.userId}`,
   })),
   ...(serviceKeys.data.value ?? []).map((k) => ({
     value: k.id,
     label: `${k.name} (service key)`,
+    testid: `audit-filter-who-${k.id}`,
   })),
 ]);
 const whatOptions = [

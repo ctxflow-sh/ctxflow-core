@@ -33,6 +33,15 @@ export function useAuditFilters() {
   const fromDay = computed(() => param("from"));
   const toDay = computed(() => param("to"));
 
+  /** A custom range that ends before it starts: nothing is asked until the days are in order. */
+  const inverted = computed(
+    () =>
+      period.value.id === "custom" &&
+      isDay(fromDay.value) &&
+      isDay(toDay.value) &&
+      fromDay.value > toDay.value,
+  );
+
   /** Writes filters to the URL; an empty value removes the filter. */
   function set(change: Partial<Record<FilterKey, string>>): void {
     const next = Object.entries({ ...route.query, ...change }).filter(
@@ -57,8 +66,6 @@ export function useAuditFilters() {
       };
     const from = fromDay.value;
     const to = toDay.value;
-    // An inverted range is not asked: the days are read once they are in order.
-    if (isDay(from) && isDay(to) && from > to) return {};
     return {
       ...(isDay(from) && { from: fromDateInput(from, "from") }),
       ...(isDay(to) && { to: fromDateInput(to, "to") }),
@@ -94,6 +101,7 @@ export function useAuditFilters() {
     period,
     fromDay,
     toDay,
+    inverted,
     who: computed(() => param("who")),
     what: computed(() => param("what")),
     project: computed(() => param("project")),

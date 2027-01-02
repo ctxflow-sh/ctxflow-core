@@ -66,17 +66,24 @@ const fields = computed(() => Object.entries(props.event.changes));
         </TableRow>
       </TableHeader>
       <TableBody>
-        <TableRow v-for="[field, change] in fields" :key="field">
+        <TableRow
+          v-for="[field, change] in fields"
+          :key="field"
+          :data-testid="`audit-field-${field}`"
+        >
           <TableCell class="whitespace-normal text-muted-foreground">{{
             fieldLabel(field)
           }}</TableCell>
           <TableCell
             class="break-all whitespace-normal text-muted-foreground"
+            :data-testid="`audit-field-${field}-before`"
             >{{ valueText(change.from) }}</TableCell
           >
-          <TableCell class="break-all whitespace-normal">{{
-            valueText(change.to)
-          }}</TableCell>
+          <TableCell
+            class="break-all whitespace-normal"
+            :data-testid="`audit-field-${field}-after`"
+            >{{ valueText(change.to) }}</TableCell
+          >
         </TableRow>
       </TableBody>
     </Table>

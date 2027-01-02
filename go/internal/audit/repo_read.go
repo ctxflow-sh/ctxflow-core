@@ -105,7 +105,7 @@ func readEntries(ctx context.Context, tx db.TenantTx, f Filter, after position, 
 	return out, nil
 }
 
-// readNames is the current name of each project and environment that rows name and that still exists, by id.
+// readNames is the current name of each project and environment that rows name and that is not purged, by id.
 func readNames(ctx context.Context, tx db.TenantTx, rows []eventRow) (map[string]string, error) {
 	p := CurrentNamesParams{TenantID: tx.TenantID(), ProjectIds: []string{}, EnvironmentIds: []string{}}
 	for _, r := range rows {
@@ -130,7 +130,7 @@ func readNames(ctx context.Context, tx db.TenantTx, rows []eventRow) (map[string
 	return names, nil
 }
 
-// nameOf is the name of id in names, nil for no id and for one that is gone.
+// nameOf is the name of id in names, nil for no id and for one that is purged.
 func nameOf(names map[string]string, id *string) *string {
 	if id == nil {
 		return nil

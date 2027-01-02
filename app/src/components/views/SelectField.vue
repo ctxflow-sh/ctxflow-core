@@ -20,6 +20,8 @@ interface SelectFieldOption {
   value: string;
   label: string;
   disabled?: boolean;
+  /** `data-testid` of the option. */
+  testid?: string;
 }
 
 /** Stands for the empty option value inside the select. */
@@ -84,6 +86,7 @@ const inner = computed({
           :key="o.value"
           :value="o.value === '' ? EMPTY : o.value"
           :disabled="o.disabled"
+          :data-testid="o.testid"
           >{{ o.label }}</SelectItem
         >
       </SelectContent>

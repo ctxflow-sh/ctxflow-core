@@ -137,8 +137,23 @@ export function valueText(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** The secret fields of each target type: the server never stores their values. */
+const SECRET_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  organization: ["logo"],
+  api_key: ["secret"],
+  service_key: ["secret"],
+  personal_token: ["secret"],
+  alert_channel: ["url", "signingSecret"],
+  llm_connection: ["apiKey"],
+};
+
 /** The server stores `changed` for a secret, on each side it had a value: never the value itself. */
-function isSecret(change: AuditChange): boolean {
+function isSecret(
+  targetType: string,
+  field: string,
+  change: AuditChange,
+): boolean {
+  if (SECRET_FIELDS[targetType]?.includes(field) !== true) return false;
   const hidden = (v: unknown) => v === undefined || v === "changed";
   return hidden(change.from) && hidden(change.to);
 }
@@ -163,7 +178,9 @@ export function summaryOf(event: AuditEvent): Summary {
     const role = event.changes.role?.to;
     return { label: role === undefined ? "" : `as ${valueText(role)}` };
   }
-  const secrets = entries.filter(([, c]) => isSecret(c));
+  const secrets = entries.filter(([field, c]) =>
+    isSecret(event.targetType, field, c),
+  );
   // A rotation also changes the id and prefix of the key: the secret is what matters.
   const rotated = event.action.endsWith("rotated");
   const differs = entries.filter(

@@ -39,7 +39,7 @@ type auditActor struct {
 	Label *string `json:"label" nullable:"true"`
 }
 
-// auditChange is a Change on the wire: a side that is null is a field that was unset.
+// auditChange is a stored change on the wire: a side that is null is a field that was unset.
 type auditChange struct {
 	From api.AnyValue `json:"from,omitempty"`
 	To   api.AnyValue `json:"to,omitempty"`
