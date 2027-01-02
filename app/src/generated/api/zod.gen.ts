@@ -2840,8 +2840,8 @@ export const zAuditActor = z.object({
 });
 
 export const zAuditChange = z.object({
-    from: z.unknown().optional(),
-    to: z.unknown().optional()
+    from: z.unknown().nullish(),
+    to: z.unknown().nullish()
 });
 
 export const zAuditEvent = z.object({

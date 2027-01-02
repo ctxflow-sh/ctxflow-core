@@ -39,19 +39,25 @@ type auditActor struct {
 	Label *string `json:"label" nullable:"true"`
 }
 
+// auditChange is a Change on the wire: a side that is null is a field that was unset.
+type auditChange struct {
+	From api.AnyValue `json:"from,omitempty"`
+	To   api.AnyValue `json:"to,omitempty"`
+}
+
 type auditEvent struct {
-	ID              string            `json:"id"`
-	OccurredAt      string            `json:"occurredAt" format:"date-time"`
-	Actor           auditActor        `json:"actor"`
-	Action          string            `json:"action"`
-	TargetType      string            `json:"targetType"`
-	TargetID        string            `json:"targetId"`
-	TargetLabel     *string           `json:"targetLabel" nullable:"true"`
-	ProjectID       *string           `json:"projectId" nullable:"true"`
-	ProjectName     *string           `json:"projectName" nullable:"true"`
-	EnvironmentID   *string           `json:"environmentId" nullable:"true"`
-	EnvironmentName *string           `json:"environmentName" nullable:"true"`
-	Changes         map[string]Change `json:"changes"`
+	ID              string                 `json:"id"`
+	OccurredAt      string                 `json:"occurredAt" format:"date-time"`
+	Actor           auditActor             `json:"actor"`
+	Action          string                 `json:"action"`
+	TargetType      string                 `json:"targetType"`
+	TargetID        string                 `json:"targetId"`
+	TargetLabel     *string                `json:"targetLabel" nullable:"true"`
+	ProjectID       *string                `json:"projectId" nullable:"true"`
+	ProjectName     *string                `json:"projectName" nullable:"true"`
+	EnvironmentID   *string                `json:"environmentId" nullable:"true"`
+	EnvironmentName *string                `json:"environmentName" nullable:"true"`
+	Changes         map[string]auditChange `json:"changes"`
 }
 
 type auditEventPage struct {
@@ -60,12 +66,16 @@ type auditEventPage struct {
 }
 
 func toEvent(e Entry) auditEvent {
+	changes := make(map[string]auditChange, len(e.Changes))
+	for field, c := range e.Changes {
+		changes[field] = auditChange{From: api.AnyValue(c.From), To: api.AnyValue(c.To)}
+	}
 	return auditEvent{
 		ID: e.ID, OccurredAt: wire.ISO(e.OccurredAt),
 		Actor:  auditActor{Kind: e.ActorKind, ID: e.ActorID, Label: e.ActorLabel},
 		Action: e.Action, TargetType: e.TargetType, TargetID: e.TargetID, TargetLabel: e.TargetLabel,
 		ProjectID: e.ProjectID, ProjectName: e.ProjectName,
-		EnvironmentID: e.EnvironmentID, EnvironmentName: e.EnvironmentName, Changes: e.Changes,
+		EnvironmentID: e.EnvironmentID, EnvironmentName: e.EnvironmentName, Changes: changes,
 	}
 }
 

@@ -12787,8 +12787,22 @@
       },
       "AuditChange": {
         "properties": {
-          "from": {},
-          "to": {}
+          "from": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "type": "object"
       },

@@ -2669,8 +2669,8 @@ export type AuditActor = {
 };
 
 export type AuditChange = {
-    from?: unknown;
-    to?: unknown;
+    from?: unknown | null;
+    to?: unknown | null;
 };
 
 export type AuditEvent = {

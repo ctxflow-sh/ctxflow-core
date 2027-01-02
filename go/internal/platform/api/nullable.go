@@ -51,6 +51,17 @@ func (Nullable[T]) Schema(r huma.Registry) *huma.Schema {
 	}}
 }
 
+// AnyValue is any JSON value on the wire, null included. An empty value is left out by `omitempty`.
+type AnyValue json.RawMessage
+
+// MarshalJSON writes the value as it is.
+func (v AnyValue) MarshalJSON() ([]byte, error) { return json.RawMessage(v).MarshalJSON() }
+
+// Schema is any value or null: some validators read an empty schema alone as "not null".
+func (AnyValue) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{AnyOf: []*huma.Schema{{}, {Type: huma.TypeNull}}}
+}
+
 // Either is a value of one of two types on the wire: the document says "A or B". Set A or B; the one that is set is
 // written (A first). Neither set is JSON null.
 type Either[A, B any] struct {
