@@ -1,6 +1,6 @@
 # Configuration reference
 
-The environment variables of the server, its runtime limits, sign-in and the background sweeps.
+The environment variables of the server, its runtime limits, sign-in, the background sweeps and the delivery of alert messages.
 
 ## Configuration
 
@@ -136,3 +136,9 @@ Activity starts them. A request with a session or a credential that resolves (a 
 Alert messages are part of it too: with `CTXFLOW_AUTH_SECRET` the command sends the due ones, with `CTXFLOW_BASE_URL` (their links), the mail settings and `CTXFLOW_ALLOW_PRIVATE_WEBHOOKS` as the server has them.
 
 "Delete now" does not wait for the interval: it starts `purge:sweep` at once. If that fails, the next claimed run picks the work up. A sweep can run late, or not at all while nobody uses the instance, so the readers apply retention themselves: see [Text](internals.md#text) and [Evidence ledger](internals.md#evidence-ledger). The jobs can also be run by hand with `ctxflow sweep [job...]`. Evaluator runs are part of it: with `CTXFLOW_AUTH_SECRET` (the same value as the server, which opens the model key) and `CTXFLOW_ALLOW_PRIVATE_MODEL_ENDPOINTS` as the server has it, each command takes one step of a run, a few turns, so with `CTXFLOW_JOBS=off` a run advances at the pace of the scheduler. Without the secret the command leaves the runs as they are. With another secret it leaves their turns as they are, but moves their next step 60 s later. The details (locks, the in-process rules) are in [go/ARCHITECTURE.md](../go/ARCHITECTURE.md), Background work.
+
+## Alert delivery
+
+An alert message (email, Slack or webhook) is a row of `alert_delivery`, written with the episode and sent after the commit. Its body is fixed when it is written: a retry sends the same bytes, with a new `webhook-timestamp` and signature. The sender gives each attempt 30 s. A 2xx answer sends it. A 429, a 5xx, a timeout, a failed connection or an address the egress policy refuses is tried again after 1 min, 5 min, 30 min, 2 h and 6 h (6 attempts), then it is `failed`. Any other status (a 3xx is not followed) fails at once. A channel never gets an older message of an episode after a newer one: a firing message still pending when the episode ends, or when a newer message of the episode to the same channel exists, is closed as `superseded`, and one waits while an older one is being sent.
+
+What a receiver gets (the Standard Webhooks signature, the payload of `alert.firing`, `alert.resolved` and `alert.test`, the units) is in the public docs: [Alerts](https://docs.ctxflow.sh/product/alerts/).
