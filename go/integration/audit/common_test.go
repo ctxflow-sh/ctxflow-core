@@ -145,7 +145,7 @@ type diff struct{ from, to any }
 
 // want is what a row must say. An empty project or env is NULL. targets lists the accepted target ids; none means any
 // id that is not empty. labels lists the accepted human names of the target at the time (a rename accepts both); none
-// means the label is not asserted. secrets are the fields that must read "changed".
+// means the label is not asserted. secrets are the fields whose values must read "changed".
 type want struct {
 	action       string
 	actor        actor
@@ -184,20 +184,25 @@ func check(t *testing.T, tenantID string, e event, w want) {
 	assertChanged(t, e, w.secrets...)
 }
 
-// assertChanged checks that each of these fields of a row, secret or never stored, is the string "changed".
+// assertChanged checks that each of these fields, secret or never stored, changed without its value: every side of its
+// {"from","to"} entry is "changed". A create has "to"; any other action of these fields has both.
 func assertChanged(t *testing.T, e event, fields ...string) {
 	t.Helper()
 	changes := map[string]any{}
 	harness.DecodeJSON(t, e.Changes, &changes)
+	want := map[string]any{"from": "changed", "to": "changed"}
+	if strings.HasSuffix(e.Action, ".created") {
+		delete(want, "from")
+	}
 	for _, field := range fields {
-		if changes[field] != "changed" {
-			t.Errorf("%s: field %s of changes %s is not \"changed\"", e.Action, field, e.Changes)
+		if !reflect.DeepEqual(changes[field], any(want)) {
+			t.Errorf("%s: field %s of changes %s, want %v", e.Action, field, e.Changes, want)
 		}
 	}
 }
 
 // checkChanges: changes holds {"field": {"from": x, "to": y}} for the changed fields only; a create has only "to", a
-// delete only "from"; a secret is the string "changed".
+// delete only "from"; the values of a secret read "changed".
 func checkChanges(t *testing.T, w want, text string) {
 	t.Helper()
 	changes := map[string]any{}
