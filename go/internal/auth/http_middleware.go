@@ -4,10 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/weburl"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
@@ -101,7 +102,7 @@ func (w *extrasWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // Middleware guards a handler with the origin check for requests that use a cookie (see CSRF) and
 // lets the Authenticator set response headers. It wraps the whole server, outside the API.
 func Middleware(cfg Config, next http.Handler) http.Handler {
-	origin, _ := OriginOf(cfg.BaseURL)
+	origin, _ := weburl.Origin(cfg.BaseURL)
 	guarded := csrf(origin, authEdge(cfg, origin, next))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e := &extras{}
@@ -163,7 +164,7 @@ func fromOrigin(r *http.Request, appOrigin string) bool {
 	if sender, ok := r.Header["Origin"]; ok {
 		return sender[0] == appOrigin
 	}
-	sender, ok := OriginOf(r.Header.Get("Referer"))
+	sender, ok := weburl.Origin(r.Header.Get("Referer"))
 	return ok && sender == appOrigin
 }
 
@@ -181,28 +182,6 @@ func refuse(w http.ResponseWriter, status int, code, message string) {
 		Status  int    `json:"status"`
 		Message string `json:"message"`
 	}{false, code, status, message})
-}
-
-// OriginOf returns the origin of an absolute http(s) URL, or false when it is not one.
-func OriginOf(raw string) (string, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return "", false
-	}
-	return OriginText(u), true
-}
-
-// OriginText is scheme://host[:port] of a parsed address: lowercase host, without the default port.
-func OriginText(u *url.URL) string {
-	host := strings.ToLower(u.Hostname())
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	port := u.Port()
-	if port == "" || (port == "80" && u.Scheme == "http") || (port == "443" && u.Scheme == "https") {
-		return u.Scheme + "://" + host
-	}
-	return u.Scheme + "://" + host + ":" + port
 }
 
 // authEdge guards /api/auth/* and /api/v1/auth/*: the rate limit, and the origin check of a mutating
@@ -262,7 +241,7 @@ func checkOrigin(r *http.Request, appOrigin string) *FailureError {
 	if sender == "" || sender == "null" {
 		return failure(http.StatusForbidden, "MISSING_OR_NULL_ORIGIN", "Missing or null Origin")
 	}
-	if got, ok := OriginOf(sender); !ok || got != appOrigin {
+	if got, ok := weburl.Origin(sender); !ok || got != appOrigin {
 		return failure(http.StatusForbidden, "INVALID_ORIGIN", "Invalid origin")
 	}
 	return nil

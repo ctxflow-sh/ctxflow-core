@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/weburl"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -58,9 +60,9 @@ func (s *SignIn) resolveStart(ctx context.Context, in *signInInput) (license.Org
 		err = apierr.NewInvalid("Invalid email address", "email")
 	case body.CallbackURL == "":
 		err = apierr.NewInvalid("Must be an address of the app", "callbackURL")
-	case !auth.TrustedURL(body.CallbackURL, s.cfg.BaseURL):
+	case !weburl.Local(body.CallbackURL, s.cfg.BaseURL):
 		err = apierr.New(apierr.InvalidCallbackURL, "")
-	case body.ErrorCallbackURL != "" && !auth.TrustedURL(body.ErrorCallbackURL, s.cfg.BaseURL):
+	case body.ErrorCallbackURL != "" && !weburl.Local(body.ErrorCallbackURL, s.cfg.BaseURL):
 		err = apierr.New(apierr.InvalidErrorCallbackURL, "")
 	}
 	if err != nil {
@@ -107,25 +109,20 @@ func (s *SignIn) readCallback(r *http.Request) (license.Organization, callback, 
 }
 
 // finish signs the person in and sends the browser to the app.
-func (s *SignIn) finish(w http.ResponseWriter, r *http.Request, org license.Organization, c callback) {
+func (s *SignIn) finish(w http.ResponseWriter, r *http.Request, org license.Organization, c callback) error {
 	from := auth.ClientInfo{IP: auth.ClientIP(r, s.cfg.TrustedIPHeader), UserAgent: r.Header.Get("User-Agent")}
 	names := auth.CookieNamesFor(s.cfg.BaseURL)
 	session, err := s.Complete(r.Context(), org, c.state, c.code, from)
 	if err != nil {
-		location := s.refuse(r, org, c, err)
-		if location == "" {
-			api.WriteError(w, api.ErrorBody{Status: http.StatusInternalServerError, Message: "Internal server error"})
-			return
-		}
-		w.Header().Add("Set-Cookie", names.ClearStateCookie(stateCookie))
-		redirectTo(w, location)
-		return
+		return err
 	}
 	w.Header().Add("Set-Cookie", names.ClearStateCookie(stateCookie))
 	for _, line := range names.SessionCookies(s.cfg.AuthSecret, session.Token, false) {
 		w.Header().Add("Set-Cookie", line)
 	}
-	redirectTo(w, c.state.CallbackURL)
+	w.Header().Set("Location", c.state.CallbackURL)
+	w.WriteHeader(http.StatusFound)
+	return nil
 }
 
 // refuse is where the browser goes back to with the code of the refusal; empty for anything that is not one, which is
@@ -148,15 +145,10 @@ func (s *SignIn) refuse(r *http.Request, org license.Organization, c callback, e
 	}
 	location := auth.WithError(target, code)
 	// Adding the code encodes the query again, and a path with an encoded slash is not one of the app.
-	if strings.HasPrefix(location, "/") && !auth.TrustedURL(location, s.cfg.BaseURL) {
+	if strings.HasPrefix(location, "/") && !weburl.Local(location, s.cfg.BaseURL) {
 		location = s.cfg.BaseURL + location
 	}
 	return location
-}
-
-func redirectTo(w http.ResponseWriter, location string) {
-	w.Header().Set("Location", location)
-	w.WriteHeader(http.StatusFound)
 }
 
 // RegisterSignIn declares the start and the callback of the sign-in on a, behind the license gate of the organization

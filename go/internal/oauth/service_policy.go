@@ -17,7 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/weburl"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/egress"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
@@ -565,7 +566,7 @@ func originText(raw string) string {
 }
 
 // originOf is scheme://host[:port] of an address, lowercase, without the default port.
-func originOf(u *url.URL) string { return auth.OriginText(u) }
+func originOf(u *url.URL) string { return weburl.OriginText(u) }
 
 // ParseCIMDDocument validates the client metadata document published at clientID with the profile mcp-2026-07-28, in a
 // fixed order and with fixed messages, and then the redirect addresses and the keys as a client is registered.
