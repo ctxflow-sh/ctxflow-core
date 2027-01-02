@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 /** How the audit log reads: one sentence per change, its short diff, and the filters of the list. */
 import type {
   AuditChange,

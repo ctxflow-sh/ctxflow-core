@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: LicenseRef-ctxflow-SUL -->
 <script setup lang="ts">
 /** Who changed what in the organization and its projects, for owners and admins. */
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
@@ -7,16 +8,16 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import FeatureGate from "@/components/app/FeatureGate.vue";
-import AuditDetail from "@/components/audit/AuditDetail.vue";
-import AuditFilterBar from "@/components/audit/AuditFilterBar.vue";
-import AuditTable from "@/components/audit/AuditTable.vue";
+import AuditDetail from "@/components/audit/AuditDetail.ee.vue";
+import AuditFilterBar from "@/components/audit/AuditFilterBar.ee.vue";
+import AuditTable from "@/components/audit/AuditTable.ee.vue";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import SplitView from "@/components/views/SplitView.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAuditFilters } from "@/composables/useAuditFilters";
+import { useAuditFilters } from "@/composables/useAuditFilters.ee";
 import { useEntitlements } from "@/composables/useEntitlements";
 import { useFullOrganization } from "@/composables/useFullOrganization";
 import { useKeysetPager } from "@/composables/useKeysetPager";

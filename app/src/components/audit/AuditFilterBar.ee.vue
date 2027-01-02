@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: LicenseRef-ctxflow-SUL -->
 <script setup lang="ts">
 /** The filters of the audit log: period, who, what, project and item. */
 import { useQuery } from "@tanstack/vue-query";
@@ -11,13 +12,13 @@ import { Label } from "@/components/ui/label";
 import {
   AUDIT_PERIODS,
   type AuditFilters,
-} from "@/composables/useAuditFilters";
+} from "@/composables/useAuditFilters.ee";
 import { useFullOrganization } from "@/composables/useFullOrganization";
 import {
   listProjectsOptions,
   listServiceKeysOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import { AUDIT_GROUPS } from "@/lib/audit";
+import { AUDIT_GROUPS } from "@/lib/audit.ee";
 
 const props = defineProps<{ filters: AuditFilters }>();
 

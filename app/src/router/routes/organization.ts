@@ -14,7 +14,7 @@ export const organizationRoutes: RouteRecordRaw[] = [
   },
   {
     path: "/organization/audit",
-    component: () => import("@/pages/AuditLogPage.vue"),
+    component: () => import("@/pages/AuditLogPage.ee.vue"),
     meta: { layout: "default" },
   },
   {

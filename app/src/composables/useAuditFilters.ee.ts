@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useQueryParam } from "@/composables/useQueryParam";
 import type { ListAuditEventsData } from "@/generated/api/types.gen";
-import { AUDIT_GROUPS } from "@/lib/audit";
+import { AUDIT_GROUPS } from "@/lib/audit.ee";
 import { fromDateInput, isDay } from "@/lib/range";
 
 export const AUDIT_PERIODS = [

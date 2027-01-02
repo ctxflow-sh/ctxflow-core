@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: LicenseRef-ctxflow-SUL -->
 <script setup lang="ts">
 /** One change of the audit log: what, when, who, where and each field before and after. */
 import { computed } from "vue";
@@ -16,7 +17,7 @@ import {
   placeOf,
   sentenceOf,
   valueText,
-} from "@/lib/audit";
+} from "@/lib/audit.ee";
 
 const props = defineProps<{
   event: AuditEvent;

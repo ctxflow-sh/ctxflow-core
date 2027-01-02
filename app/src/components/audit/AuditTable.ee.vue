@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: LicenseRef-ctxflow-SUL -->
 <script setup lang="ts">
 /** The changes of a page, newest first, under a band per day. */
 import { computed } from "vue";
@@ -10,7 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { AuditEvent } from "@/generated/api/types.gen";
-import { placeOf, sentenceOf, summaryOf, type Summary } from "@/lib/audit";
+import { placeOf, sentenceOf, summaryOf, type Summary } from "@/lib/audit.ee";
 import { formatDate, hourMinuteOf } from "#shared/format-time";
 
 const props = defineProps<{
