@@ -86,11 +86,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 		return StoredPrice{}, err
 	}
 	createdBy := c.AuditRef()
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return StoredPrice{}, err
-	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		n, err := lockRoom(ctx, tx, c.TenantID, projectID)
 		if err != nil {
 			return err
@@ -119,15 +115,7 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 	if err != nil {
 		return StoredPrice{}, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return StoredPrice{}, err
-	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
-		before, err := holdPrice(ctx, tx, c.TenantID, projectID, id)
-		if err != nil {
-			return err
-		}
+	err = s.onPrice(ctx, c, projectID, id, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before StoredPrice) (err error) {
 		out, err = update(ctx, tx, UpdatePriceParams{
 			TenantID: c.TenantID, ProjectID: projectID, ID: id, Provider: p.Provider, Model: p.Model,
 			ValidFrom: p.ValidFrom, InputUsd: p.Rates.Input.String(), OutputUsd: p.Rates.Output.String(),
@@ -145,21 +133,26 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 
 // Delete removes a price.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return err
-	}
-	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
-		before, err := holdPrice(ctx, tx, c.TenantID, projectID, id)
-		if err != nil {
-			return err
-		}
+	return s.onPrice(ctx, c, projectID, id, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before StoredPrice) (err error) {
 		if err := remove(ctx, tx, c.TenantID, projectID, id); err != nil {
 			return err
 		}
 		e := priceEvent(audit.ModelPriceDeleted, projectID, before)
 		e.Before = priceFields(before)
 		return rec.Record(ctx, tx, e)
+	})
+}
+
+// onPrice runs change on a price of the project, locked, with the recorder of the organization.
+func (s *Service) onPrice(ctx context.Context, c tenant.Context, projectID, id string,
+	change func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before StoredPrice) error,
+) error {
+	return audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
+		before, err := holdPrice(ctx, tx, c.TenantID, projectID, id)
+		if err != nil {
+			return err
+		}
+		return change(ctx, tx, rec, before)
 	})
 }
 

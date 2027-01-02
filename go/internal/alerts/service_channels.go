@@ -135,11 +135,7 @@ func (s *Service) CreateChannel(ctx context.Context, c tenant.Context, projectID
 			return out, "", err
 		}
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Channel{}, "", err
-	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		if err := admitNew(ctx, tx, c.TenantID, projectID, n.Type, recipients); err != nil {
 			return err
 		}
@@ -304,11 +300,7 @@ func (s *Service) UpdateChannel(ctx context.Context, c tenant.Context, projectID
 func (s *Service) rewrite(ctx context.Context, c tenant.Context, projectID, id string, did audit.Event,
 	change func(context.Context, db.TenantTx, AlertChannel) (UpdateChannelParams, error),
 ) (out Channel, err error) {
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return out, err
-	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		row, err := holdChannel(ctx, tx, LockChannelParams{TenantID: c.TenantID, ProjectID: projectID, ID: id})
 		if err != nil {
 			return err
@@ -394,11 +386,7 @@ func (p preparedPatch) over(row AlertChannel) UpdateChannelParams {
 
 // DeleteChannel removes a channel, from its rules too, with its deliveries.
 func (s *Service) DeleteChannel(ctx context.Context, c tenant.Context, projectID, id string) error {
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return err
-	}
-	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	return audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		before, err := s.channel(ctx, tx, c.TenantID, projectID, id)
 		if err != nil {
 			return err

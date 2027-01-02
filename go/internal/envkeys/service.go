@@ -83,11 +83,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 		return Created{}, err
 	}
 	sc := scope{c.TenantID, projectID, environmentID}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Created{}, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		if err := assertEnvironment(ctx, tx, sc); err != nil {
 			return err
 		}
@@ -103,12 +99,8 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 
 // Revoke revokes an active key: it stops resolving at once. NOT_FOUND when there is none.
 func (s *Service) Revoke(ctx context.Context, c tenant.Context, projectID, environmentID, keyID string) (out Key, err error) {
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Key{}, err
-	}
 	sc := scope{c.TenantID, projectID, environmentID}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		if out, err = markRevoked(ctx, tx, sc, keyID); err != nil {
 			return err
 		}
@@ -127,11 +119,7 @@ func (s *Service) Rotate(ctx context.Context, c tenant.Context, projectID, envir
 		return Created{}, err
 	}
 	sc := scope{c.TenantID, projectID, environmentID}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Created{}, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		if err := lockRotating(ctx, tx, sc, keyID); err != nil {
 			return err
 		}

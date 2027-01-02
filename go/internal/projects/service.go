@@ -103,11 +103,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, name, kind strin
 	if err != nil {
 		return Project{}, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Project{}, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), db.Options{}, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		out, err = s.createIn(ctx, tx, c.TenantID, limits.Effective(ent.Limits), newProject{name: name, slug: slug, kind: kind})
 		if err != nil {
 			return err
@@ -163,11 +159,7 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, name 
 	if err != nil {
 		return Project{}, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Project{}, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		before, err := hold(ctx, tx, c.TenantID, projectID)
 		if err != nil {
 			return err
@@ -196,11 +188,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	if err != nil {
 		return out, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return out, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		// 404 for a missing project comes before the limit check.
 		before, err := hold(ctx, tx, c.TenantID, projectID)
 		if err != nil {

@@ -104,15 +104,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 	if len(roles) > 1 {
 		return Member{}, errOneRole
 	}
-	org := orgOf(c, in.OrganizationID)
-	if org == "" {
-		return Member{}, errNoActive
-	}
-	return runAudited(ctx, s, org, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (Member, error) {
-		id, self, err := callerMember(ctx, tx, c, in.OrganizationID)
-		if err != nil {
-			return Member{}, err
-		}
+	return runAsMember(ctx, s, c, in.OrganizationID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, id string, self MemberUser) (Member, error) {
 		target, err := s.roleTarget(ctx, tx, self, in.MemberID, id)
 		if err != nil {
 			return Member{}, err
@@ -188,15 +180,7 @@ func (s *Service) checkRoleChange(ctx context.Context, tx db.Handle, organizatio
 
 // RemoveMember removes a member (by member id or email) from an organization; their OAuth grants there go with it.
 func (s *Service) RemoveMember(ctx context.Context, c Caller, organizationID, idOrEmail string) (Member, error) {
-	org := orgOf(c, organizationID)
-	if org == "" {
-		return Member{}, errNoActive
-	}
-	return runAudited(ctx, s, org, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (Member, error) {
-		id, self, err := callerMember(ctx, tx, c, organizationID)
-		if err != nil {
-			return Member{}, err
-		}
+	return runAsMember(ctx, s, c, organizationID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, id string, self MemberUser) (Member, error) {
 		target, err := s.removeTarget(ctx, tx, id, idOrEmail)
 		if err != nil {
 			return Member{}, err

@@ -80,11 +80,7 @@ func (s *Service) sweepReport(ctx context.Context) (json.RawMessage, error) {
 // is missing or already deleted is a 404. Deleting a project marks every environment under it, so each one is purged on
 // its own schedule and nothing of them is readable meanwhile.
 func (s *Service) MarkDeleted(ctx context.Context, scope Scope, t Target, requestedBy string) (out MarkedDeleted, err error) {
-	rec, err := s.trail.For(ctx, t.TenantID, audit.ActorFromRef(requestedBy))
-	if err != nil {
-		return out, err
-	}
-	err = db.WithTenant(ctx, s.pool, t.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, t.TenantID, audit.ActorFromRef(requestedBy), db.Options{}, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		// The name is read before the mark hides the target.
 		name, err := targetName(ctx, tx, scope, t)
 		if err != nil {
@@ -106,23 +102,33 @@ func (s *Service) MarkDeleted(ctx context.Context, scope Scope, t Target, reques
 // Restore undoes a delete in its grace period (the mark, the revoked keys, a "cancelled" audit row). 404 when it is
 // not pending, 409 when the purge started or the parent is deleted. The caller checks the role.
 func (s *Service) Restore(ctx context.Context, scope Scope, t Target, cancelledBy string) error {
-	rec, err := s.trail.For(ctx, t.TenantID, audit.ActorFromRef(cancelledBy))
-	if err != nil {
-		return err
-	}
-	return db.WithTenant(ctx, s.pool, t.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		name, err := pendingName(ctx, tx, scope, t)
+	return s.onPending(ctx, t, cancelledBy, pendingStep{scope, restored, readCancel, assertRestored})
+}
+
+// pendingStep is what a caller does to a pending deletion: move changes it and answers a status that check judges.
+type pendingStep struct {
+	scope Scope
+	kind  deletion
+	move  func(context.Context, db.TenantTx, Scope, Target, string) (string, error)
+	check func(Scope, string) error
+}
+
+// onPending takes a step on a pending deletion and records it.
+func (s *Service) onPending(ctx context.Context, t Target, by string, step pendingStep) error {
+	return audit.InTenant(ctx, s.trail, s.pool, t.TenantID, audit.ActorFromRef(by), db.Options{}, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
+		// The name is read before the step can hide the target.
+		name, err := pendingName(ctx, tx, step.scope, t)
 		if err != nil {
 			return err
 		}
-		status, err := readCancel(ctx, tx, scope, t, cancelledBy)
+		status, err := step.move(ctx, tx, step.scope, t, by)
 		if err != nil {
 			return err
 		}
-		if err := assertRestored(scope, status); err != nil {
+		if err := step.check(step.scope, status); err != nil {
 			return err
 		}
-		return rec.Record(ctx, tx, eventOf(restored, scope, t, name))
+		return rec.Record(ctx, tx, eventOf(step.kind, step.scope, t, name))
 	})
 }
 
@@ -130,25 +136,7 @@ func (s *Service) Restore(ctx context.Context, scope Scope, t Target, cancelledB
 // the sweep. It cannot be undone: a restore answers 409 afterwards. 404 when it is not pending, 409 when the parent is
 // deleted too. The caller checks the role.
 func (s *Service) PurgeNow(ctx context.Context, scope Scope, t Target, expeditedBy string) error {
-	rec, err := s.trail.For(ctx, t.TenantID, audit.ActorFromRef(expeditedBy))
-	if err != nil {
-		return err
-	}
-	err = db.WithTenant(ctx, s.pool, t.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		name, err := pendingName(ctx, tx, scope, t)
-		if err != nil {
-			return err
-		}
-		status, err := readExpedite(ctx, tx, scope, t, expeditedBy)
-		if err != nil {
-			return err
-		}
-		if err := assertExpedited(scope, status); err != nil {
-			return err
-		}
-		return rec.Record(ctx, tx, eventOf(purgeSoon, scope, t, name))
-	})
-	if err != nil {
+	if err := s.onPending(ctx, t, expeditedBy, pendingStep{scope, purgeSoon, readExpedite, assertExpedited}); err != nil {
 		return err
 	}
 	s.kick.start()

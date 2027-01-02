@@ -163,7 +163,7 @@ type FieldPatch struct {
 }
 
 // UpdateField changes the description, the position or the annotatable flag of a field.
-func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, configID string, patch FieldPatch) (out ScoreConfig, err error) {
+func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, configID string, patch FieldPatch) (ScoreConfig, error) {
 	if patch.Description == nil && patch.Position == nil && patch.Annotatable == nil {
 		return ScoreConfig{}, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: nothingToChange}})
 	}
@@ -174,67 +174,52 @@ func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, 
 		trimmed := strings.TrimSpace(*patch.Description)
 		patch.Description = &trimmed
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return ScoreConfig{}, err
-	}
-	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
-		before, err := hold(ctx, tx, c.TenantID, projectID, configID)
-		if err != nil {
-			return err
-		}
-		out, err = update(ctx, tx, UpdateScoreConfigParams{
+	return s.changeField(ctx, c, projectID, configID, audit.ScoreFieldUpdated, func(ctx context.Context, tx db.TenantTx, _ ScoreConfig) (ScoreConfig, error) {
+		return update(ctx, tx, UpdateScoreConfigParams{
 			TenantID: c.TenantID, ProjectID: projectID, ID: configID,
 			Description: patch.Description, Position: wire.Int32Ptr(patch.Position), Annotatable: patch.Annotatable,
 		})
-		if err != nil {
-			return err
-		}
-		return recordChange(ctx, tx, rec, audit.ScoreFieldUpdated, before, out)
 	})
-	return out, err
 }
 
 // ArchiveField removes a field from the project; its scores and its name stay.
-func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return ScoreConfig{}, err
-	}
-	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
-		before, err := hold(ctx, tx, c.TenantID, projectID, configID)
-		if err != nil {
-			return err
-		}
-		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID, Archived: true})
-		if err != nil {
-			return err
-		}
-		return recordChange(ctx, tx, rec, audit.ScoreFieldArchived, before, out)
+func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID, configID string) (ScoreConfig, error) {
+	return s.changeField(ctx, c, projectID, configID, audit.ScoreFieldArchived, func(ctx context.Context, tx db.TenantTx, _ ScoreConfig) (ScoreConfig, error) {
+		return setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID, Archived: true})
 	})
-	return out, err
 }
 
 // RestoreField brings an archived field back; it counts against the limit again. An active field stays as it is.
-func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
+func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID, configID string) (ScoreConfig, error) {
 	effective, err := s.FieldLimits(ctx, c.TenantID)
 	if err != nil {
 		return ScoreConfig{}, err
 	}
+	// The lock of changeField comes first: the field it read cannot be restored by another request before the count.
+	return s.changeField(ctx, c, projectID, configID, audit.ScoreFieldRestored, func(ctx context.Context, tx db.TenantTx, before ScoreConfig) (ScoreConfig, error) {
+		return s.unarchive(ctx, tx, effective, before)
+	})
+}
+
+// changeField applies change to a field, under the lock of the fields of the project, and records it as action.
+func (s *Service) changeField(ctx context.Context, c tenant.Context, projectID, configID string, action audit.Action,
+	change func(ctx context.Context, tx db.TenantTx, before ScoreConfig) (ScoreConfig, error),
+) (out ScoreConfig, err error) {
 	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
 	if err != nil {
 		return ScoreConfig{}, err
 	}
 	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
-		// The lock comes first: the field read here cannot be restored by another request before the count.
 		before, err := hold(ctx, tx, c.TenantID, projectID, configID)
 		if err != nil {
 			return err
 		}
-		if out, err = s.unarchive(ctx, tx, effective, before); err != nil {
+		if out, err = change(ctx, tx, before); err != nil {
 			return err
 		}
-		return recordChange(ctx, tx, rec, audit.ScoreFieldRestored, before, out)
+		e := fieldEvent(action, out)
+		e.Before, e.After = scoreFieldFields(before), scoreFieldFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -252,13 +237,6 @@ func (s *Service) unarchive(ctx context.Context, tx db.TenantTx, effective limit
 
 func fieldEvent(action audit.Action, f ScoreConfig) audit.Event {
 	return audit.Event{Action: action, ProjectID: f.ProjectID, TargetID: f.ID, TargetLabel: f.Name}
-}
-
-// recordChange records what an action did to a field.
-func recordChange(ctx context.Context, tx db.TenantTx, rec audit.Recorder, action audit.Action, before, after ScoreConfig) error {
-	e := fieldEvent(action, after)
-	e.Before, e.After = scoreFieldFields(before), scoreFieldFields(after)
-	return rec.Record(ctx, tx, e)
 }
 
 // scoreFieldFields is what the audit trail holds of a score field.

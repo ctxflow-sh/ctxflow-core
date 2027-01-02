@@ -101,11 +101,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, name 
 	if err != nil {
 		return Environment{}, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Environment{}, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		if err := assertProjectLive(ctx, tx, c.TenantID, projectID, true); err != nil {
 			return err
 		}
@@ -129,15 +125,7 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, envir
 	if err != nil {
 		return Environment{}, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return Environment{}, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		before, err := hold(ctx, tx, c.TenantID, projectID, environmentID)
-		if err != nil {
-			return err
-		}
+	err = s.onEnvironment(ctx, c, projectID, environmentID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before Environment) (err error) {
 		out, err = rename(ctx, tx, RenameEnvironmentParams{TenantID: c.TenantID, ProjectID: projectID, ID: environmentID, Name: name})
 		if err != nil {
 			return err
@@ -165,15 +153,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	if err != nil {
 		return nil, err
 	}
-	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
-	if err != nil {
-		return nil, err
-	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		before, err := hold(ctx, tx, c.TenantID, projectID, environmentID)
-		if err != nil {
-			return err
-		}
+	err = s.onEnvironment(ctx, c, projectID, environmentID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before Environment) (err error) {
 		if err := limits.Effective(ent.Limits).CheckCeilingOrForever(limits.RetentionMaxDays, days); err != nil {
 			return err
 		}
@@ -187,6 +167,19 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 		return rec.Record(ctx, tx, e)
 	})
 	return out, err
+}
+
+// onEnvironment runs change on an environment of the project, locked, with the recorder of the organization.
+func (s *Service) onEnvironment(ctx context.Context, c tenant.Context, projectID, environmentID string,
+	change func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before Environment) error,
+) error {
+	return audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
+		before, err := hold(ctx, tx, c.TenantID, projectID, environmentID)
+		if err != nil {
+			return err
+		}
+		return change(ctx, tx, rec, before)
+	})
 }
 
 // fieldsOf is what the audit trail holds of an environment.

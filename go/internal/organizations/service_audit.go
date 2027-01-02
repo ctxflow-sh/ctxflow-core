@@ -25,6 +25,24 @@ func runAudited[T any](ctx context.Context, s *Service, organizationID, userID s
 	return out, err
 }
 
+// runAsMember is runAudited for a change by a member of the organization the caller names: fn also gets its id and the
+// membership of the caller.
+func runAsMember(ctx context.Context, s *Service, c Caller, organizationID string,
+	fn func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, id string, self MemberUser) (Member, error),
+) (Member, error) {
+	org := orgOf(c, organizationID)
+	if org == "" {
+		return Member{}, errNoActive
+	}
+	return runAudited(ctx, s, org, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (Member, error) {
+		id, self, err := callerMember(ctx, tx, c, organizationID)
+		if err != nil {
+			return Member{}, err
+		}
+		return fn(ctx, tx, rec, id, self)
+	})
+}
+
 func organizationFields(o Organization) audit.OrganizationFields {
 	return audit.OrganizationFields{Name: &o.Name, Slug: &o.Slug}
 }
