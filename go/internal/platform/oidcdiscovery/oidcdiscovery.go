@@ -54,6 +54,10 @@ type Metadata struct {
 	AuthorizationEndpoint string `json:"authorization_endpoint"`
 	TokenEndpoint         string `json:"token_endpoint"`
 	JWKSURI               string `json:"jwks_uri"`
+	// SigningAlgorithms are the algorithms the provider signs an id_token with.
+	SigningAlgorithms []string `json:"id_token_signing_alg_values_supported"`
+	// TokenAuthMethods are the ways a client may authenticate at the token endpoint; empty means HTTP Basic.
+	TokenAuthMethods []string `json:"token_endpoint_auth_methods_supported"`
 }
 
 // check refuses a document of another issuer or one whose endpoints are not all https URLs (http too with allowHTTP).
@@ -69,13 +73,18 @@ func (m Metadata) check(issuer string, allowHTTP bool) error {
 	return nil
 }
 
+// HTTPClient is the client for every request to an identity provider: it connects only to public addresses, and with
+// allowPrivate to private and loopback ones too.
+func HTTPClient(allowPrivate bool) *http.Client {
+	if allowPrivate {
+		return egress.Client(egress.PublicOrPrivateAddr)
+	}
+	return egress.Client(egress.PublicEndpointAddr)
+}
+
 // Fetch reads the document of issuer, which ParseIssuer accepted, and checks that it is the document of that issuer.
 // With allowPrivate the issuer may be on a private or loopback address; with allowHTTP its endpoints may be http URLs.
 func Fetch(ctx context.Context, issuer string, allowPrivate, allowHTTP bool) (Metadata, error) {
-	allow := egress.PublicEndpointAddr
-	if allowPrivate {
-		allow = egress.PublicOrPrivateAddr
-	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, trimSlash(issuer)+wellKnownPath, nil)
@@ -83,7 +92,7 @@ func Fetch(ctx context.Context, issuer string, allowPrivate, allowHTTP bool) (Me
 		return Metadata{}, fmt.Errorf("build the discovery request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	res, err := egress.Client(allow).Do(req)
+	res, err := HTTPClient(allowPrivate).Do(req)
 	if err != nil {
 		return Metadata{}, fmt.Errorf("read the discovery document: %w", err)
 	}
