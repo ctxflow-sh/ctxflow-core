@@ -62,18 +62,40 @@ func agentWindowOf(env db.Environment, from, to time.Time, agent string) agentWi
 	return agentWindow{From: env.RaiseToFloor(from), To: to, Agent: ptrx.NilIfZero(agent)}
 }
 
-// loadOmissionCounts is the high-confidence omissions per kind (not stale_context) over the turns of the window.
-func loadOmissionCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow) (map[string]int, error) {
+// omissionCounts is the omissions per kind over a window and, when the read had a period, per bucket of it.
+type omissionCounts struct {
+	total   map[string]int
+	buckets map[int64]map[string]int
+}
+
+// loadOmissionCounts is the high-confidence omissions per kind (not stale_context) over the turns of the window; with a
+// period also per bucket of the time they were received.
+func loadOmissionCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, period time.Duration) (omissionCounts, error) {
 	rows, err := New(db.Q(tx)).OmissionSliceCounts(ctx, OmissionSliceCountsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		FromAt: w.From, ToAt: w.To, Agent: w.Agent, Floor: env.ReceivedFrom(),
+		FromAt: w.From, ToAt: w.To, Agent: w.Agent, Floor: env.ReceivedFrom(), BucketSeconds: bucketSeconds(period),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("omission counts: %w", err)
+		return omissionCounts{}, fmt.Errorf("omission counts: %w", err)
 	}
-	out := make(map[string]int, len(rows))
+	out := omissionCounts{total: map[string]int{}, buckets: map[int64]map[string]int{}}
 	for _, r := range rows {
-		out[r.Kind] = int(r.N)
+		if r.IsTotal {
+			out.total[r.Kind] = int(r.N)
+			continue
+		}
+		// With no period, and for a kind with no omission, the row has no bucket.
+		if r.Bucket == "" {
+			continue
+		}
+		at, err := bucketStart(r.Bucket)
+		if err != nil {
+			return omissionCounts{}, err
+		}
+		if out.buckets[at] == nil {
+			out.buckets[at] = map[string]int{}
+		}
+		out.buckets[at][r.Kind] = int(r.N)
 	}
 	return out, nil
 }

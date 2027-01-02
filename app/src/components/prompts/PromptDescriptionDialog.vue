@@ -2,7 +2,7 @@
 /** The description of a prompt. */
 import { useMutation } from "@tanstack/vue-query";
 import { ref, useId, watch } from "vue";
-import PromptDialog from "@/components/prompts/PromptDialog.vue";
+import FormDialog from "@/components/app/FormDialog.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDialogSubmit } from "@/composables/useDialogSubmit";
@@ -42,7 +42,7 @@ watch(open, (isOpen) => {
 </script>
 
 <template>
-  <PromptDialog
+  <FormDialog
     v-model:open="open"
     title="Edit description"
     description="Shown in the list of prompts."
@@ -64,5 +64,5 @@ watch(open, (isOpen) => {
         data-testid="prompt-description-input"
       />
     </div>
-  </PromptDialog>
+  </FormDialog>
 </template>

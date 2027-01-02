@@ -47,28 +47,32 @@ export type AlertsChannelTestBody = {
     reason: string;
 };
 
-export type AlertsConditionFields = {
-    comparator: '>' | '>=' | '<' | '<=';
-    environmentId: string;
-    filter?: {
-        [key: string]: string;
-    };
-    metric: string;
-    minSamples?: number;
-    stat: string;
-    threshold: number;
-    windowSeconds: 300 | 900 | 3600 | 21600 | 86400;
+export type AlertsDeliveryBody = {
+    at: string;
+    attempts: number;
+    channelId: string;
+    channelName: string;
+    channelType: 'email' | 'slack' | 'webhook';
+    event: 'firing' | 'repeat' | 'resolved';
+    httpStatus: number | null;
+    reason: string;
+    status: 'pending' | 'sent' | 'failed' | 'superseded';
 };
 
 export type AlertsEpisodeBody = {
-    endReason: 'resolved' | 'disabled' | 'edited' | null;
+    deliveries: Array<AlertsDeliveryBody>;
+    endReason: 'resolved' | 'disabled' | 'edited' | 'deleted' | null;
     endedAt: string | null;
     environmentId: string;
     firstValue: number;
     id: string;
     lastValue: number;
+    ruleDeleted: boolean;
     ruleId: string;
+    ruleMetric: string;
     ruleName: string;
+    ruleSeverity: 'warning' | 'critical';
+    ruleStat: string;
     silenced: boolean;
     startedAt: string;
     worstValue: number;
@@ -120,11 +124,33 @@ export type AlertsNewRuleBody = {
     windowSeconds: 300 | 900 | 3600 | 21600 | 86400;
 };
 
+export type AlertsPointBody = {
+    at: string;
+    value: number | null;
+};
+
 export type AlertsPreviewBody = {
     measured: boolean;
+    period: number | null;
     reason: 'no_data' | 'below_min_samples' | 'nothing_received' | null;
+    series: Array<AlertsPointBody> | null;
     value: number | null;
     wouldFire: boolean;
+};
+
+export type AlertsPreviewRequestBody = {
+    comparator: '>' | '>=' | '<' | '<=';
+    environmentId: string;
+    filter?: {
+        [key: string]: string;
+    };
+    metric: string;
+    minSamples?: number;
+    period?: 60 | 300 | 600 | 1800 | 3600 | 21600 | 86400;
+    range?: '6h' | '24h' | '7d';
+    stat: string;
+    threshold: number;
+    windowSeconds: 300 | 900 | 3600 | 21600 | 86400;
 };
 
 export type AlertsRuleBody = {
@@ -8548,7 +8574,7 @@ export type CreateAlertRuleResponses = {
 export type CreateAlertRuleResponse = CreateAlertRuleResponses[keyof CreateAlertRuleResponses];
 
 export type PreviewAlertRuleData = {
-    body: AlertsConditionFields;
+    body: AlertsPreviewRequestBody;
     path: {
         projectId: string;
     };

@@ -18,6 +18,8 @@ const props = defineProps<{
   featureLabels?: Readonly<Record<string, string>>;
   /** Whether the viewer can open the license page. */
   canManage?: boolean;
+  /** Says what the limit is in the page's own words, instead of its name. */
+  limitText?: { title: string; detail: string };
 }>();
 
 const emit = defineEmits<{ open: [] }>();
@@ -79,6 +81,12 @@ const reason = computed(() =>
       <code class="font-mono text-[11px] text-muted-foreground">{{
         reason.feature
       }}</code>
+    </template>
+    <template v-else-if="limitText">
+      <h2 class="text-lg font-semibold tracking-[-0.01em]">
+        {{ limitText.title }}
+      </h2>
+      <p class="text-sm text-muted-foreground">{{ limitText.detail }}</p>
     </template>
     <template v-else>
       <h2 class="text-lg font-semibold tracking-[-0.01em]">Limit reached</h2>

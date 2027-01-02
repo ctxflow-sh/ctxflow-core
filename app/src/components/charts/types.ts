@@ -48,6 +48,18 @@ export interface FrameProps {
   /** The values are counts: the axis marks whole numbers only. */
   whole?: boolean;
   gap?: ChartGap;
+  /** What one point is, in the readout and the table: "Day" without it. */
+  pointName?: string;
+}
+
+/** A stretch of the plot that is marked, from `from` to `to` (0 to 1 across it). */
+export interface ChartSpan {
+  from: number;
+  to: number;
+  /** `episode` is outlined in red; `gap` is a shade with no values. */
+  tone: "episode" | "gap";
+  /** Text over a gap. */
+  label?: string;
 }
 
 /** Space of the value labels left of the plot and the air on its right and top, px. */
@@ -55,8 +67,8 @@ export const PLOT_MARGIN = { left: 56, right: 8, top: 6, bottom: 4 } as const;
 
 /** The frame part of the props of a chart: the rest must not reach the DOM as attributes. */
 export function frameOf(props: FrameProps): FrameProps {
-  const { name, labels, height, max, format, gap } = props;
-  return { name, labels, height, max, format, gap };
+  const { name, labels, height, max, format, gap, pointName } = props;
+  return { name, labels, height, max, format, gap, pointName };
 }
 
 /** The values the axis marks: the two ends and the middle, when it can be written. */

@@ -20,6 +20,19 @@ type Readers interface {
 	PipelineMetrics(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range) (analytics.PipelineLoad, error)
 	LastReceived(ctx context.Context, c tenant.Context, environmentID string) (*time.Time, error)
 	RejectedKeys(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range) (int, error)
+	SeriesReaders
+}
+
+// SeriesReaders is the same readings per bucket of time, each one a single read over the whole range.
+type SeriesReaders interface {
+	TurnSeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (map[int64]analytics.TurnDayLoad, error)
+	ModelCallSeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (map[int64]analytics.CallDayLoad, error)
+	ToolCallSeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (map[int64]analytics.ToolCallBucket, error)
+	OmissionSeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (analytics.OmissionSeries, error)
+	IngestSeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (map[int64]analytics.IngestDayLoad, error)
+	PipelineSeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (analytics.FailedRunSeries, error)
+	SilenceSeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (map[int64]time.Duration, error)
+	RejectedKeySeries(ctx context.Context, c tenant.Context, environmentID string, r analytics.Range, period time.Duration) (map[int64]int, error)
 }
 
 // readRequest is one reading: an environment and a window.
@@ -60,8 +73,7 @@ func readFamily(ctx context.Context, readers Readers, family string, c tenant.Co
 
 func setCount(out *reading, metric string, n int) { out.set(metric, statCount, float64(n), n) }
 
-func setLatency(out *reading, metric string, f analytics.Figure[analytics.Latency]) {
-	l := f.Value
+func setLatency(out *reading, metric string, l *analytics.Latency) {
 	if l == nil {
 		return
 	}
@@ -84,7 +96,7 @@ func readTurns(ctx context.Context, readers Readers, q readRequest, out *reading
 		return err
 	}
 	setCount(out, metricTurnCount, load.Turns)
-	setLatency(out, metricTurnLatency, load.Latency)
+	setLatency(out, metricTurnLatency, load.Latency.Value)
 	return nil
 }
 
@@ -95,7 +107,7 @@ func readModelCalls(ctx context.Context, readers Readers, q readRequest, out *re
 	}
 	calls := valueOr(load.Calls, 0)
 	setCount(out, metricCallCount, calls)
-	setLatency(out, metricCallLatency, load.Latency)
+	setLatency(out, metricCallLatency, load.Latency.Value)
 	setTokens(out, calls, load.Tokens.Value)
 	return nil
 }
@@ -128,7 +140,7 @@ func readTools(ctx context.Context, readers Readers, q readRequest, out *reading
 		return err
 	}
 	setCount(out, metricToolCalls, valueOr(calls.Calls, 0))
-	setLatency(out, metricToolLatency, calls.Latency)
+	setLatency(out, metricToolLatency, calls.Latency.Value)
 	failed := calls.Failed
 	out.set(metricToolFailures, statCount, float64(valueOr(failed, analytics.Ratio{}).Numerator), 0)
 	if r := failed.Value; r != nil {
@@ -150,15 +162,19 @@ func readOmissions(ctx context.Context, readers Readers, q readRequest, out *rea
 		return err
 	}
 	for _, kind := range summary.Kinds {
-		if kind.Count == nil {
-			continue
-		}
-		out.set(omissionMetric(kind.Kind), statCount, float64(*kind.Count), 0)
-		if turns.Turns > 0 {
-			out.set(omissionMetric(kind.Kind), statRatio, float64(*kind.Count)/float64(turns.Turns), turns.Turns)
+		if kind.Count != nil {
+			setOmissions(out, kind.Kind, *kind.Count, turns.Turns)
 		}
 	}
 	return nil
+}
+
+// setOmissions sets the figures of a kind of omission over a number of turns.
+func setOmissions(out *reading, kind string, count, turns int) {
+	out.set(omissionMetric(kind), statCount, float64(count), 0)
+	if turns > 0 {
+		out.set(omissionMetric(kind), statRatio, float64(count)/float64(turns), turns)
+	}
 }
 
 func readIngest(ctx context.Context, readers Readers, q readRequest, out *reading) error {
@@ -166,7 +182,7 @@ func readIngest(ctx context.Context, readers Readers, q readRequest, out *readin
 	if err != nil {
 		return err
 	}
-	setLatency(out, metricIngestLag, load.Lag)
+	setLatency(out, metricIngestLag, load.Lag.Value)
 	return nil
 }
 

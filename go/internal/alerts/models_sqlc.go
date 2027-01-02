@@ -81,4 +81,5 @@ type AlertRule struct {
 	CreatedBy       *string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	DeletedAt       *time.Time
 }

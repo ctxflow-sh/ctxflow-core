@@ -55,7 +55,9 @@ wrappers as (
   where m.started_at <= a.child_started_at and (m.ended_at is null or m.ended_at >= a.child_started_at)),
 calls as (
   select l.trace_id, l.span_id, l.started_at, l.service,
-         case when coalesce(l.started_at, l.received_at) between $8::timestamptz and $9::timestamptz
+         case when $8::bigint > 0
+              then (floor(extract(epoch from l.received_at) / $8::bigint) * $8::bigint)::bigint::text
+              when coalesce(l.started_at, l.received_at) between $9::timestamptz and $10::timestamptz
               then to_char(coalesce(l.started_at, l.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
          l.llm_provider, l.llm_model, l.llm_tokens_in, l.llm_tokens_out,
          case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms
@@ -65,7 +67,7 @@ calls as (
 turn_list as (
   select (e.turn ->> 0)::text as trace_id, (e.turn ->> 1)::timestamptz as started_at, (e.turn ->> 2)::text as agent,
          (e.turn ->> 3)::text as agent_name
-  from jsonb_array_elements($10::jsonb) as e(turn)),
+  from jsonb_array_elements($11::jsonb) as e(turn)),
 picked as (
   select distinct on (c.trace_id, c.span_id) c.trace_id, c.span_id, t.agent, t.agent_name
   from calls c
@@ -112,6 +114,7 @@ type ModelCallFiguresParams struct {
 	FromAt        time.Time
 	ToAt          time.Time
 	FloorAt       time.Time
+	BucketSeconds int64
 	BucketFrom    time.Time
 	BucketLast    time.Time
 	TurnList      []byte
@@ -149,7 +152,8 @@ type ModelCallFiguresRow struct {
 // Calls, latency and tokens over the whole window, per UTC day, per provider and model, and per provider, model and
 // day (`by_model`, `by_day`). Narrowed to the model spans of the window, then the latest version of each. The day is
 // the one the call starts, or with no start the one it was received; a day outside [bucket_from, bucket_last] is ”.
-// With `group_by` ('agent' or 'service', else ”) it also returns, per group (`by_group`) and per group and day, the
+// With `bucket_seconds` above 0 the calls are per bucket of the time they were received instead of per day, and `day`
+// is the start of the bucket in epoch seconds. With `group_by` ('agent' or 'service', else ”) it also returns, per group (`by_group`) and per group and day, the
 // calls and their tokens. The service is the one of the call span. The agent is the one of the turn of the call, taken
 // from `turn_list` (the agent turns received in the window and a margin around it, see TurnsByDay): of the turns of its
 // trace, the newest one that started not after the call, else the newest one. Without `group_by` the extra part is not
@@ -166,6 +170,7 @@ func (q *Queries) ModelCallFigures(ctx context.Context, arg ModelCallFiguresPara
 		arg.FromAt,
 		arg.ToAt,
 		arg.FloorAt,
+		arg.BucketSeconds,
 		arg.BucketFrom,
 		arg.BucketLast,
 		arg.TurnList,

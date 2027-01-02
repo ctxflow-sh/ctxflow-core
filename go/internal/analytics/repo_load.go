@@ -12,11 +12,13 @@ import (
 
 // turnsRead is what a read of the turns takes: the spans received in [from, to), and the days of [bucketFrom,
 // bucketTo) they are counted on. With wholeRange every turn of the window counts (one outside the days has no day)
-// and carries its latency; without it only the turns that start on those days count.
+// and carries its latency; without it only the turns that start on those days count. With a period the turns are
+// counted per bucket of the time they were received instead of per day.
 type turnsRead struct {
 	from, to             time.Time
 	bucketFrom, bucketTo time.Time
 	wholeRange           bool
+	period               time.Duration
 }
 
 // turnListDim marks the row of the turns statement that carries the list of agent turns.
@@ -28,6 +30,7 @@ func turnsByDayRows(ctx context.Context, tx db.TenantTx, env db.Environment, q t
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		FromAt: env.RaiseToFloor(q.from), ToAt: q.to, FloorAt: env.ReceivedFrom(),
 		BucketFrom: q.bucketFrom, BucketLast: bucketLast(q.bucketTo), WholeRange: q.wholeRange, ListTurns: listTurns,
+		BucketSeconds: bucketSeconds(q.period),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("turns by day: %w", err)
@@ -83,8 +86,9 @@ func loadAgentTurns(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 
 // loadCallReadings is the model calls received in the window [from, to): in total, per UTC day, per provider and model,
 // and per provider, model and day. With groupBy (groupByAgent or "service") they also come per group and per group
-// and day. The window starts no earlier than the retention floor.
-func loadCallReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, groupBy string) ([]callReading, error) {
+// and day. The window starts no earlier than the retention floor. With a period the days are instead the buckets of the
+// time the calls were received.
+func loadCallReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, groupBy string, period time.Duration) ([]callReading, error) {
 	var rows []ModelCallFiguresRow
 	first, end := rangeDays(from, to)
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
@@ -97,7 +101,7 @@ func loadCallReadings(ctx context.Context, tx db.TenantTx, env db.Environment, f
 		rows, err = New(db.Q(tx)).ModelCallFigures(ctx, ModelCallFiguresParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(), BucketFrom: first, BucketLast: bucketLast(end),
-			GroupBy: groupBy, TurnList: turns,
+			GroupBy: groupBy, TurnList: turns, BucketSeconds: bucketSeconds(period),
 		})
 		return err
 	})

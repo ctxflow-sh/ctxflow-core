@@ -18,6 +18,9 @@ type StaleContextOptions struct {
 	TurnCounts   bool
 	ItemDays     bool
 	StaleTurns   bool
+	// ItemPeriod makes ItemDays count the items per bucket of that size of the time their call was received: the day of
+	// an item is then the start of its bucket in epoch seconds.
+	ItemPeriod time.Duration
 }
 
 // StaleContextUnknown is a group of items with no state, by reason.

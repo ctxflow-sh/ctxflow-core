@@ -193,7 +193,7 @@ func TestEmailDelivery(t *testing.T) {
 	f.assertPending(t, channel.ID, "firing")
 	harness.Equal(t, "mails before the delivery run", f.s.LoggedMailCount(to.Email, "[ctxflow]"), 0)
 	f.deliver(t)
-	f.assertMailLink(t, to.Email, firing)
+	f.assertMailLink(t, to.Email, firing, id)
 	f.assertSent(t, channel.ID, "firing", 1)
 	f.deliver(t)
 	harness.Equal(t, "firing mails", f.s.LoggedMailCount(to.Email, firing), 1)
@@ -201,17 +201,23 @@ func TestEmailDelivery(t *testing.T) {
 	f.resolve(t, id)
 	f.assertPending(t, channel.ID, "resolved")
 	f.deliver(t)
-	f.assertMailLink(t, to.Email, resolved)
+	f.assertMailLink(t, to.Email, resolved, id)
 	f.assertSent(t, channel.ID, "resolved", 2)
 	harness.Equal(t, "firing, resolved mails",
 		[2]int{f.s.LoggedMailCount(to.Email, firing), f.s.LoggedMailCount(to.Email, resolved)}, [2]int{1, 1})
 }
 
-// assertMailLink waits for the mail and checks that its link is a page of the app.
-func (f *fixture) assertMailLink(t *testing.T, email, subject string) {
+// alertLink is the link to the alert in the app, which every channel message of a rule carries.
+func (f *fixture) alertLink(ruleID string) string {
+	return f.s.BaseURL + "/projects/" + f.tenant.ProjectID + "/alerts?rule=" + ruleID +
+		"&environment=" + f.tenant.EnvironmentID
+}
+
+// assertMailLink waits for the mail and checks that its link is the alert.
+func (f *fixture) assertMailLink(t *testing.T, email, subject, ruleID string) {
 	t.Helper()
 	link := f.s.LoggedLinks(t, email, subject, 1)[0]
-	harness.Equal(t, "the link "+link+" is a page of the app", strings.HasPrefix(link, f.s.BaseURL+"/"), true)
+	harness.Equal(t, "the link of the mail", link, f.alertLink(ruleID))
 }
 
 // webhookBody is the "Webhook message" of the contract.
@@ -362,7 +368,7 @@ func (s *channelSuite) assertWebhookValues(t *testing.T, body webhookBody, event
 	harness.Equal(t, "organization, project, environment",
 		[5]string{body.Organization.ID, body.Project.ID, body.Project.Name, body.Environment.ID, body.Environment.Name},
 		[5]string{s.tenant.TenantID, s.tenant.ProjectID, s.label, s.tenant.EnvironmentID, "prod"})
-	harness.Equal(t, "url is a page of the app", strings.HasPrefix(body.URL, s.s.BaseURL+"/"), true)
+	harness.Equal(t, "url is the link to the alert", body.URL, s.alertLink(s.ruleID))
 }
 
 // assertNoTraceData: "never end-user data, span text or trace ids".
@@ -375,7 +381,9 @@ func (s *channelSuite) assertNoTraceData(t *testing.T, body []byte) {
 	assertNoneOf(t, "message", string(body), traces...)
 }
 
-// assertSlack checks the n-th Slack request: {"text","blocks"} with the rule name, state, value and a link.
+// assertSlack checks the n-th Slack request: {"text","blocks"} with the rule name, state, the value in the format of
+// the notice (ms as seconds with one decimal) and the link to the alert. A resolved message says that the value is
+// now on the good side of the rule: "is 0.1 s, with the rule above 1.0 s".
 func (s *channelSuite) assertSlack(t *testing.T, event string, n int) {
 	t.Helper()
 	s.assertSent(t, s.slack, event, n)
@@ -391,17 +399,41 @@ func (s *channelSuite) assertSlack(t *testing.T, event string, n int) {
 	if body.Text == "" || len(body.Blocks) == 0 {
 		t.Errorf("want text and blocks: %s", h.body)
 	}
-	value := slow
+	value := "5.0 s" // slow
 	if event == "resolved" {
-		value = fast
+		value = "is 0.1 s, with the rule above 1.0 s" // fast, against the threshold
 	}
-	text := strings.ToLower(string(h.body))
-	for _, want := range []string{"slow turns", event, strconv.Itoa(value), s.s.BaseURL + "/"} {
+	// the decoded strings: JSON may write the & of the link as \u0026
+	var payload any
+	harness.DecodeJSON(t, string(h.body), &payload)
+	text := strings.ToLower(strings.Join(jsonStrings(payload), "\n"))
+	for _, want := range []string{"slow turns", event, value, s.alertLink(s.ruleID)} {
 		if !strings.Contains(text, strings.ToLower(want)) {
 			t.Errorf("the slack message lacks %q: %s", want, h.body)
 		}
 	}
 	s.assertNoTraceData(t, h.body)
+}
+
+// jsonStrings are the string values of a decoded JSON document.
+func jsonStrings(v any) []string {
+	switch v := v.(type) {
+	case string:
+		return []string{v}
+	case []any:
+		var out []string
+		for _, item := range v {
+			out = append(out, jsonStrings(item)...)
+		}
+		return out
+	case map[string]any:
+		var out []string
+		for _, item := range v {
+			out = append(out, jsonStrings(item)...)
+		}
+		return out
+	}
+	return nil
 }
 
 // Deliveries: a 5xx stays pending, attempts + 1, next attempt 1 min

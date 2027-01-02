@@ -18,7 +18,7 @@ func (s *Service) IngestMetrics(ctx context.Context, c tenant.Context, environme
 		if err != nil {
 			return err
 		}
-		readings, err := loadIngestReadings(ctx, tx, env, r.From, r.To)
+		readings, err := loadIngestReadings(ctx, tx, env, r.From, r.To, 0)
 		out = ingestLoadOf(ever, readings)
 		return err
 	})

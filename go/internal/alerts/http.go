@@ -65,6 +65,13 @@ func (b RulePatchBody) patch() Patch {
 	}
 }
 
+// PreviewRequestBody is the body of the preview route.
+type PreviewRequestBody struct {
+	ConditionFields
+	Range  string `json:"range,omitempty" enum:"6h,24h,7d" doc:"Also returns the series of the value over the last 6 hours, 24 hours or 7 days. Without it there is no series."`
+	Period *int   `json:"period,omitempty" enum:"60,300,600,1800,3600,21600,86400" doc:"Length in seconds of each point of the series: shorter than the range, with at most 500 in it. Left out, the one nearest to the window. Ignored without a range."`
+}
+
 type (
 	projectInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
@@ -79,7 +86,7 @@ type (
 	}
 	previewInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		Body      ConditionFields
+		Body      PreviewRequestBody
 	}
 	rulePath struct {
 		ProjectID string `path:"projectId" minLength:"1"`
@@ -164,15 +171,15 @@ func registerReads(a *api.API, s *Service) {
 }
 
 func registerEpisodes(a *api.API, s *Service) {
-	list := func(ctx context.Context, c tenant.Context, in *episodesInput) (pagecursor.Page[ListEpisodesRow], error) {
+	list := func(ctx context.Context, c tenant.Context, in *episodesInput) (pagecursor.Page[Episode], error) {
 		return s.Episodes(ctx, c, in.ProjectID, EpisodeFilter{EnvironmentID: in.EnvironmentID, RuleID: in.RuleID},
 			pagecursor.Request{Cursor: in.Cursor, Limit: in.Limit})
 	}
 	api.Register(a, read(operation("listAlertEpisodes", http.MethodGet, episodesPath, "Alert episodes of a project",
-		"The open ones first, then the newest. Closed episodes are kept 90 days.", apierr.NotFound).
+		"The open ones first, then the newest, also those of deleted rules. Closed episodes are kept 90 days.", apierr.NotFound).
 		Columns("id", "ruleName", "environmentId", "startedAt", "endedAt", "endReason", "worstValue", "silenced"),
 		"The alert episodes of a project: what fired, when, and when it ended."),
-		guard.Can(resource, "read"), api.Respond(list, func(p pagecursor.Page[ListEpisodesRow]) EpisodePageBody {
+		guard.Can(resource, "read"), api.Respond(list, func(p pagecursor.Page[Episode]) EpisodePageBody {
 			return EpisodePageBody{Items: slicesx.Map(p.Items, toEpisode), NextCursor: p.Next}
 		}))
 }
@@ -196,14 +203,16 @@ func registerChanges(a *api.API, s *Service) {
 		apierr.NotFound, apierr.Conflict),
 		guard.Can(resource, "silence"), api.Respond(change, toRule))
 	preview := func(ctx context.Context, c tenant.Context, in *previewInput) (Preview, error) {
-		return s.Preview(ctx, c, in.ProjectID, in.Body.EnvironmentID, in.Body.spec())
+		return s.Preview(ctx, c, in.ProjectID, in.Body.EnvironmentID, in.Body.spec(),
+			SeriesRequest{Range: in.Body.Range, Period: in.Body.Period})
 	}
 	api.Register(a, operation("previewAlertRule", http.MethodPost, previewPath, "Current value of a condition",
-		"The value of the window now and whether the rule would fire. Writes nothing.", apierr.NotFound),
+		"The value of the window now and whether the rule would fire, and with `range` the value over time. Writes nothing.",
+		apierr.NotFound),
 		guard.Can(resource, "read"), api.Respond(preview, toPreview))
 	remove := func(ctx context.Context, c tenant.Context, in *rulePath) error {
 		return s.Delete(ctx, c, in.ProjectID, in.RuleID)
 	}
 	registerDeletion(a, operation("deleteAlertRule", http.MethodDelete, rulePathT, "Delete an alert rule",
-		"Its episodes are deleted with it. Owner and admin.", apierr.NotFound), remove)
+		"Its open episode ends and nothing more is sent; its episodes stay in listAlertEpisodes. Owner and admin.", apierr.NotFound), remove)
 }

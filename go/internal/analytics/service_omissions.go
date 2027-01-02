@@ -56,63 +56,76 @@ func (s *Service) OmissionSummary(ctx context.Context, c tenant.Context, environ
 }
 
 func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q OmissionQuery) (OmissionSummary, error) {
-	if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
+	scope, err := omissionScopeOf(ctx, tx, env, q, StaleContextOptions{})
+	if err != nil {
 		return OmissionSummary{}, err
 	}
-	w := q.window(env)
+	counts, err := sliceCounts(ctx, tx, env, scope.window, availableKinds(scope.reasons), 0)
+	if err != nil {
+		return OmissionSummary{}, err
+	}
+	if scope.stale != nil {
+		counts.total[staleContext] = scope.stale.Stale
+	}
+	return omissionSummaryOf(env.EnvironmentID, q.FromText, q.ToText, ptrx.NilIfZero(q.Agent), scope.reasons, counts.total, scope.stale), nil
+}
+
+// omissionScope is what a count of omissions needs first: why each kind is unavailable, and the stale context of the
+// window when the environment has its signals.
+type omissionScope struct {
+	window  agentWindow
+	reasons map[string]*unavailability
+	stale   *StaleContextAggregate
+}
+
+func omissionScopeOf(ctx context.Context, tx db.TenantTx, env db.Environment, q OmissionQuery, opts StaleContextOptions) (omissionScope, error) {
+	if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
+		return omissionScope{}, err
+	}
+	out := omissionScope{window: q.window(env)}
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
-		return OmissionSummary{}, err
+		return omissionScope{}, err
 	}
-	var stale *StaleContextAggregate
 	var staleWhy *unavailability
 	if staleRequirementsMet(present) {
-		agg, err := aggregateStaleContext(ctx, tx, env, StaleContextScope{From: &w.From, To: &w.To, Agent: w.Agent}, StaleContextOptions{}, nil)
+		agg, err := aggregateStaleContext(ctx, tx, env, StaleContextScope{From: &out.window.From, To: &out.window.To, Agent: out.window.Agent}, opts, nil)
 		if err != nil {
-			return OmissionSummary{}, err
+			return omissionScope{}, err
 		}
-		stale, staleWhy = &agg, staleContextUnavailable(agg.Coverage)
+		out.stale, staleWhy = &agg, staleContextUnavailable(agg.Coverage)
 	}
-	reasons, err := loadKindReasons(ctx, tx, env, present, staleWhy)
-	if err != nil {
-		return OmissionSummary{}, err
-	}
-	counts, err := sliceCounts(ctx, tx, env, w, availableKinds(reasons))
-	if err != nil {
-		return OmissionSummary{}, err
-	}
-	if stale != nil {
-		counts["stale_context"] = stale.Stale
-	}
-	return omissionSummaryOf(env.EnvironmentID, q.FromText, q.ToText, ptrx.NilIfZero(q.Agent), reasons, counts, stale), nil
+	out.reasons, err = loadKindReasons(ctx, tx, env, present, staleWhy)
+	return out, err
 }
 
 // sliceCounts is the omissions per kind (high confidence) over the turns of the slice, in SQL. stale_context is not
 // here: it needs the lineage of every item.
-func sliceCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, kinds []string) (map[string]int, error) {
-	out := map[string]int{}
+func sliceCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w agentWindow, kinds []string, period time.Duration) (omissionCounts, error) {
+	out := omissionCounts{total: map[string]int{}}
 	var wanted []string
 	for _, k := range kinds {
-		if k != "stale_context" {
+		if k != staleContext {
 			wanted = append(wanted, k)
 		}
 	}
 	if len(wanted) == 0 {
 		return out, nil
 	}
-	var rows map[string]int
+	var read omissionCounts
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
-		rows, err = loadOmissionCounts(ctx, tx, env, w)
+		read, err = loadOmissionCounts(ctx, tx, env, w, period)
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	for _, k := range wanted {
-		if n, ok := rows[k]; ok {
-			out[k] = n
+		if n, ok := read.total[k]; ok {
+			out.total[k] = n
 		}
 	}
+	out.buckets = read.buckets
 	return out, nil
 }
 

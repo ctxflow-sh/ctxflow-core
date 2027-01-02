@@ -4,7 +4,8 @@
 -- name: IngestLagFigures :many
 -- Spans received per UTC day and over the window (`is_total`), re-sent ones included, with the lag from the end of a
 -- span to its reception. A span with no end (`no_end`), or one that ends after it was received (`ends_late`, a clock
--- ahead), has no lag.
+-- ahead), has no lag. With `bucket_seconds` above 0 the spans are per bucket of that many seconds instead of per day,
+-- and `day` is the start of the bucket in epoch seconds.
 select (grouping(received.day) = 1)::boolean as is_total, coalesce(received.day, '')::text as day,
        count(*)::bigint as spans, count(received.lag_ms)::bigint as measured,
        count(*) filter (where received.no_end)::bigint as no_end, count(*) filter (where received.ends_late)::bigint as ends_late,
@@ -13,7 +14,9 @@ select (grouping(received.day) = 1)::boolean as is_total, coalesce(received.day,
        coalesce(percentile_cont(0.95) within group (order by received.lag_ms), 0)::float8 as p95_ms,
        coalesce(percentile_cont(0.99) within group (order by received.lag_ms), 0)::float8 as p99_ms
 from (
-  select to_char(s.received_at at time zone 'UTC', 'YYYY-MM-DD') as day,
+  select case when @bucket_seconds::bigint > 0
+              then (floor(extract(epoch from s.received_at) / @bucket_seconds::bigint) * @bucket_seconds::bigint)::bigint::text
+              else to_char(s.received_at at time zone 'UTC', 'YYYY-MM-DD') end as day,
          case when s.ended_at <= s.received_at then extract(epoch from s.received_at - s.ended_at) * 1000 end::float8 as lag_ms,
          s.ended_at is null as no_end, coalesce(s.ended_at > s.received_at, false) as ends_late
   from span s

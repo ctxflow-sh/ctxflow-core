@@ -92,12 +92,15 @@ func (s sender) send(ctx context.Context, c AlertChannel, emails []string, m Mes
 	}
 	var payload any = m
 	if c.Type == channelSlack {
-		payload = slackMessage(m, c.Name)
+		slack, err := slackMessage(m, c.Name)
+		if err != nil {
+			return s.unwritten(m, err)
+		}
+		payload = slack
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		s.log.Error("alert message not encoded", "delivery", m.ID, "err", err)
-		return attempt{reason: reasonRejected}
+		return s.unwritten(m, err)
 	}
 	header := map[string]string{"Content-Type": "application/json"}
 	if c.Type == channelWebhook && !s.sign(header, c, m.ID, body) {
@@ -108,6 +111,12 @@ func (s sender) send(ctx context.Context, c AlertChannel, emails []string, m Mes
 		return unanswered(err)
 	}
 	return answered(status)
+}
+
+// unwritten is the attempt of a message that cannot be written: no later one would be.
+func (s sender) unwritten(m Message, err error) attempt {
+	s.log.Error("alert message not encoded", "delivery", m.ID, "err", err)
+	return attempt{reason: reasonRejected}
 }
 
 // sign adds the signature of a webhook message to header; false when the secret of the channel cannot be used.
@@ -141,7 +150,10 @@ func (s sender) sendMail(ctx context.Context, c AlertChannel, emails []string, m
 	if len(emails) == 0 {
 		return attempt{reason: reasonNoRecipients}
 	}
-	subject, text := emailText(m, c.Name)
+	subject, text, err := emailText(m, c.Name)
+	if err != nil {
+		return s.unwritten(m, err)
+	}
 	sent := 0
 	for _, to := range emails {
 		if err := s.mailer.Send(ctx, mail.Message{To: to, Subject: subject, Text: text}); err != nil {

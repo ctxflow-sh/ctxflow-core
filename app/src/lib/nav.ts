@@ -9,6 +9,7 @@ import {
   Activity,
   ArrowLeftRight,
   Bell,
+  BellRing,
   BookOpen,
   CircleDollarSign,
   ClipboardCheck,
@@ -44,6 +45,8 @@ interface EnvironmentNavItem {
   segment: string;
   label: string;
   icon: Component;
+  /** A page of the project, not a view of the environment: it takes the environment as a query. */
+  ofProject?: boolean;
 }
 
 export interface EnvironmentNavGroup {
@@ -98,6 +101,13 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         segment: "prompts",
         label: "Prompts",
         icon: NotebookPen,
+      },
+      {
+        id: "alerts",
+        segment: "alerts",
+        label: "Alerts",
+        icon: BellRing,
+        ofProject: true,
       },
     ],
   },
@@ -255,6 +265,17 @@ export function environmentPath(
   return segment === undefined || segment === "" ? base : `${base}/${segment}`;
 }
 
+/** The link of a view in the environment menu. */
+export function environmentNavHref(
+  item: EnvironmentNavItem,
+  projectId: string,
+  environmentId: string,
+): string {
+  if (item.ofProject)
+    return `${projectPath(projectId, item.segment)}?environment=${encodeURIComponent(environmentId)}`;
+  return environmentPath(projectId, environmentId, item.segment);
+}
+
 /** Where the API keys of an environment are managed: the Keys section of its settings. */
 export function environmentKeysPath(
   projectId: string,
@@ -288,6 +309,9 @@ export function activeNavId(
       projectPage === i.segment || projectPage?.startsWith(`${i.segment}/`),
   );
   if (projectItem !== undefined) return projectItem.id;
+  // The alerts page is listed with the views of the environment.
+  if (projectPage === "alerts" || projectPage?.startsWith("alerts/"))
+    return "alerts";
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
   if (path === "/demo") return "demo";

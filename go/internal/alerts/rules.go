@@ -31,6 +31,7 @@ const (
 	EndResolved = "resolved"
 	EndDisabled = "disabled"
 	EndEdited   = "edited"
+	EndDeleted  = "deleted"
 )
 
 const (

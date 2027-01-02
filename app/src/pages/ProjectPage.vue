@@ -27,6 +27,7 @@ import { usePendingDeletions } from "@/composables/usePendingDeletions";
 import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { usePurgeNow } from "@/composables/usePurgeNow";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
+import { alertsPath } from "@/lib/alerts";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { otlpEndpoint } from "@/lib/otlp";
@@ -296,6 +297,12 @@ async function create(envName: string): Promise<void> {
   >
     <EdgePage>
       <ViewHeader v-if="project" :title="project.name" testid="project-title">
+        <RouterLink
+          :to="alertsPath(id)"
+          class="text-sm text-muted-foreground hover:underline"
+          data-testid="project-alerts-link"
+          >Alerts</RouterLink
+        >
         <RouterLink
           to="/projects"
           class="text-sm text-muted-foreground hover:underline"

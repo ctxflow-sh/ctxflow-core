@@ -94,7 +94,8 @@ func (q *Queries) DeleteChannel(ctx context.Context, arg DeleteChannelParams) (i
 }
 
 const deleteRule = `-- name: DeleteRule :execrows
-DELETE FROM alert_rule WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+UPDATE alert_rule SET deleted_at = now(), enabled = false, updated_at = now()
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND deleted_at IS NULL
 `
 
 type DeleteRuleParams struct {
@@ -103,6 +104,7 @@ type DeleteRuleParams struct {
 	ID        string
 }
 
+// The rule is only marked: its episodes stay.
 func (q *Queries) DeleteRule(ctx context.Context, arg DeleteRuleParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteRule, arg.TenantID, arg.ProjectID, arg.ID)
 	if err != nil {
@@ -152,6 +154,25 @@ func (q *Queries) DeliveryOrder(ctx context.Context, arg DeliveryOrderParams) (D
 	var i DeliveryOrderRow
 	err := row.Scan(&i.Superseded, &i.Waiting)
 	return i, err
+}
+
+const dropPendingDeliveries = `-- name: DropPendingDeliveries :exec
+DELETE FROM alert_delivery d
+WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.status = 'pending'
+  AND d.episode_id IN (SELECT e.id FROM alert_episode e
+      WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.rule_id = $3)
+`
+
+type DropPendingDeliveriesParams struct {
+	TenantID  string
+	ProjectID string
+	RuleID    string
+}
+
+// What was not sent yet of the episodes of a rule.
+func (q *Queries) DropPendingDeliveries(ctx context.Context, arg DropPendingDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, dropPendingDeliveries, arg.TenantID, arg.ProjectID, arg.RuleID)
+	return err
 }
 
 const dueDeliveries = `-- name: DueDeliveries :many
@@ -214,6 +235,72 @@ func (q *Queries) DueRules(ctx context.Context, rowLimit int32) ([]DueRulesRow, 
 	for rows.Next() {
 		var i DueRulesRow
 		if err := rows.Scan(&i.ID, &i.TenantID, &i.EnvironmentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const episodeDeliveries = `-- name: EpisodeDeliveries :many
+SELECT l.episode_id::text AS episode_id, c.id AS channel_id, c.name AS channel_name, c.type AS channel_type,
+    l.event, l.status, l.attempts, l.last_status, l.last_reason, l.sent_at, l.created_at
+FROM (
+    SELECT DISTINCT ON (d.episode_id, d.channel_id) d.id, d.tenant_id, d.project_id, d.episode_id, d.channel_id, d.event, d.payload, d.status, d.attempts, d.next_attempt_at, d.last_status, d.last_reason, d.created_at, d.sent_at
+    FROM alert_delivery d
+    WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.episode_id = ANY($3::text[])
+    ORDER BY d.episode_id, d.channel_id, d.created_at DESC, d.id DESC
+) AS l
+JOIN alert_channel c ON c.tenant_id = l.tenant_id AND c.project_id = l.project_id AND c.id = l.channel_id
+ORDER BY l.episode_id, c.created_at, c.id
+`
+
+type EpisodeDeliveriesParams struct {
+	TenantID   string
+	ProjectID  string
+	EpisodeIds []string
+}
+
+type EpisodeDeliveriesRow struct {
+	EpisodeID   string
+	ChannelID   string
+	ChannelName string
+	ChannelType string
+	Event       string
+	Status      string
+	Attempts    int32
+	LastStatus  *int32
+	LastReason  string
+	SentAt      *time.Time
+	CreatedAt   time.Time
+}
+
+// The newest delivery of each episode to each channel, with the channel, the channels oldest first.
+func (q *Queries) EpisodeDeliveries(ctx context.Context, arg EpisodeDeliveriesParams) ([]EpisodeDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, episodeDeliveries, arg.TenantID, arg.ProjectID, arg.EpisodeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpisodeDeliveriesRow
+	for rows.Next() {
+		var i EpisodeDeliveriesRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.ChannelID,
+			&i.ChannelName,
+			&i.ChannelType,
+			&i.Event,
+			&i.Status,
+			&i.Attempts,
+			&i.LastStatus,
+			&i.LastReason,
+			&i.SentAt,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -471,7 +558,7 @@ INSERT INTO alert_rule (id, tenant_id, project_id, environment_id, name, metric,
     window_seconds, min_samples, severity, repeat_seconds, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13, $14)
-RETURNING id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at
+RETURNING id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at, deleted_at
 `
 
 type InsertRuleParams struct {
@@ -534,6 +621,7 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) (AlertRu
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -664,7 +752,9 @@ func (q *Queries) ListChannels(ctx context.Context, arg ListChannelsParams) ([]A
 }
 
 const listEpisodes = `-- name: ListEpisodes :many
-SELECT o.id, o.tenant_id, o.project_id, o.environment_id, o.rule_id, o.started_at, o.ended_at, o.end_reason, o.first_value, o.last_value, o.worst_value, o.silenced, o.last_sent_at, r.name AS rule_name
+SELECT o.id, o.tenant_id, o.project_id, o.environment_id, o.rule_id, o.started_at, o.ended_at, o.end_reason, o.first_value, o.last_value, o.worst_value, o.silenced, o.last_sent_at, r.name AS rule_name, r.metric AS rule_metric, r.stat AS rule_stat,
+    r.severity AS rule_severity,
+    (r.deleted_at IS NOT NULL)::boolean AS rule_deleted
 FROM alert_episode o
 JOIN alert_rule r ON r.tenant_id = o.tenant_id AND r.project_id = o.project_id AND r.id = o.rule_id
 JOIN environment e ON e.tenant_id = o.tenant_id AND e.project_id = o.project_id AND e.id = o.environment_id AND e.deleted_at IS NULL
@@ -691,10 +781,15 @@ type ListEpisodesParams struct {
 type ListEpisodesRow struct {
 	AlertEpisode AlertEpisode
 	RuleName     string
+	RuleMetric   string
+	RuleStat     string
+	RuleSeverity string
+	RuleDeleted  bool
 }
 
 // The open or the closed episodes of a project, newest first, after a position. The condition on the end of the
-// episode and the order are the ones of the indexes, so a page reads no more than it returns.
+// episode and the order are the ones of the indexes, so a page reads no more than it returns. A deleted rule keeps
+// its episodes here.
 func (q *Queries) ListEpisodes(ctx context.Context, arg ListEpisodesParams) ([]ListEpisodesRow, error) {
 	rows, err := q.db.Query(ctx, listEpisodes,
 		arg.TenantID,
@@ -728,6 +823,10 @@ func (q *Queries) ListEpisodes(ctx context.Context, arg ListEpisodesParams) ([]L
 			&i.AlertEpisode.Silenced,
 			&i.AlertEpisode.LastSentAt,
 			&i.RuleName,
+			&i.RuleMetric,
+			&i.RuleStat,
+			&i.RuleSeverity,
+			&i.RuleDeleted,
 		); err != nil {
 			return nil, err
 		}
@@ -740,14 +839,14 @@ func (q *Queries) ListEpisodes(ctx context.Context, arg ListEpisodesParams) ([]L
 }
 
 const listRules = `-- name: ListRules :many
-SELECT r.id, r.tenant_id, r.project_id, r.environment_id, r.name, r.metric, r.stat, r.filter, r.comparator, r.threshold, r.window_seconds, r.min_samples, r.severity, r.repeat_seconds, r.enabled, r.silenced_until, r.next_eval_at, r.last_evaluated_at, r.last_outcome, r.last_value, r.ok_streak, r.created_by, r.created_at, r.updated_at, o.started_at AS open_since,
+SELECT r.id, r.tenant_id, r.project_id, r.environment_id, r.name, r.metric, r.stat, r.filter, r.comparator, r.threshold, r.window_seconds, r.min_samples, r.severity, r.repeat_seconds, r.enabled, r.silenced_until, r.next_eval_at, r.last_evaluated_at, r.last_outcome, r.last_value, r.ok_streak, r.created_by, r.created_at, r.updated_at, r.deleted_at, o.started_at AS open_since,
     ARRAY(SELECT ch.id FROM alert_rule_channel rc
         JOIN alert_channel ch ON ch.tenant_id = rc.tenant_id AND ch.project_id = rc.project_id AND ch.id = rc.channel_id
         WHERE rc.rule_id = r.id ORDER BY ch.created_at, ch.id)::text[] AS channel_ids
 FROM alert_rule r
 JOIN environment e ON e.tenant_id = r.tenant_id AND e.project_id = r.project_id AND e.id = r.environment_id AND e.deleted_at IS NULL
 LEFT JOIN alert_episode o ON o.rule_id = r.id AND o.ended_at IS NULL
-WHERE r.tenant_id = $1 AND r.project_id = $2
+WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.deleted_at IS NULL
   AND ($3::text = '' OR r.environment_id = $3::text)
   AND ($4::text = '' OR r.id = $4::text)
 ORDER BY r.created_at, r.id
@@ -806,6 +905,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.AlertRule.CreatedBy,
 			&i.AlertRule.CreatedAt,
 			&i.AlertRule.UpdatedAt,
+			&i.AlertRule.DeletedAt,
 			&i.OpenSince,
 			&i.ChannelIds,
 		); err != nil {
@@ -913,9 +1013,9 @@ func (q *Queries) LockDueDelivery(ctx context.Context, arg LockDueDeliveryParams
 }
 
 const lockDueRule = `-- name: LockDueRule :one
-SELECT id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at FROM alert_rule
+SELECT id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at, deleted_at FROM alert_rule
 WHERE tenant_id = $1 AND project_id = $2 AND id = $3
-  AND enabled AND next_eval_at <= now() AND updated_at = $4
+  AND deleted_at IS NULL AND enabled AND next_eval_at <= now() AND updated_at = $4
 FOR UPDATE SKIP LOCKED
 `
 
@@ -961,13 +1061,14 @@ func (q *Queries) LockDueRule(ctx context.Context, arg LockDueRuleParams) (Alert
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const lockRule = `-- name: LockRule :one
-SELECT id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at FROM alert_rule
-WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+SELECT id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at, deleted_at FROM alert_rule
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND deleted_at IS NULL
 FOR UPDATE
 `
 
@@ -1005,6 +1106,7 @@ func (q *Queries) LockRule(ctx context.Context, arg LockRuleParams) (AlertRule, 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -1109,8 +1211,8 @@ func (q *Queries) PurgeAlerts(ctx context.Context, arg PurgeAlertsParams) (int64
 }
 
 const rulesByID = `-- name: RulesByID :many
-SELECT id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at FROM alert_rule
-WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3::text[])
+SELECT id, tenant_id, project_id, environment_id, name, metric, stat, filter, comparator, threshold, window_seconds, min_samples, severity, repeat_seconds, enabled, silenced_until, next_eval_at, last_evaluated_at, last_outcome, last_value, ok_streak, created_by, created_at, updated_at, deleted_at FROM alert_rule
+WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3::text[]) AND deleted_at IS NULL
 `
 
 type RulesByIDParams struct {
@@ -1153,6 +1255,7 @@ func (q *Queries) RulesByID(ctx context.Context, arg RulesByIDParams) ([]AlertRu
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}

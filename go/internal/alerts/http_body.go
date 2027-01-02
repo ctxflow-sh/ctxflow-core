@@ -1,6 +1,11 @@
 package alerts
 
-import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+import (
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+)
 
 // RuleBody is an alert rule with its state.
 type RuleBody struct {
@@ -71,12 +76,27 @@ type PreviewBody struct {
 	WouldFire bool     `json:"wouldFire"`
 	// Reason is why the condition is not judged: null when it is.
 	Reason *string `json:"reason" enum:"no_data,below_min_samples,nothing_received" nullable:"true"`
+	// Period is the length in seconds of each point of the series; null when no range was asked for.
+	Period *int        `json:"period" nullable:"true" doc:"Length in seconds of each point of the series; null without a range."`
+	Series []PointBody `json:"series" nullable:"true" doc:"The value over the range, oldest first, one point per period up to the start of the current minute; null without a range. Points start at multiples of the period since 1970-01-01T00:00:00Z, so the first can start before the range and the last can be unfinished. Each is the stat of the rule over what was received in that period only, except for the time since the last received span. For that one a point is the minutes from the last span received up to the end of that period (or up to now, in the last one), the value the rule would judge then, so it grows past the period while nothing arrives; null before the first span. Rejected keys keep only their last rejection, so a key counts in that point alone."`
+}
+
+// PointBody is one point of a series.
+type PointBody struct {
+	At    string   `json:"at" format:"date-time" doc:"Start of the period."`
+	Value *float64 `json:"value" nullable:"true" doc:"Null when the period has no data, or fewer units than minSamples for avg, p95, p99, max and ratio."`
 }
 
 func toPreview(p Preview) PreviewBody {
 	out := PreviewBody{Value: p.Value, Measured: p.Measured, WouldFire: p.WouldFire}
 	if p.Reason != "" {
 		out.Reason = &p.Reason
+	}
+	if p.Period > 0 {
+		out.Period = new(int(p.Period / time.Second))
+		out.Series = slicesx.Map(p.Series, func(point Point) PointBody {
+			return PointBody{At: wire.ISO(point.At), Value: point.Value}
+		})
 	}
 	return out
 }
@@ -86,24 +106,59 @@ type EpisodeBody struct {
 	ID            string  `json:"id"`
 	RuleID        string  `json:"ruleId"`
 	RuleName      string  `json:"ruleName"`
+	RuleMetric    string  `json:"ruleMetric" doc:"Current metric of the rule, which gives the unit of the values: an edited rule shows its current unit."`
+	RuleStat      string  `json:"ruleStat" doc:"Current stat of the rule."`
+	RuleSeverity  string  `json:"ruleSeverity" enum:"warning,critical" doc:"Current severity of the rule."`
+	RuleDeleted   bool    `json:"ruleDeleted" doc:"The rule was deleted: its episodes stay and getAlertRule does not find it."`
 	EnvironmentID string  `json:"environmentId"`
 	StartedAt     string  `json:"startedAt" format:"date-time"`
 	EndedAt       *string `json:"endedAt" format:"date-time" nullable:"true"`
 	// EndReason is why the episode ended; null while it is open.
-	EndReason  *string `json:"endReason" enum:"resolved,disabled,edited" nullable:"true"`
+	EndReason  *string `json:"endReason" enum:"resolved,disabled,edited,deleted" nullable:"true"`
 	FirstValue float64 `json:"firstValue"`
 	LastValue  float64 `json:"lastValue"`
 	WorstValue float64 `json:"worstValue"`
 	// Silenced says that the rule was silenced when the episode started.
 	Silenced bool `json:"silenced"`
+	// Deliveries is the last message of the episode to each channel.
+	Deliveries []DeliveryBody `json:"deliveries" nullable:"false" doc:"The last message of the episode to each channel; empty when none was queued, as for a silenced episode or a rule with no channel."`
 }
 
-func toEpisode(r ListEpisodesRow) EpisodeBody {
+// DeliveryBody is a message of an episode to a channel.
+type DeliveryBody struct {
+	ChannelID   string `json:"channelId"`
+	ChannelName string `json:"channelName"`
+	ChannelType string `json:"channelType" enum:"email,slack,webhook"`
+	Event       string `json:"event" enum:"firing,repeat,resolved"`
+	Status      string `json:"status" enum:"pending,sent,failed,superseded" doc:"pending also while it is tried again; superseded when it was not sent because the alert was closed by then."`
+	Attempts    int    `json:"attempts"`
+	HTTPStatus  *int   `json:"httpStatus" nullable:"true" doc:"HTTP status of the last attempt; null when there was none."`
+	Reason      string `json:"reason" doc:"Why the last attempt did not send; empty when it did or none was made."`
+	At          string `json:"at" format:"date-time" doc:"When it was sent, or queued when it was not."`
+}
+
+func toDelivery(d EpisodeDeliveriesRow) DeliveryBody {
+	out := DeliveryBody{
+		ChannelID: d.ChannelID, ChannelName: d.ChannelName, ChannelType: d.ChannelType, Event: d.Event,
+		Status:   shownStatus(d.Status, d.LastReason),
+		Attempts: int(d.Attempts), Reason: d.LastReason, At: wire.ISO(d.CreatedAt),
+	}
+	if d.LastStatus != nil {
+		out.HTTPStatus = new(int(*d.LastStatus))
+	}
+	if d.SentAt != nil {
+		out.At = wire.ISO(*d.SentAt)
+	}
+	return out
+}
+
+func toEpisode(r Episode) EpisodeBody {
 	e := r.AlertEpisode
 	return EpisodeBody{
-		ID: e.ID, RuleID: e.RuleID, RuleName: r.RuleName, EnvironmentID: e.EnvironmentID, StartedAt: wire.ISO(e.StartedAt),
+		ID: e.ID, RuleID: e.RuleID, RuleName: r.RuleName, RuleMetric: r.RuleMetric, RuleStat: r.RuleStat,
+		RuleSeverity: r.RuleSeverity, RuleDeleted: r.RuleDeleted, EnvironmentID: e.EnvironmentID, StartedAt: wire.ISO(e.StartedAt),
 		EndedAt: wire.ISOPtr(e.EndedAt), EndReason: e.EndReason, FirstValue: e.FirstValue, LastValue: e.LastValue,
-		WorstValue: e.WorstValue, Silenced: e.Silenced,
+		WorstValue: e.WorstValue, Silenced: e.Silenced, Deliveries: slicesx.Map(r.Deliveries, toDelivery),
 	}
 }
 

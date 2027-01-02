@@ -281,7 +281,8 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   (a deadline, and the statement timeout)
   and starts no read after 40 s: what was not read is `slow` and due again. A rule of a window up to 1 h is evaluated
   every minute, 6 h every 5 and 24 h every 30. The limit `alert_rules.max` counts the rules of the organization
-  (`ctxflow_alert_rule_count`).
+  (`ctxflow_alert_rule_count`). The preview can also return the value over time (`service_series.go`): each family has
+  one series read, its window read grouped by the bucket of the time received, never one window read per bucket.
 - **Alert channels.** A rule sends to up to 5 channels of its project (`alert_channel`: email, Slack, webhook). The URL
   and the signing secret are sealed with `secretbox`. The evaluation writes one pending `alert_delivery` per channel in
   the transaction of the rule, with the message as it was then; nothing is sent inside it. `alerts.deliver` is an
