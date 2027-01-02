@@ -114,11 +114,13 @@ func userActor(t testing.TB, userID string) actor {
 	return actor{"user", userID, harness.One[string](t, `select email from "user" where id = $1`, userID)}
 }
 
-// call is one mutation of an organization and the credential that makes it.
+// call is one mutation of an organization and the credential that makes it. reader, when set, is a member who reads
+// each recorded row back through the API; the server then needs audit_log.
 type call struct {
 	s      *harness.Server
 	tenant string
 	cred   harness.Credential
+	reader harness.Credential
 }
 
 // record runs one mutation, requires a 2xx answer and exactly one new audit row (AC-1), and returns both.
@@ -136,6 +138,9 @@ func (c call) record(t *testing.T, method, path string, body any) (harness.Resp,
 	}
 	if got := added[0].OccurredAt; got.Before(start) || got.After(time.Now().Add(time.Minute)) {
 		t.Errorf("%s %s: occurred_at %s is not the time of the call", method, path, got)
+	}
+	if c.reader != (harness.Credential{}) {
+		c.readBack(t, added[0])
 	}
 	return r, added[0]
 }

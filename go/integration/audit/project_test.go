@@ -9,7 +9,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// projectSuite is organization A of a world, licensed by an instance cert, and its owner.
+// projectSuite is organization A of a world, licensed by an instance cert, and its owner, who reads each row back.
 type projectSuite struct {
 	call
 	w     *harness.World
@@ -19,10 +19,10 @@ type projectSuite struct {
 func newProjectSuite(t *testing.T) *projectSuite {
 	t.Helper()
 	l := newLicensing(t)
-	l.instanceCert(t, featureRecord)
+	l.instanceCert(t, featureRecord, featureLog)
 	w := harness.SeedWorld(t, l.s)
 	return &projectSuite{
-		call:  call{l.s, w.A.Tenant.TenantID, w.A.As(harness.RoleOwner)},
+		s: l.s, tenant: w.A.Tenant.TenantID, cred: w.A.As(harness.RoleOwner), reader: w.A.As(harness.RoleOwner),
 		w:     w,
 		owner: userActor(t, w.A.UserIDs[harness.RoleOwner]),
 	}

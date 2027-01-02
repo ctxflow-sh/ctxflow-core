@@ -23,9 +23,10 @@ func newOrgSuite(t *testing.T, l *licensing, label string) *orgSuite {
 	t.Helper()
 	org := harness.SeedTenant(t, label)
 	m := harness.SeedMember(t, org, harness.MemberOpts{Role: harness.RoleOwner})
+	cred := harness.Credential{Cookie: m.Cookie}
 	return &orgSuite{
-		call: call{l.s, org.TenantID, harness.Credential{Cookie: m.Cookie}},
-		l:    l, org: org, ownerID: m.UserID, owner: userActor(t, m.UserID),
+		s: l.s, tenant: org.TenantID, cred: cred, reader: cred,
+		l: l, org: org, ownerID: m.UserID, owner: userActor(t, m.UserID),
 	}
 }
 
@@ -48,10 +49,10 @@ func (f *orgSuite) roles(t *testing.T) map[string]string {
 	return out
 }
 
-// An instance cert with audit_record (the Cloud case) records the actions of every organization.
+// An instance cert with audit_record (the Cloud case; audit_log for the read back) records the actions of every organization.
 func TestOrganizationActions(t *testing.T) {
 	l := newLicensing(t)
-	l.instanceCert(t, featureRecord)
+	l.instanceCert(t, featureRecord, featureLog)
 	t.Run("AC-1: organization.updated and organization.ownership_transferred", func(t *testing.T) {
 		updateAndTransfer(t, newOrgSuite(t, l, "audit-org"))
 	})
@@ -106,6 +107,8 @@ func updateAndTransfer(t *testing.T, f *orgSuite) {
 }
 
 func deleteRestorePurge(t *testing.T, f *orgSuite) {
+	// a deleted organization leaves the session with none to read
+	f.reader = harness.Credential{}
 	id := f.org.TenantID
 	body := map[string]any{"organizationId": id}
 	name := harness.One[string](t, `select name from organization where id = $1`, id)
