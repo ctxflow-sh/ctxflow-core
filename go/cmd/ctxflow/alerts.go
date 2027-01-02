@@ -8,6 +8,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/alerts"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
@@ -48,6 +49,7 @@ type viewDeps struct {
 	books      modelprices.Books
 	executions *runs.Runner
 	licenses   *license.Service
+	trail      audit.Source
 	notices    *notifications.Service
 	channels   alerts.Channels
 	logger     *slog.Logger
@@ -61,7 +63,7 @@ func openAlertPool(ctx context.Context, url string) (*db.Pool, error) {
 // newAlertEvaluator returns the evaluator of the alert rules on its pool, for the server and the sweep command. No alert
 // metric reads a score or a cost, so its readings need neither entitlements nor list prices.
 func newAlertEvaluator(pool *db.Pool, notices *notifications.Service, baseURL string, logger *slog.Logger) *alerts.Evaluator {
-	readers := analytics.NewService(pool, evals.NewService(pool, nil), modelprices.Books{})
+	readers := analytics.NewService(pool, evals.NewService(pool, nil, audit.Off()), modelprices.Books{})
 	evaluator := alerts.NewEvaluator(pool, readers, notices, logger)
 	evaluator.BaseURL = baseURL
 	return evaluator
@@ -74,7 +76,7 @@ func registerViews(ctx context.Context, contract *api.API, d viewDeps, url strin
 	if err != nil {
 		return nil, alerting{}, err
 	}
-	alerts.Register(contract, alerts.NewService(d.pool, d.licenses, views, d.notices, d.channels, d.logger))
+	alerts.Register(contract, alerts.NewService(d.pool, d.licenses, views, d.notices, d.channels, d.trail, d.logger))
 	if offline {
 		return views, alerting{}, nil
 	}
@@ -90,19 +92,23 @@ func registerViews(ctx context.Context, contract *api.API, d viewDeps, url strin
 	return views, alerting{evaluator: evaluator, pool: own}, alerts.RegisterDelivery(d.executions, deliverer)
 }
 
-// sweepDelivery registers, for the sweep command, the kind that sends the alert messages. It reads the limits of the
-// organizations as the server does.
-func sweepDelivery(executions *runs.Runner, pool, alertPool *db.Pool, cfg config.Sweep, logger *slog.Logger) error {
+// sweepLicenses is the license service of the sweep command: it reads the entitlements of the organizations as the
+// server does.
+func sweepLicenses(pool *db.Pool, cfg config.Sweep, logger *slog.Logger) (*license.Service, error) {
 	licenseCfg, err := license.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	licenseCfg.AuthSecret, licenseCfg.BaseURL, licenseCfg.Version = cfg.AuthSecret, cfg.BaseURL, version
+	return license.NewService(pool, licenseCfg, logger, &background.Group{}), nil
+}
+
+// sweepDelivery registers, for the sweep command, the kind that sends the alert messages.
+func sweepDelivery(executions *runs.Runner, pool, alertPool *db.Pool, licenses *license.Service, cfg config.Sweep, logger *slog.Logger) error {
 	mailer, err := mail.New(cfg.Mail, logger)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	licenses := license.NewService(pool, licenseCfg, logger, &background.Group{})
 	return alerts.RegisterDelivery(executions, alerts.NewDeliverer(alertPool, alerts.Channels{
 		Config: alertChannelConfig(cfg.AuthSecret, cfg.AllowPrivateWebhooks == "1"), Mailer: mailer,
 		Meter: limits.NewService(pool, licenses, logger), BaseURL: cfg.BaseURL,

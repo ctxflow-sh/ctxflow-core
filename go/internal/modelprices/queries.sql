@@ -33,3 +33,10 @@ RETURNING id, provider, model, valid_from, input_usd::text AS input_usd, output_
 
 -- name: DeletePrice :execrows
 DELETE FROM model_price WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
+
+-- name: GetPrice :one
+SELECT id, provider, model, valid_from, input_usd::text AS input_usd, output_usd::text AS output_usd,
+  cache_read_usd, cache_write_usd, created_at, updated_at
+FROM model_price
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id
+FOR UPDATE;

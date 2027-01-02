@@ -51,13 +51,6 @@ func rename(ctx context.Context, tx db.TenantTx, p RenameEnvironmentParams) (Env
 	return lookup.Or(row, err, "rename environment", apierr.NewNotFound(environmentNotFound))
 }
 
-// exists says whether the project has a live environment with that id.
-func exists(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (bool, error) {
-	id, err := New(db.Q(tx)).FindEnvironmentID(ctx, FindEnvironmentIDParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
-	_, found, err := lookup.Found(id, err, "find environment")
-	return found, err
-}
-
 // readSettings returns the ledger retention of an environment; NOT_FOUND when there is none.
 func readSettings(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (*int32, error) {
 	days, err := New(db.Q(tx)).ReadEnvironmentSettings(ctx, ReadEnvironmentSettingsParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
@@ -128,4 +121,14 @@ func signalsSeen(ctx context.Context, q *Queries, tenantID, projectID, environme
 		}
 	}
 	return seen, nil
+}
+
+// hold is one environment of a project, its row locked until the transaction ends; NOT_FOUND when there is none.
+func hold(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (Environment, error) {
+	q := New(db.Q(tx))
+	if err := q.LockEnvironment(ctx, LockEnvironmentParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID}); err != nil {
+		return Environment{}, db.Wrap(err, "lock environment")
+	}
+	row, err := q.GetEnvironment(ctx, GetEnvironmentParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
+	return lookup.Or(row, err, "get environment", apierr.NewNotFound(environmentNotFound))
 }

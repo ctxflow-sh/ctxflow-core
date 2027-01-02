@@ -6,11 +6,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -27,6 +30,7 @@ const (
 type Service struct {
 	pool           *db.Pool
 	log            *slog.Logger
+	trail          audit.Source
 	maxServiceDays int
 	// confirmEmail is true when the instance can mail: a personal token then needs a confirmed email.
 	confirmEmail bool
@@ -36,8 +40,8 @@ type Service struct {
 
 // NewService returns a Service that works on pool. maxServiceDays is the longest life of a service key
 // (ParseServiceMaxDays); confirmEmail is true when the instance can mail.
-func NewService(pool *db.Pool, log *slog.Logger, maxServiceDays int, confirmEmail bool) *Service {
-	return &Service{pool: pool, log: log, maxServiceDays: maxServiceDays, confirmEmail: confirmEmail, now: time.Now}
+func NewService(pool *db.Pool, trail audit.Source, log *slog.Logger, maxServiceDays int, confirmEmail bool) *Service {
+	return &Service{pool: pool, trail: trail, log: log, maxServiceDays: maxServiceDays, confirmEmail: confirmEmail, now: time.Now}
 }
 
 // Creator is who creates a credential.
@@ -106,14 +110,30 @@ func (s *Service) CreateServiceKey(ctx context.Context, c Creator, in NewService
 	if err != nil {
 		return Created{}, err
 	}
-	return s.mint(ctx, KindService, c.TenantID, in.Name, days, meta)
+	return s.mint(ctx, mintRequest{
+		kind: KindService, referenceID: c.TenantID, name: in.Name, days: days, metadata: meta,
+		tenantID: c.TenantID, by: c.UserID, action: audit.ServiceKeyCreated, projectID: in.ProjectID, role: in.Role,
+	})
 }
 
 // RevokeServiceKey revokes a service key of the organization, whoever created it; NOT_FOUND for the key of another one.
-func (s *Service) RevokeServiceKey(ctx context.Context, tenantID, keyID string) (out Credential, err error) {
-	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		out, err = disableOwned(ctx, tx, KindService, tenantID, keyID, "Key not found")
-		return err
+func (s *Service) RevokeServiceKey(ctx context.Context, c tenant.Context, keyID string) (out Credential, err error) {
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Credential{}, err
+	}
+	err = db.WithTenant(ctx, s.pool, c.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		if out, err = disableOwned(ctx, tx, KindService, c.TenantID, keyID, "Key not found"); err != nil {
+			return err
+		}
+		meta, err := ParseServiceMetadata(out.Metadata)
+		if err != nil {
+			// A key whose metadata cannot be read is still revoked; the row has no project and no role.
+			meta = ServiceMetadata{}
+		}
+		e := credentialEvent(audit.ServiceKeyRevoked, out)
+		e.ProjectID, e.Before = meta.ProjectID, fieldsOf(out, meta.Role)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -152,16 +172,58 @@ func (s *Service) CreatePersonalToken(ctx context.Context, c Creator, in NewPers
 	if err != nil {
 		return Created{}, err
 	}
-	return s.mint(ctx, KindPersonal, c.UserID, in.Name, days, meta)
+	return s.mint(ctx, mintRequest{
+		kind: KindPersonal, referenceID: c.UserID, name: in.Name, days: days, metadata: meta,
+		tenantID: c.TenantID, by: c.UserID, action: audit.PersonalTokenCreated,
+	})
 }
 
 // RevokePersonalToken revokes a personal token of the user; NOT_FOUND for the token of another user.
 func (s *Service) RevokePersonalToken(ctx context.Context, userID, keyID string) (out Credential, err error) {
-	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		out, err = disableOwned(ctx, tx, KindPersonal, userID, keyID, "Token not found")
-		return err
+	tenantID, err := s.tokenOrganization(ctx, userID, keyID)
+	if err != nil {
+		return Credential{}, err
+	}
+	// A token with no organization (or none of the user: the revocation answers NOT_FOUND) has no trail.
+	if tenantID == "" {
+		err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+			out, err = disableOwned(ctx, tx, KindPersonal, userID, keyID, "Token not found")
+			return err
+		})
+		return out, err
+	}
+	rec, err := s.trail.For(ctx, tenantID, audit.UserActor(userID))
+	if err != nil {
+		return Credential{}, err
+	}
+	err = db.WithTenant(ctx, s.pool, tenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		if out, err = disableOwned(ctx, tx, KindPersonal, userID, keyID, "Token not found"); err != nil {
+			return err
+		}
+		e := credentialEvent(audit.PersonalTokenRevoked, out)
+		e.Before = fieldsOf(out, "")
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
+}
+
+// tokenOrganization is the organization a personal token of the user is fixed to, "" for none.
+func (s *Service) tokenOrganization(ctx context.Context, userID, keyID string) (string, error) {
+	tokens, err := s.ListPersonalTokens(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range tokens {
+		if t.ID != keyID {
+			continue
+		}
+		meta, err := ParsePersonalMetadata(t.Metadata)
+		if err != nil {
+			meta = PersonalMetadata{} // unreadable: the token is still revoked
+		}
+		return meta.OrganizationID, nil
+	}
+	return "", nil
 }
 
 func (s *Service) expiry(kind Kind, requested *int) (int, error) {
@@ -172,8 +234,21 @@ func (s *Service) expiry(kind Kind, requested *int) (int, error) {
 	return days, nil
 }
 
+// mintRequest is a credential to mint and what the audit trail says of it.
+type mintRequest struct {
+	kind              Kind
+	referenceID, name string
+	days              int
+	metadata          string
+	// tenantID is the organization of the credential, by the user who creates it.
+	tenantID, by string
+	action       audit.Action
+	// projectID and role are those of a service key.
+	projectID, role string
+}
+
 // mint generates a secret, stores its hash as the api-key plugin does and returns the row with the secret.
-func (s *Service) mint(ctx context.Context, kind Kind, referenceID, name string, days int, metadata string) (Created, error) {
+func (s *Service) mint(ctx context.Context, in mintRequest) (Created, error) {
 	s.sweepExpired(ctx)
 	secret, err := randx.String(secretLength, secretAlphabet)
 	if err != nil {
@@ -183,23 +258,40 @@ func (s *Service) mint(ctx context.Context, kind Kind, referenceID, name string,
 	if err != nil {
 		return Created{}, err
 	}
-	prefix := prefixes[kind]
+	prefix := prefixes[in.kind]
 	secret = prefix + secret
 	now := s.now()
 	key := newKey{
-		ID: id, Kind: kind, Name: name, ReferenceID: referenceID, Prefix: prefix,
+		ID: id, Kind: in.kind, Name: in.name, ReferenceID: in.referenceID, Prefix: prefix,
 		Start:   secret[:len(prefix)+startLength],
-		KeyHash: secretbox.SHA256Base64(secret), ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour), Now: now, Metadata: metadata,
+		KeyHash: secretbox.SHA256Base64(secret), ExpiresAt: now.Add(time.Duration(in.days) * 24 * time.Hour), Now: now, Metadata: in.metadata,
+	}
+	rec, err := s.trail.For(ctx, in.tenantID, audit.UserActor(in.by))
+	if err != nil {
+		return Created{}, err
 	}
 	var row Credential
-	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		row, err = insert(ctx, tx, key)
-		return err
+	err = db.WithTenant(ctx, s.pool, in.tenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		if row, err = insert(ctx, tx, key); err != nil {
+			return err
+		}
+		e := credentialEvent(in.action, row)
+		e.ProjectID, e.After, e.Secrets = in.projectID, fieldsOf(row, in.role), []audit.Secret{audit.SecretSet("secret")}
+		return rec.Record(ctx, tx, e)
 	})
 	if err != nil {
 		return Created{}, err
 	}
 	return Created{Credential: row, Secret: secret}, nil
+}
+
+// fieldsOf is what the audit trail holds of a credential: its id, name and public start, never its secret or hash.
+func fieldsOf(c Credential, role string) audit.KeyFields {
+	return audit.KeyFields{ID: c.ID, Name: ptrx.Or(c.Name), Prefix: ptrx.Or(c.Start), Role: role}
+}
+
+func credentialEvent(action audit.Action, c Credential) audit.Event {
+	return audit.Event{Action: action, TargetID: c.ID, TargetLabel: ptrx.Or(c.Name)}
 }
 
 // sweepExpired removes the expired keys, at most once every sweepEvery; like the api-key plugin it is best effort.

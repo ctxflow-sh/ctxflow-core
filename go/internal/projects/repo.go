@@ -30,6 +30,14 @@ func find(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (Proj
 	return lookup.Or(p, err, "get project", apierr.NewNotFound(notFoundMessage))
 }
 
+// hold is find with the row locked until the transaction ends, so that what a change starts from stays true.
+func hold(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (Project, error) {
+	if err := New(db.Q(tx)).LockProject(ctx, LockProjectParams{TenantID: tenantID, ID: projectID}); err != nil {
+		return Project{}, db.Wrap(err, "lock project")
+	}
+	return find(ctx, tx, tenantID, projectID)
+}
+
 // notFoundMessage is the message of the 404 of a project.
 const notFoundMessage = "Project not found"
 

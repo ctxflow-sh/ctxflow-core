@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -38,6 +39,7 @@ type Service struct {
 	pool   *db.Pool
 	ent    Entitler
 	purger Purger
+	trail  audit.Source
 	// ledgerRetentionDays is the default ledger retention of a new environment; nil keeps the ledger forever.
 	ledgerRetentionDays *int
 	now                 func() time.Time
@@ -45,8 +47,8 @@ type Service struct {
 
 // NewService returns a Service that works on pool. ledgerRetentionDays is the default ledger retention of the
 // environments it creates (nil: forever).
-func NewService(pool *db.Pool, ent Entitler, purger Purger, ledgerRetentionDays *int) *Service {
-	return &Service{pool: pool, ent: ent, purger: purger, ledgerRetentionDays: ledgerRetentionDays, now: time.Now}
+func NewService(pool *db.Pool, ent Entitler, purger Purger, trail audit.Source, ledgerRetentionDays *int) *Service {
+	return &Service{pool: pool, ent: ent, purger: purger, trail: trail, ledgerRetentionDays: ledgerRetentionDays, now: time.Now}
 }
 
 // List returns the ingest status of every environment of a project; NOT_FOUND when the project is not the tenant's.
@@ -99,7 +101,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, name 
 	if err != nil {
 		return Environment{}, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		if err := assertProjectLive(ctx, tx, c.TenantID, projectID, true); err != nil {
 			return err
 		}
@@ -107,7 +109,12 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, name 
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, Slug: slug,
 			LedgerRetentionDays: wire.Int32Ptr(limits.Effective(ent.Limits).CapNullable(limits.RetentionMaxDays, s.ledgerRetentionDays)),
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		e := environmentEvent(audit.EnvironmentCreated, out)
+		e.After = fieldsOf(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -118,9 +125,14 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, envir
 	if err != nil {
 		return Environment{}, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = s.onEnvironment(ctx, c, projectID, environmentID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before Environment) (err error) {
 		out, err = rename(ctx, tx, RenameEnvironmentParams{TenantID: c.TenantID, ProjectID: projectID, ID: environmentID, Name: name})
-		return err
+		if err != nil {
+			return err
+		}
+		e := environmentEvent(audit.EnvironmentRenamed, out)
+		e.Before, e.After = fieldsOf(before), fieldsOf(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -141,21 +153,42 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	if err != nil {
 		return nil, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		found, err := exists(ctx, tx, c.TenantID, projectID, environmentID)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return apierr.NewNotFound(environmentNotFound)
-		}
+	err = s.onEnvironment(ctx, c, projectID, environmentID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before Environment) (err error) {
 		if err := limits.Effective(ent.Limits).CheckCeilingOrForever(limits.RetentionMaxDays, days); err != nil {
 			return err
 		}
-		out, err = updateSettings(ctx, tx, c.TenantID, projectID, environmentID, days)
-		return err
+		if out, err = updateSettings(ctx, tx, c.TenantID, projectID, environmentID, days); err != nil {
+			return err
+		}
+		after := before
+		after.LedgerRetentionDays = out
+		e := environmentEvent(audit.EnvironmentSettingsUpdated, after)
+		e.Before, e.After = fieldsOf(before), fieldsOf(after)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
+}
+
+// onEnvironment runs change on an environment of the project, locked, with the recorder of the organization.
+func (s *Service) onEnvironment(ctx context.Context, c tenant.Context, projectID, environmentID string,
+	change func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, before Environment) error,
+) error {
+	return audit.InTenant(ctx, s.trail, s.pool, c.TenantID, audit.ActorOf(c), c.InProject(projectID), func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
+		before, err := hold(ctx, tx, c.TenantID, projectID, environmentID)
+		if err != nil {
+			return err
+		}
+		return change(ctx, tx, rec, before)
+	})
+}
+
+// fieldsOf is what the audit trail holds of an environment.
+func fieldsOf(e Environment) audit.EnvironmentFields {
+	return audit.EnvironmentFields{Name: e.Name, LedgerRetentionDays: e.LedgerRetentionDays}
+}
+
+func environmentEvent(action audit.Action, e Environment) audit.Event {
+	return audit.Event{Action: action, ProjectID: e.ProjectID, EnvironmentID: e.ID, TargetID: e.ID, TargetLabel: e.Name}
 }
 
 func target(c tenant.Context, projectID, environmentID string) purge.Target {

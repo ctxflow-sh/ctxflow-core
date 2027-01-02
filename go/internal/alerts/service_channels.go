@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -44,6 +45,10 @@ const (
 
 	// signingKeySize is the bytes of the key of a webhook signature.
 	signingKeySize = 32
+
+	// urlSecret and signingSecret name the secrets of a channel in the audit trail.
+	urlSecret     = "url"
+	signingSecret = "signingSecret"
 )
 
 // Channel is a channel as it may be shown: without its URL and secret.
@@ -130,27 +135,46 @@ func (s *Service) CreateChannel(ctx context.Context, c tenant.Context, projectID
 			return out, "", err
 		}
 	}
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
-		if err := admitChannel(ctx, tx, c.TenantID, projectID); err != nil {
+	err = audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
+		if err := admitNew(ctx, tx, c.TenantID, projectID, n.Type, recipients); err != nil {
 			return err
-		}
-		if n.Type == channelEmail {
-			if err := requireRecipients(ctx, tx, c.TenantID, recipients); err != nil {
-				return err
-			}
 		}
 		row, err := addChannel(ctx, tx, InsertChannelParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, Type: n.Type,
 			Recipients: recipients, TargetSealed: target.sealed, TargetHint: target.hint, SigningSealed: target.signing,
 			CreatedBy: new(c.AuditRef()),
 		})
+		if err != nil {
+			return err
+		}
 		out = Channel{AlertChannel: row, SecretState: secretOK}
-		return err
+		return rec.Record(ctx, tx, channelCreated(out, target))
 	})
 	if err != nil {
 		return Channel{}, "", err
 	}
 	return out, secret, nil
+}
+
+// admitNew is VALIDATION when the project cannot take a new channel of the type with those recipients.
+func admitNew(ctx context.Context, tx db.TenantTx, tenantID, projectID, channelType string, recipients []string) error {
+	if err := admitChannel(ctx, tx, tenantID, projectID); err != nil || channelType != channelEmail {
+		return err
+	}
+	return requireRecipients(ctx, tx, tenantID, recipients)
+}
+
+// channelCreated is the audit event of a new channel: which secrets it was given, never their values.
+func channelCreated(c Channel, target channelTarget) audit.Event {
+	e := channelEvent(audit.AlertChannelCreated, c)
+	e.After = channelFields(c)
+	if target.sealed != nil {
+		e.Secrets = append(e.Secrets, audit.SecretSet(urlSecret))
+	}
+	if target.signing != nil {
+		e.Secrets = append(e.Secrets, audit.SecretSet(signingSecret))
+	}
+	return e
 }
 
 // destination validates where a new channel sends. It may look a name up, so it runs outside a transaction.
@@ -257,7 +281,11 @@ func (s *Service) UpdateChannel(ctx context.Context, c tenant.Context, projectID
 	if err != nil {
 		return Channel{}, err
 	}
-	return s.rewrite(ctx, c, projectID, id, func(ctx context.Context, tx db.TenantTx, row AlertChannel) (UpdateChannelParams, error) {
+	var secrets []audit.Secret
+	if p.URL != nil {
+		secrets = []audit.Secret{audit.SecretReplaced(urlSecret)}
+	}
+	return s.rewrite(ctx, c, projectID, id, audit.Event{Action: audit.AlertChannelUpdated, Secrets: secrets}, func(ctx context.Context, tx db.TenantTx, row AlertChannel) (UpdateChannelParams, error) {
 		if p.Recipients != nil {
 			if err := requireRecipients(ctx, tx, c.TenantID, next.Recipients); err != nil {
 				return UpdateChannelParams{}, err
@@ -267,12 +295,17 @@ func (s *Service) UpdateChannel(ctx context.Context, c tenant.Context, projectID
 	})
 }
 
-// rewrite holds a channel, stores what change makes of it and returns it as it reads after.
-func (s *Service) rewrite(ctx context.Context, c tenant.Context, projectID, id string,
+// rewrite holds a channel, stores what change makes of it and returns it as it reads after. The trail gets the action
+// and secrets of did, with the fields that changed.
+func (s *Service) rewrite(ctx context.Context, c tenant.Context, projectID, id string, did audit.Event,
 	change func(context.Context, db.TenantTx, AlertChannel) (UpdateChannelParams, error),
 ) (out Channel, err error) {
-	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+	err = audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
 		row, err := holdChannel(ctx, tx, LockChannelParams{TenantID: c.TenantID, ProjectID: projectID, ID: id})
+		if err != nil {
+			return err
+		}
+		before, err := s.channel(ctx, tx, c.TenantID, projectID, id)
 		if err != nil {
 			return err
 		}
@@ -283,8 +316,12 @@ func (s *Service) rewrite(ctx context.Context, c tenant.Context, projectID, id s
 		if err := changeChannel(ctx, tx, next); err != nil {
 			return err
 		}
-		out, err = s.channel(ctx, tx, c.TenantID, projectID, id)
-		return err
+		if out, err = s.channel(ctx, tx, c.TenantID, projectID, id); err != nil {
+			return err
+		}
+		e := channelEvent(did.Action, out)
+		e.Before, e.After, e.Secrets = channelFields(before), channelFields(out), did.Secrets
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -349,8 +386,17 @@ func (p preparedPatch) over(row AlertChannel) UpdateChannelParams {
 
 // DeleteChannel removes a channel, from its rules too, with its deliveries.
 func (s *Service) DeleteChannel(ctx context.Context, c tenant.Context, projectID, id string) error {
-	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
-		return dropChannel(ctx, tx, DeleteChannelParams{TenantID: c.TenantID, ProjectID: projectID, ID: id})
+	return audit.InProject(ctx, s.trail, s.pool, c, projectID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) error {
+		before, err := s.channel(ctx, tx, c.TenantID, projectID, id)
+		if err != nil {
+			return err
+		}
+		if err := dropChannel(ctx, tx, DeleteChannelParams{TenantID: c.TenantID, ProjectID: projectID, ID: id}); err != nil {
+			return err
+		}
+		e := channelEvent(audit.AlertChannelDeleted, before)
+		e.Before = channelFields(before)
+		return rec.Record(ctx, tx, e)
 	})
 }
 
@@ -360,7 +406,8 @@ func (s *Service) RotateSecret(ctx context.Context, c tenant.Context, projectID,
 	if err != nil {
 		return Channel{}, "", err
 	}
-	out, err := s.rewrite(ctx, c, projectID, id, func(_ context.Context, _ db.TenantTx, row AlertChannel) (UpdateChannelParams, error) {
+	did := audit.Event{Action: audit.AlertChannelSecretRotated, Secrets: []audit.Secret{audit.SecretReplaced(signingSecret)}}
+	out, err := s.rewrite(ctx, c, projectID, id, did, func(_ context.Context, _ db.TenantTx, row AlertChannel) (UpdateChannelParams, error) {
 		if row.Type != channelWebhook {
 			return UpdateChannelParams{}, invalid("channelId", "only a webhook channel has a signing secret")
 		}

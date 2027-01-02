@@ -339,3 +339,10 @@ sql:
         <<: *gogen
         package: prompts
         out: internal/prompts
+  - <<: *module
+    queries: internal/audit/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: audit
+        out: internal/audit

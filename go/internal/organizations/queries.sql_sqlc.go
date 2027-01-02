@@ -661,6 +661,16 @@ func (q *Queries) ListUserInvitations(ctx context.Context, email string) ([]List
 	return items, nil
 }
 
+const lockOrganization = `-- name: LockOrganization :exec
+SELECT id FROM organization WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Locks the row of an organization against other changes until the transaction ends.
+func (q *Queries) LockOrganization(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, lockOrganization, id)
+	return err
+}
+
 const lockTransferMembers = `-- name: LockTransferMembers :many
 SELECT id, user_id, role FROM member
 WHERE organization_id = $1 AND (user_id = $2 OR id = $3)

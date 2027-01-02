@@ -2,8 +2,10 @@ package purge
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
@@ -29,15 +31,24 @@ type OrganizationDeleted struct {
 // it active to the next live organization of its user, or to none. 404 when it is missing or already marked. Members
 // keep their rows until the purge, so a restore can undo it, but lose access at once.
 func (s *Service) DeleteOrganization(ctx context.Context, organizationID, requestedBy string) (out OrganizationDeleted, err error) {
+	rec, err := s.trail.For(ctx, organizationID, audit.ActorFromRef(requestedBy))
+	if err != nil {
+		return out, err
+	}
 	err = db.WithTenant(ctx, s.pool, organizationID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		out, err = deleteOrganizationIn(ctx, tx, organizationID, requestedBy)
+		out, err = deleteOrganizationIn(ctx, tx, rec, organizationID, requestedBy)
 		return err
 	})
 	return out, err
 }
 
-func deleteOrganizationIn(ctx context.Context, tx db.TenantTx, organizationID, requestedBy string) (OrganizationDeleted, error) {
-	marked, found, err := readMark(ctx, tx, ScopeOrganization, Target{TenantID: organizationID}, requestedBy)
+func deleteOrganizationIn(ctx context.Context, tx db.TenantTx, rec audit.Recorder, organizationID, requestedBy string) (OrganizationDeleted, error) {
+	t := Target{TenantID: organizationID}
+	name, err := targetName(ctx, tx, ScopeOrganization, t)
+	if err != nil {
+		return OrganizationDeleted{}, err
+	}
+	marked, found, err := readMark(ctx, tx, ScopeOrganization, t, requestedBy)
 	if err != nil {
 		return OrganizationDeleted{}, err
 	}
@@ -46,6 +57,9 @@ func deleteOrganizationIn(ctx context.Context, tx db.TenantTx, organizationID, r
 	}
 	next, err := moveOrganizationSessions(ctx, tx, organizationID, requestedBy)
 	if err != nil {
+		return OrganizationDeleted{}, err
+	}
+	if err := rec.Record(ctx, tx, eventOf(deleted, ScopeOrganization, t, name)); err != nil {
 		return OrganizationDeleted{}, err
 	}
 	return OrganizationDeleted{MarkedDeleted: marked, ActiveOrganizationID: next}, nil
@@ -111,7 +125,11 @@ func (s *Service) AccountOrganizations(ctx context.Context, userID string) (out 
 // user row goes. One transaction: the organizations of the user are locked (in the order member_keep_owner uses), the
 // rule is checked again under the lock, and either every organization the user is alone in is marked or none.
 func (s *Service) PrepareAccountDelete(ctx context.Context, userID string) error {
-	err := db.WithTenantSwitch(ctx, s.pool, func(ctx context.Context, tx db.TenantTx, enter func(context.Context, string) error) error {
+	recorders, err := s.accountRecorders(ctx, userID)
+	if err != nil {
+		return err
+	}
+	err = db.WithTenantSwitch(ctx, s.pool, func(ctx context.Context, tx db.TenantTx, enter func(context.Context, string) error) error {
 		if err := readLockOrganizations(ctx, tx, userID); err != nil {
 			return err
 		}
@@ -122,17 +140,47 @@ func (s *Service) PrepareAccountDelete(ctx context.Context, userID string) error
 		if err := AssertAccountDeletable(found); err != nil {
 			return err
 		}
-		for _, org := range found.Alone {
-			if err := enter(ctx, org.ID); err != nil {
-				return err
-			}
-			if _, err := deleteOrganizationIn(ctx, tx, org.ID, userID); err != nil {
-				return err
-			}
-		}
-		return nil
+		return deleteAlone(ctx, tx, enter, recorders, found, userID)
 	})
 	return lastOwnerRefusal(err)
+}
+
+// deleteAlone marks deleted the organizations the user is alone in, in the transaction of the account delete.
+func deleteAlone(ctx context.Context, tx db.TenantTx, enter func(context.Context, string) error,
+	recorders map[string]audit.Recorder, found AccountOrganizations, userID string,
+) error {
+	for _, org := range found.Alone {
+		if err := enter(ctx, org.ID); err != nil {
+			return err
+		}
+		rec, ok := recorders[org.ID]
+		if !ok {
+			return errAccountChanged
+		}
+		if _, err := deleteOrganizationIn(ctx, tx, rec, org.ID, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// errAccountChanged means the organizations of the user changed between the reads of an account delete.
+var errAccountChanged = errors.New("purge: the organizations of the account changed, try again")
+
+// accountRecorders is the recorder of each organization that goes with the account. It is read before the transaction of
+// the delete: the entitlements are read on another connection.
+func (s *Service) accountRecorders(ctx context.Context, userID string) (map[string]audit.Recorder, error) {
+	found, err := s.AccountOrganizations(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]audit.Recorder, len(found.Alone))
+	for _, org := range found.Alone {
+		if out[org.ID], err = s.trail.For(ctx, org.ID, audit.UserActor(userID)); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // AccountImpact is what deleting an account takes with it and what blocks it.

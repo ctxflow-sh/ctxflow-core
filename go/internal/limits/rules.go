@@ -57,6 +57,8 @@ const (
 	AlertTestsPerDay Name = "alert_tests.per_day"
 	// AlertDeliveriesPerDay is the alert messages an organization may have sent per UTC day.
 	AlertDeliveriesPerDay Name = "alert_deliveries.per_day"
+	// AuditRetentionDays is the days the audit trail of an organization is kept.
+	AuditRetentionDays Name = "audit.retention_days"
 )
 
 // spec says where a limit is configured and which values it accepts.
@@ -115,6 +117,9 @@ const (
 	defaultAlertDeliveriesPerDay = 1000
 )
 
+// defaultAuditRetentionDays is audit.retention_days when it is not configured: the trail is never kept forever by default.
+const defaultAuditRetentionDays = 90
+
 // specs lists every limit, in the order the effective limits are reported.
 var specs = []struct {
 	name Name
@@ -139,6 +144,7 @@ var specs = []struct {
 	{AlertRulesMax, spec{"CTXFLOW_LIMITS_ALERT_RULES_MAX", true, 1, positiveInteger, 0}},
 	{AlertTestsPerDay, spec{"CTXFLOW_LIMITS_ALERT_TESTS_PER_DAY", true, 1, positiveInteger, defaultAlertTestsPerDay}},
 	{AlertDeliveriesPerDay, spec{"CTXFLOW_LIMITS_ALERT_DELIVERIES_PER_DAY", true, 1, positiveInteger, defaultAlertDeliveriesPerDay}},
+	{AuditRetentionDays, spec{"CTXFLOW_LIMITS_AUDIT_RETENTION_DAYS", true, 1, positiveInteger, defaultAuditRetentionDays}},
 }
 
 // maxOf is the highest value of the limits that have a maximum.

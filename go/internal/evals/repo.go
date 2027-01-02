@@ -28,6 +28,14 @@ func lockActive(ctx context.Context, tx db.TenantTx, projectID string) error {
 	return nil
 }
 
+// hold is find under the lock of the fields of the project, so that what a change starts from stays true.
+func hold(ctx context.Context, tx db.TenantTx, tenantID, projectID, configID string) (ScoreConfig, error) {
+	if err := lockActive(ctx, tx, projectID); err != nil {
+		return ScoreConfig{}, err
+	}
+	return find(ctx, tx, tenantID, projectID, configID)
+}
+
 // totals gives the active fields of the project and the position after its last field.
 func totals(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (ScoreConfigTotalsRow, error) {
 	row, err := New(db.Q(tx)).ScoreConfigTotals(ctx, ScoreConfigTotalsParams{TenantID: tenantID, ProjectID: projectID})

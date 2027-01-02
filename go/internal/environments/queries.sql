@@ -30,9 +30,6 @@ RETURNING *;
 -- name: RenameEnvironment :one
 UPDATE environment SET name = @name WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id RETURNING *;
 
--- name: FindEnvironmentID :one
-SELECT id FROM environment WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
-
 -- name: ReadEnvironmentSettings :one
 SELECT ledger_retention_days FROM environment WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;
 
@@ -142,3 +139,10 @@ SELECT 'source-reads'::text AS signal,
       (SELECT s.received_at, s.trace_id, s.started_at FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= (SELECT at FROM floor) AND s.status <> 'error' AND s.step_kind = 'data-write' AND EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.span_id = s.id AND r.artifact_kind = 'record' AND r.direction = 'output') ORDER BY s.received_at DESC, s.started_at DESC LIMIT 1)
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen;
+
+-- name: LockEnvironment :exec
+-- Locks the row of an environment against other changes until the transaction ends.
+SELECT id FROM environment WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id FOR NO KEY UPDATE;
+
+-- name: GetEnvironment :one
+SELECT * FROM environment WHERE tenant_id = @tenant_id AND project_id = @project_id AND id = @id;

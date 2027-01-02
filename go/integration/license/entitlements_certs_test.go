@@ -4,7 +4,6 @@ package license
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
@@ -17,7 +16,7 @@ import (
 
 // freeLicensed is the free plan of the server: its limits come from the environment.
 var freeLicensed = entitlementsBody{
-	Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"export.per_day": 7, "verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "alert_tests.per_day": 100, "alert_deliveries.per_day": 1000, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80},
+	Plan: "free", Features: []featureBody{}, Limits: map[string]float64{"export.per_day": 7, "verify.per_day": 20, "audit.retention_days": 90, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "alert_tests.per_day": 100, "alert_deliveries.per_day": 1000, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80},
 }
 
 var paidFeatures = []featureBody{{Name: feature, Label: "Test paid feature"}}
@@ -50,11 +49,7 @@ func (es *entSuite) pasteCert(t *testing.T, cert string) {
 // pushOrgCert is the push of the hub: no session, no origin; the signature is the credential.
 func (es *entSuite) pushOrgCert(t *testing.T, cert string) harness.Resp {
 	t.Helper()
-	body, err := json.Marshal(map[string]string{"cert": cert})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return harness.Raw(t, es.licensed, http.MethodPost, "/api/license/org-cert", map[string]string{"Content-Type": "application/json"}, body)
+	return harness.PushOrgCert(t, es.licensed, cert)
 }
 
 // paid reads the paid route; the paid operation (huma) must answer the same status and body.
@@ -89,14 +84,6 @@ func paidBody(limits map[string]float64, scope string) entitlementsBody {
 	}
 }
 
-// resetLicenses empties the license tables, so that each case starts with no cert.
-func resetLicenses(t *testing.T) {
-	t.Helper()
-	for _, table := range []string{"instance_license", "license_iat_seen", "org_license"} {
-		harness.Exec(t, `delete from licensing.`+table)
-	}
-}
-
 func orgLicenseCount(t *testing.T) int {
 	t.Helper()
 	return harness.One[int](t, `select count(*)::int from licensing.org_license`)
@@ -125,7 +112,7 @@ func (es *entSuite) withCert(t *testing.T) {
 		{"org cert: a removed member gets the requirePermission error, not the org plan", es.removedMember},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			c.run(t)
 		})
 	}
@@ -139,7 +126,7 @@ func (es *entSuite) instanceCert(t *testing.T) {
 	harness.Equal(t, "paid route", [2]any{res.Status, res.Map(t)}, [2]any{200, map[string]any{"ok": true}})
 	harness.Equal(t, "paid route of another org", es.paid(t, es.cookieB).Status, http.StatusOK)
 	// The cert's value for a name it sets, the configured one (or the default) for the rest.
-	harness.Equal(t, "paid", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"spans.per_month": 5000, "export.per_day": 7, "verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "alert_tests.per_day": 100, "alert_deliveries.per_day": 1000, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}, "instance"))
+	harness.Equal(t, "paid", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"spans.per_month": 5000, "export.per_day": 7, "verify.per_day": 20, "audit.retention_days": 90, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "alert_tests.per_day": 100, "alert_deliveries.per_day": 1000, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}, "instance"))
 }
 
 // certGrace moves exp into the 14 days of grace, then past them: the paid route follows the entitlements read back.
@@ -151,7 +138,7 @@ func (es *entSuite) certGrace(t *testing.T) {
 	inGrace := es.licensedBody(t, es.cookieA)
 	harness.Equal(t, "in grace", [3]any{inGrace.Plan, inGrace.Features, inGrace.License.State}, [3]any{"paid", paidFeatures, "grace"})
 
-	resetLicenses(t)
+	harness.ResetLicenses(t)
 	es.pasteCert(t, es.makeCert(map[string]any{"iat": nowSec - 40*daySeconds, "exp": nowSec - graceSeconds - daySeconds}))
 	es.expectNotLicensed(t, es.cookieA)
 	es.expectNotLicensed(t, es.cookieB)
@@ -178,7 +165,7 @@ func (es *entSuite) orgCertPushed(t *testing.T) {
 	harness.Equal(t, "push", pushed, map[string]any{"status": float64(200)})
 	harness.Equal(t, "paid route of A", es.paid(t, es.cookieA).Status, http.StatusOK)
 	es.expectNotLicensed(t, es.cookieB)
-	harness.Equal(t, "A", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"export.per_day": 3, "verify.per_day": 20, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "alert_tests.per_day": 100, "alert_deliveries.per_day": 1000, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}, "org"))
+	harness.Equal(t, "A", es.licensedBody(t, es.cookieA), paidBody(map[string]float64{"export.per_day": 3, "verify.per_day": 20, "audit.retention_days": 90, "score_fields.max": 50, "model_tests.per_day": 100, "model_lists.per_day": 500, "alert_tests.per_day": 100, "alert_deliveries.per_day": 1000, "eval_run_turns.max": 1000, "annotation_queues.max": 50, "annotation_queues_total.max": 500, "annotation_queue_items.max": 5000, "model_prices.max": 500, "spans.warn_percent": 80}, "org"))
 	harness.Equal(t, "B", es.licensedBody(t, es.cookieB), freeLicensed)
 }
 
@@ -296,7 +283,7 @@ func (es *entSuite) licenseLimits(t *testing.T) {
 		{"retention.max_days: 409 limit_reached above the limit (ledger and text), saved at the limit", es.certRetentionLimit},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			resetLicenses(t)
+			harness.ResetLicenses(t)
 			c.run(t)
 		})
 	}

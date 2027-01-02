@@ -44,6 +44,51 @@ func (q *Queries) DeletePrice(ctx context.Context, arg DeletePriceParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const getPrice = `-- name: GetPrice :one
+SELECT id, provider, model, valid_from, input_usd::text AS input_usd, output_usd::text AS output_usd,
+  cache_read_usd, cache_write_usd, created_at, updated_at
+FROM model_price
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+FOR UPDATE
+`
+
+type GetPriceParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+type GetPriceRow struct {
+	ID            string
+	Provider      string
+	Model         string
+	ValidFrom     *time.Time
+	InputUsd      string
+	OutputUsd     string
+	CacheReadUsd  *string
+	CacheWriteUsd *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+func (q *Queries) GetPrice(ctx context.Context, arg GetPriceParams) (GetPriceRow, error) {
+	row := q.db.QueryRow(ctx, getPrice, arg.TenantID, arg.ProjectID, arg.ID)
+	var i GetPriceRow
+	err := row.Scan(
+		&i.ID,
+		&i.Provider,
+		&i.Model,
+		&i.ValidFrom,
+		&i.InputUsd,
+		&i.OutputUsd,
+		&i.CacheReadUsd,
+		&i.CacheWriteUsd,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertPrice = `-- name: InsertPrice :one
 INSERT INTO model_price (id, tenant_id, project_id, provider, model, valid_from, input_usd, output_usd, cache_read_usd,
   cache_write_usd, created_by)

@@ -203,6 +203,24 @@ func (q *Queries) LockOrganizationShared(ctx context.Context, tenantID string) e
 	return err
 }
 
+const lockProject = `-- name: LockProject :exec
+SELECT id
+FROM project
+WHERE tenant_id = $1 AND id = $2
+FOR NO KEY UPDATE
+`
+
+type LockProjectParams struct {
+	TenantID string
+	ID       string
+}
+
+// Locks the row of a project against other changes until the transaction ends.
+func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) error {
+	_, err := q.db.Exec(ctx, lockProject, arg.TenantID, arg.ID)
+	return err
+}
+
 const renameProject = `-- name: RenameProject :one
 UPDATE project SET name = $1 WHERE tenant_id = $2 AND id = $3 RETURNING id, tenant_id, name, slug, created_at, store_text, text_retention_days, deleted_at, kind
 `

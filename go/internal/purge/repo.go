@@ -186,3 +186,14 @@ func runStep(ctx context.Context, tx db.Unscoped, d due, batch int32) (rows int6
 	}
 	return row.RowsDeleted, row.Finished, nil
 }
+
+// readTargetName is the name of a live target, "" when there is none.
+func readTargetName(ctx context.Context, tx db.TenantTx, scope Scope, t Target) (string, error) {
+	name, err := New(db.Q(tx)).LiveTargetName(ctx, LiveTargetNameParams{
+		Scope: string(scope), TenantID: t.TenantID, ProjectID: t.ProjectID, EnvironmentID: t.EnvironmentID,
+	})
+	if err != nil {
+		return "", fmt.Errorf("read the name of the target: %w", err)
+	}
+	return name, nil
+}

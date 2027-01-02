@@ -54,7 +54,7 @@ func listOwned(ctx context.Context, tx db.Unscoped, kind Kind, referenceID strin
 }
 
 // disableOwned disables a credential and returns it, or a NOT_FOUND domain error when referenceID owns none with that id.
-func disableOwned(ctx context.Context, tx db.Unscoped, kind Kind, referenceID, id, notFound string) (Credential, error) {
+func disableOwned(ctx context.Context, tx db.Handle, kind Kind, referenceID, id, notFound string) (Credential, error) {
 	row, err := New(db.Q(tx)).DisableOwnedKey(ctx, DisableOwnedKeyParams{ConfigID: string(kind), ReferenceID: referenceID, ID: id})
 	if errors.Is(err, db.ErrNoRows) {
 		return Credential{}, apierr.NewNotFound(notFound)
@@ -66,7 +66,7 @@ func disableOwned(ctx context.Context, tx db.Unscoped, kind Kind, referenceID, i
 }
 
 // insert stores a new credential and returns its row.
-func insert(ctx context.Context, tx db.Unscoped, key newKey) (Credential, error) {
+func insert(ctx context.Context, tx db.Handle, key newKey) (Credential, error) {
 	row, err := New(db.Q(tx)).InsertKey(ctx, InsertKeyParams{
 		ID:          key.ID,
 		ConfigID:    string(key.Kind),

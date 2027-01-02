@@ -152,6 +152,7 @@ already hidden from every read.
   | `alerts.evaluate`     | `alerts`        | 1 minute  | Evaluates the due alert rules. A periodic kind of `runs` (below).                                                                                 |
   | `alerts.deliver`      | `alerts`        | 1 minute  | Sends the due alert messages to their channels. A periodic kind of `runs` (below).                                                                |
   | `alerts.purge`        | `alerts`        | 24 hours  | Deletes closed alert episodes and finished deliveries older than 90 days. A periodic kind of `runs`.                                              |
+  | `audit.purge`         | `audit`         | 24 hours  | Deletes audit events older than `audit.retention_days`, per organization. A periodic kind of `runs`.                                              |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
@@ -332,6 +333,18 @@ physical clean-up later.
   again.
 - **Deleted environments, projects and organizations** are hidden by the row policies (RLS hides the `environment` row,
   not the rows under it: a read that spans a whole project joins `environment` with `deleted_at IS NULL`).
+
+## Audit trail
+
+`internal/audit` writes one `audit_event` row in the transaction of each recorded change, only for an organization with
+the `audit_record` or `audit_log` feature. The app role cannot update or delete rows; `ctxflow_audit_purge`, which
+`audit.purge` calls, keeps the last 7 days whatever retention it is given. A command that records nothing takes
+`audit.Off()`.
+
+Known limits:
+
+- An account delete writes no `member.left` in the organizations the user shares with others.
+- The compensation delete of a creation that failed leaves the `created` row.
 
 ## Lock order
 

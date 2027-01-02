@@ -27,6 +27,14 @@ func orgByID(ctx context.Context, tx db.Handle, id string) (Organization, bool, 
 	return lookup.Found(o, err, "get organization")
 }
 
+// holdOrg is orgByID with the row locked until the transaction ends, so that what a change starts from stays true.
+func holdOrg(ctx context.Context, tx db.Handle, id string) (Organization, bool, error) {
+	if err := New(db.Q(tx)).LockOrganization(ctx, id); err != nil {
+		return Organization{}, false, db.Wrap(err, "lock organization")
+	}
+	return orgByID(ctx, tx, id)
+}
+
 func orgBySlug(ctx context.Context, tx db.Handle, slug string) (Organization, bool, error) {
 	o, err := New(db.Q(tx)).GetOrganizationBySlug(ctx, slug)
 	return lookup.Found(o, err, "get organization by slug")

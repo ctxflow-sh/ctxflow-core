@@ -100,17 +100,17 @@ func (f *orgSuite) prepareLifecycle(t *testing.T) *lifecycleState {
 	// data and keys: a second project deleted on its own first, and a key revoked by hand
 	created := f.ok(t, st.owner, http.MethodPost, projectsPath, map[string]any{"name": "Deleted Early"})
 	created.ValidateContract(t)
-	st.projectQ = idOf(t, created)
+	st.projectQ = harness.IDOf(t, created)
 	f.ok(t, st.owner, http.MethodDelete, projectsPath+"/"+st.projectQ, nil)
 	st.qDeleted = requireTime(t, "the project deleted on its own", deletedAt(t, projectsOf(t, st.tid), st.projectQ))
 	keys := fmt.Sprintf("%s/%s/environments/%s/api-keys", projectsPath, a.ProjectID, a.EnvironmentID)
-	st.handKey = idOf(t, f.ok(t, st.owner, http.MethodPost, keys, map[string]any{"name": "hand"}))
+	st.handKey = harness.IDOf(t, f.ok(t, st.owner, http.MethodPost, keys, map[string]any{"name": "hand"}))
 	f.ok(t, st.owner, http.MethodPost, keys+"/"+st.handKey+"/revoke", map[string]any{})
 	st.handKeyAt = requireTime(t, "the key revoked by hand", deletedAt(t, keysOf(t, st.tid), st.handKey))
 	if got := f.ingest(t, w.A.IngestKey); got != http.StatusOK {
 		t.Fatalf("ingest -> %d, want 200", got)
 	}
-	st.invited = idOf(t, f.ok(t, st.owner, http.MethodPost, authOrg+"/invite-member",
+	st.invited = harness.IDOf(t, f.ok(t, st.owner, http.MethodPost, authOrg+"/invite-member",
 		map[string]any{"email": "invitee-org-lifecycle@example.test", "role": "member"}))
 	return st
 }

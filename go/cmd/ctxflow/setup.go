@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/demosample"
@@ -228,15 +229,16 @@ func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string,
 		BaseURL: base, Methods: auth.Methods{auth.MethodPassword}, Admins: map[string]bool{email: true},
 	}, mailer, nil, bg, logger)
 	projections := projection.NewService(pool, logger)
+	trail := audit.NewService(licenses)
 	return &setupDeps{
 		accounts: accounts,
-		orgs:     organizations.NewService(pool, licenses, mailer, base, logger),
+		orgs:     organizations.NewService(pool, licenses, mailer, base, trail, logger),
 		// Create never deletes, so these two need no purger.
-		projects: projects.NewService(pool, licenses, nil, evals.NewService(pool, licenses), retention),
-		envs:     environments.NewService(pool, licenses, nil, retention),
-		keys:     envkeys.NewService(pool),
-		creds:    credentials.NewService(pool, logger, maxDays, mailer.Configured()),
-		ingest:   ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), evals.NewService(pool, licenses), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook),
+		projects: projects.NewService(pool, licenses, nil, evals.NewService(pool, licenses, trail), trail, retention),
+		envs:     environments.NewService(pool, licenses, nil, trail, retention),
+		keys:     envkeys.NewService(pool, trail),
+		creds:    credentials.NewService(pool, trail, logger, maxDays, mailer.Configured()),
+		ingest:   ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), evals.NewService(pool, licenses, trail), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook),
 		meter:    meter,
 		bg:       bg,
 		admins:   auth.InstanceAdmins(getenv(instanceAdminsVar)),

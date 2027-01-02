@@ -199,3 +199,15 @@ func DecodeJSON(t testing.TB, text string, v any) {
 		t.Fatalf("not the expected JSON: %v\n%s", err, text)
 	}
 }
+
+// IDOf is the id of the object an answer carries; the test fails when it has none.
+func IDOf(t testing.TB, r Resp) string {
+	t.Helper()
+	id := Decode[struct {
+		ID string `json:"id"`
+	}](t, r).ID
+	if id == "" {
+		t.Fatalf("%s %s -> %d: body without id: %s", r.method, r.target, r.Status, r.Body)
+	}
+	return id
+}

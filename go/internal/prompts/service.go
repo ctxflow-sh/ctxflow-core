@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
@@ -19,11 +20,14 @@ import (
 
 // Service holds the use cases of the prompts.
 type Service struct {
-	pool *db.Pool
+	pool  *db.Pool
+	trail audit.Source
 }
 
 // NewService returns a Service that works on pool.
-func NewService(pool *db.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *db.Pool, trail audit.Source) *Service {
+	return &Service{pool: pool, trail: trail}
+}
 
 // Prompted is a prompt with its newest version number and what each environment serves.
 type Prompted struct {
@@ -163,12 +167,12 @@ func (s *Service) Versions(ctx context.Context, c tenant.Context, ref PromptRef,
 }
 
 // lockActive locks a prompt that takes new versions and publications until the transaction ends.
-func lockActive(ctx context.Context, tx db.TenantTx, tenantID, projectID, promptID string) error {
+func lockActive(ctx context.Context, tx db.TenantTx, tenantID, projectID, promptID string) (Prompt, error) {
 	p, err := lockPromptRow(ctx, tx, tenantID, projectID, promptID)
 	if err == nil && p.ArchivedAt != nil {
-		return apierr.NewConflict(archivedMessage)
+		err = apierr.NewConflict(archivedMessage)
 	}
-	return err
+	return p, err
 }
 
 // CreateVersion adds the next version of a prompt. It publishes nothing.
@@ -177,7 +181,7 @@ func (s *Service) CreateVersion(ctx context.Context, c tenant.Context, projectID
 		return out, err
 	}
 	err = s.inPrompt(ctx, c, projectID, promptID, false, func(ctx context.Context, tx db.TenantTx) error {
-		if err := lockActive(ctx, tx, c.TenantID, projectID, promptID); err != nil {
+		if _, err := lockActive(ctx, tx, c.TenantID, projectID, promptID); err != nil {
 			return err
 		}
 		out, err = addVersion(ctx, tx, InsertVersionParams{
@@ -198,11 +202,16 @@ func (s *Service) Publish(ctx context.Context, c tenant.Context, p Publication, 
 	if err := checkVariants(variants); err != nil {
 		return out, err
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return out, err
+	}
 	err = s.inPrompt(ctx, c, p.ProjectID, p.PromptID, false, func(ctx context.Context, tx db.TenantTx) error {
 		if err := requireEnvironment(ctx, tx, c.TenantID, p.ProjectID, p.EnvironmentID); err != nil {
 			return err
 		}
-		if err := lockActive(ctx, tx, c.TenantID, p.ProjectID, p.PromptID); err != nil {
+		prompt, err := lockActive(ctx, tx, c.TenantID, p.ProjectID, p.PromptID)
+		if err != nil {
 			return err
 		}
 		versions, err := findVersionIDs(ctx, tx, VersionIDsParams{
@@ -222,7 +231,17 @@ func (s *Service) Publish(ctx context.Context, c tenant.Context, p Publication, 
 			TenantID: c.TenantID, ProjectID: p.ProjectID, PromptID: p.PromptID, EnvironmentID: p.EnvironmentID,
 			Seed: seedFor(live, variants), CreatedBy: c.AuditRef(),
 		}, versions, variants)
-		return err
+		if err != nil {
+			return err
+		}
+		e := audit.Event{
+			Action: audit.PromptPublished, ProjectID: p.ProjectID, EnvironmentID: p.EnvironmentID,
+			TargetID: p.PromptID, TargetLabel: prompt.Name, After: publicationFields(variants),
+		}
+		if live != nil {
+			e.Before = publicationFields(live.Variants)
+		}
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -250,4 +269,9 @@ func (s *Service) Rollouts(ctx context.Context, c tenant.Context, p Publication,
 		return err
 	})
 	return out, err
+}
+
+// publicationFields is what the audit trail holds of a publication.
+func publicationFields(variants []Variant) audit.PublicationFields {
+	return audit.PublicationFields{Variants: slicesx.Map(variants, func(v Variant) audit.VariantFields { return audit.VariantFields(v) })}
 }

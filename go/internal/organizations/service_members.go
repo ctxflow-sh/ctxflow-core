@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -96,18 +97,14 @@ type UpdateRoleInput struct {
 
 // UpdateMemberRole sets the roles of a member of an organization.
 func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleInput) (Member, error) {
-	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Member, error) {
-		roles := ParseRoleList(in.Roles...)
-		if len(roles) == 0 {
-			return Member{}, &FailureError{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
-		}
-		if len(roles) > 1 {
-			return Member{}, errOneRole
-		}
-		id, self, err := callerMember(ctx, tx, c, in.OrganizationID)
-		if err != nil {
-			return Member{}, err
-		}
+	roles := ParseRoleList(in.Roles...)
+	if len(roles) == 0 {
+		return Member{}, &FailureError{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
+	}
+	if len(roles) > 1 {
+		return Member{}, errOneRole
+	}
+	return runAsMember(ctx, s, c, in.OrganizationID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, id string, self MemberUser) (Member, error) {
 		target, err := s.roleTarget(ctx, tx, self, in.MemberID, id)
 		if err != nil {
 			return Member{}, err
@@ -115,7 +112,15 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 		if err := s.checkRoleChange(ctx, tx, id, self, target, roles); err != nil {
 			return Member{}, err
 		}
-		return lookup.Need[Member](errMemberNotFound)(setMemberRole(ctx, tx, in.MemberID, strings.Join(roles, ",")))
+		m, err := lookup.Need[Member](errMemberNotFound)(setMemberRole(ctx, tx, in.MemberID, strings.Join(roles, ",")))
+		if err != nil {
+			return Member{}, err
+		}
+		after := target
+		after.Role = m.Role
+		e := memberEvent(audit.MemberRoleUpdated, target)
+		e.Before, e.After = memberFields(target), memberFields(after)
+		return m, rec.Record(ctx, tx, e)
 	})
 }
 
@@ -175,11 +180,7 @@ func (s *Service) checkRoleChange(ctx context.Context, tx db.Handle, organizatio
 
 // RemoveMember removes a member (by member id or email) from an organization; their OAuth grants there go with it.
 func (s *Service) RemoveMember(ctx context.Context, c Caller, organizationID, idOrEmail string) (Member, error) {
-	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Member, error) {
-		id, self, err := callerMember(ctx, tx, c, organizationID)
-		if err != nil {
-			return Member{}, err
-		}
+	return runAsMember(ctx, s, c, organizationID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder, id string, self MemberUser) (Member, error) {
 		target, err := s.removeTarget(ctx, tx, id, idOrEmail)
 		if err != nil {
 			return Member{}, err
@@ -188,7 +189,12 @@ func (s *Service) RemoveMember(ctx context.Context, c Caller, organizationID, id
 			return Member{}, err
 		}
 		removed := Member{ID: target.ID, OrganizationID: target.OrganizationID, UserID: target.UserID, Role: target.Role, CreatedAt: target.CreatedAt}
-		return removed, s.drop(ctx, tx, c, target)
+		if err := s.drop(ctx, tx, c, target); err != nil {
+			return Member{}, err
+		}
+		e := memberEvent(audit.MemberRemoved, target)
+		e.Before = memberFields(target)
+		return removed, rec.Record(ctx, tx, e)
 	})
 }
 
@@ -248,7 +254,10 @@ func (s *Service) assertNotLastOwner(ctx context.Context, tx db.Handle, organiza
 
 // Leave removes the caller from an organization; their OAuth grants there go with it.
 func (s *Service) Leave(ctx context.Context, c Caller, organizationID string) (MemberUser, error) {
-	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (MemberUser, error) {
+	if organizationID == "" {
+		return MemberUser{}, errMemberNotFound
+	}
+	return runAudited(ctx, s, organizationID, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (MemberUser, error) {
 		m, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, organizationID))
 		if err != nil {
 			return m, err
@@ -258,7 +267,12 @@ func (s *Service) Leave(ctx context.Context, c Caller, organizationID string) (M
 				return m, err
 			}
 		}
-		return m, s.drop(ctx, tx, c, m)
+		if err := s.drop(ctx, tx, c, m); err != nil {
+			return m, err
+		}
+		e := memberEvent(audit.MemberLeft, m)
+		e.Before = memberFields(m)
+		return m, rec.Record(ctx, tx, e)
 	})
 }
 
@@ -268,7 +282,7 @@ func (s *Service) TransferOwnership(ctx context.Context, organizationID, userID,
 	if role != creatorRole {
 		return apierr.NewForbidden("Only an owner can transfer ownership")
 	}
-	_, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
+	_, err := runAudited(ctx, s, organizationID, userID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (struct{}, error) {
 		rows, err := lockTransfer(ctx, tx, organizationID, userID, memberID)
 		if err != nil {
 			return struct{}{}, err
@@ -280,8 +294,17 @@ func (s *Service) TransferOwnership(ctx context.Context, organizationID, userID,
 		if _, _, err := setMemberRole(ctx, tx, parties.target.ID, "owner"); err != nil {
 			return struct{}{}, err
 		}
-		_, _, err = setMemberRole(ctx, tx, parties.self.ID, "admin")
-		return struct{}{}, err
+		if _, _, err := setMemberRole(ctx, tx, parties.self.ID, "admin"); err != nil {
+			return struct{}{}, err
+		}
+		org, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID))
+		if err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, rec.Record(ctx, tx, audit.Event{
+			Action: audit.OrganizationOwnershipTransferred, TargetID: organizationID, TargetLabel: org.Name,
+			Before: audit.OwnerFields{OwnerUserID: userID}, After: audit.OwnerFields{OwnerUserID: parties.target.UserID},
+		})
 	})
 	return err
 }

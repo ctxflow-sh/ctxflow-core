@@ -13,6 +13,13 @@ SELECT *
 FROM project
 WHERE tenant_id = @tenant_id AND id = @id;
 
+-- name: LockProject :exec
+-- Locks the row of a project against other changes until the transaction ends.
+SELECT id
+FROM project
+WHERE tenant_id = @tenant_id AND id = @id
+FOR NO KEY UPDATE;
+
 -- name: LockOrganizationShared :exec
 -- Share-locks the organization row: deleting the organization takes it FOR UPDATE before it marks the projects, so a
 -- project created now is either marked with the rest or refused.

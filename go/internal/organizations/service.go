@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
@@ -33,13 +34,14 @@ type Service struct {
 	ent     Entitler
 	mailer  Mailer
 	baseURL string
+	trail   audit.Source
 	log     *slog.Logger
 	now     func() time.Time
 }
 
 // NewService returns a Service. baseURL is the public URL of the app: the invitation mail links to it.
-func NewService(pool *db.Pool, ent Entitler, mailer Mailer, baseURL string, log *slog.Logger) *Service {
-	return &Service{pool: pool, ent: ent, mailer: mailer, baseURL: baseURL, log: log, now: time.Now}
+func NewService(pool *db.Pool, ent Entitler, mailer Mailer, baseURL string, trail audit.Source, log *slog.Logger) *Service {
+	return &Service{pool: pool, ent: ent, mailer: mailer, baseURL: baseURL, trail: trail, log: log, now: time.Now}
 }
 
 // Caller is the user and the session that make a request.
@@ -292,11 +294,11 @@ type UpdateOrganizationInput struct {
 
 // Update changes the name, slug, logo or metadata of an organization. Owners and admins only.
 func (s *Service) Update(ctx context.Context, c Caller, in UpdateOrganizationInput) (Organization, error) {
-	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Organization, error) {
-		id := orgOf(c, in.OrganizationID)
-		if id == "" {
-			return Organization{}, errOrgNotFound
-		}
+	id := orgOf(c, in.OrganizationID)
+	if id == "" {
+		return Organization{}, errOrgNotFound
+	}
+	return runAudited(ctx, s, id, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (Organization, error) {
 		m, err := lookup.Need[MemberUser](refuse(statusBadRequest, "USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION"))(memberOf(ctx, tx, c.UserID, id))
 		if err != nil {
 			return Organization{}, err
@@ -308,7 +310,19 @@ func (s *Service) Update(ctx context.Context, c Caller, in UpdateOrganizationInp
 		if err != nil {
 			return Organization{}, err
 		}
-		return updateOrg(ctx, tx, p)
+		before, err := lookup.Need[Organization](errOrgNotFound)(holdOrg(ctx, tx, id))
+		if err != nil {
+			return Organization{}, err
+		}
+		after, err := updateOrg(ctx, tx, p)
+		if err != nil {
+			return Organization{}, err
+		}
+		return after, rec.Record(ctx, tx, audit.Event{
+			Action: audit.OrganizationUpdated, TargetID: id, TargetLabel: after.Name,
+			Before: organizationFields(before), After: organizationFields(after),
+			Secrets: logoSecrets(before.Logo, after.Logo),
+		})
 	})
 }
 
