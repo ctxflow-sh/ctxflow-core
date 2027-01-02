@@ -24,6 +24,8 @@ func TestSubdomains(t *testing.T) {
 	t.Run("AC8 the same organization may add its own subdomain and parent", d.ownOrg)
 	t.Run("AC8 one of two organizations that verify a domain at the same time holds it", d.raceSame)
 	t.Run("AC8 one of two organizations that verify a parent and a child at the same time holds it", d.raceParentChild)
+	t.Run("AC8 a multi-label public suffix covers only the subdomains of the verified name", d.multiLabelSuffix)
+	t.Run("AC5 two verifications of a domain by its organization at the same time both succeed", d.raceOwnVerify)
 	t.Run("AC5 upper case and a trailing dot name the same domain", d.trailingDot)
 }
 
@@ -138,6 +140,33 @@ func (d *subdomainSuite) raceParentChild(t *testing.T) {
 			names = [2]string{"eu." + base, base}
 		}
 		d.race(t, orgs, names)
+	}
+}
+
+func (d *subdomainSuite) multiLabelSuffix(t *testing.T) {
+	a, b := newOrg(t), newOrg(t)
+	label := strings.TrimSuffix(newDomain(), ".com") + ".co.uk"
+	held, child := "acme-"+label, "eu.acme-"+label
+	pending := d.e.added(t, b, child)
+	d.verified(t, a, held)
+	d.e.publish(t, pending)
+	refused(t, func() harness.Resp { return d.e.verify(t, b, child) }, http.StatusConflict, "SSO_DOMAIN_TAKEN", a, b)
+	refused(t, func() harness.Resp { return d.e.add(t, b, "us.acme-"+label) }, http.StatusConflict, "SSO_DOMAIN_TAKEN", a, b)
+	// Another name under the same public suffix is not covered.
+	d.verified(t, b, "other-"+label)
+}
+
+func (d *subdomainSuite) raceOwnVerify(t *testing.T) {
+	o := newOrg(t)
+	for range raceRounds {
+		name := newDomain()
+		d.e.publish(t, d.e.added(t, o, name))
+		answers := harness.APIAsEach(t, d.e.s, []harness.Credential{o.cred, o.cred}, http.MethodPost, domainPath(name)+"/verify")
+		for _, answer := range answers {
+			got := harness.OKExact[domain](t, answer)
+			harness.Equal(t, "verified", []string{got.Domain, got.Status}, []string{name, "verified"})
+		}
+		harness.Equal(t, "holders", verifiedOrgs(t, name), []string{o.id})
 	}
 }
 
