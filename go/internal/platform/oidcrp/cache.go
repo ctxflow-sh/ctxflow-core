@@ -37,11 +37,11 @@ func (c *Cache) Discover(ctx context.Context, issuer string, allowPrivate, allow
 }
 
 // keysFor are the keys of the provider of c, which hold the key kid if the provider has it: cached keys that lack it
-// are read once more (the provider rotated them).
+// are read once more (the provider rotated them). A token that names no key reads nothing again.
 func (c Client) keysFor(ctx context.Context, kid string) (jose.JSONWebKeySet, error) {
 	load := func() (jose.JSONWebKeySet, error) { return c.keys(ctx) }
 	keys, cached, err := c.Cache.keys.Get(c.Provider.Issuer, load)
-	if err != nil || !cached || slices.ContainsFunc(keys.Keys, func(k jose.JSONWebKey) bool { return k.KeyID == kid }) {
+	if err != nil || !cached || kid == "" || slices.ContainsFunc(keys.Keys, func(k jose.JSONWebKey) bool { return k.KeyID == kid }) {
 		return keys, err
 	}
 	c.Cache.keys.Drop(c.Provider.Issuer)

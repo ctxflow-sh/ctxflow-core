@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
@@ -86,7 +87,7 @@ func (s *SignIn) start(ctx context.Context, org license.Organization, a attempt)
 }
 
 // readCallback consumes the state, checks that it is this browser's and that the provider answered with a code.
-func (s *SignIn) readCallback(r *http.Request) (context.Context, license.Organization, callback, error) {
+func (s *SignIn) readCallback(r *http.Request) (license.Organization, callback, error) {
 	q := r.URL.Query()
 	state := q.Get("state")
 	org, st, found, err := takeSignInState(r.Context(), s.accounts, state)
@@ -102,7 +103,7 @@ func (s *SignIn) readCallback(r *http.Request) (context.Context, license.Organiz
 	case out.code == "":
 		err = refusedBecause(codeFailed, "no code")
 	}
-	return r.Context(), org, out, err
+	return org, out, err
 }
 
 // finish signs the person in and sends the browser to the app.
@@ -145,7 +146,12 @@ func (s *SignIn) refuse(r *http.Request, org license.Organization, c callback, e
 	if target == "" {
 		target = s.cfg.BaseURL + "/login"
 	}
-	return auth.WithError(target, code)
+	location := auth.WithError(target, code)
+	// Adding the code encodes the query again, and a path with an encoded slash is not one of the app.
+	if strings.HasPrefix(location, "/") && !auth.TrustedURL(location, s.cfg.BaseURL) {
+		location = s.cfg.BaseURL + location
+	}
+	return location
 }
 
 func redirectTo(w http.ResponseWriter, location string) {

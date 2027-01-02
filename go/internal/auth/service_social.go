@@ -156,6 +156,10 @@ func (s *Accounts) SocialCallback(ctx context.Context, in SocialCallbackInput) (
 
 // takeState consumes the state row of a sign-in; errGone when it is unknown, expired or not readable.
 func (s *Accounts) takeState(ctx context.Context, state string) (oauthState, error) {
+	// A state is the identifier of its row, and the ones made here hold no colon: one that does names a row of another flow.
+	if strings.Contains(state, ":") {
+		return oauthState{}, errGone
+	}
 	var raw string
 	err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error

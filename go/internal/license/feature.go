@@ -23,10 +23,14 @@ type entitlementReader interface {
 // Gate is what a paid route asks whether its feature is on. Only the core makes a working one, from the license
 // service (Service.Gate); its fields are unexported, so enterprise code cannot build one that grants a feature. The zero
 // Gate has no service and refuses every paid request (fail closed: 403 feature_not_licensed).
-type Gate struct{ src entitlementReader }
+type Gate struct {
+	src entitlementReader
+	// appURL is the public URL of the app: where a refused sign-in may be sent back to.
+	appURL string
+}
 
 // Gate is the gate of this service: the one the core hands to the enterprise code.
-func (s *Service) Gate() Gate { return Gate{src: s} }
+func (s *Service) Gate() Gate { return Gate{src: s, appURL: s.cfg.BaseURL} }
 
 // TenantPrincipal is a guard principal that names the active organization: the one whose entitlements a paid route
 // checks.
