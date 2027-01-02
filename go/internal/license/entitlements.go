@@ -2,6 +2,7 @@ package license
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -14,7 +15,7 @@ const FreePlan = "free"
 
 // EntitlementLicense is the cert behind the entitlements of an organization: whose it is, its plan and its dates.
 type EntitlementLicense struct {
-	// Scope is instance when the instance cert covers every org, org for the cert of this org.
+	// Scope is org for the cert of this org (also when the instance cert adds to it), else instance.
 	Scope Scope
 	// Plan is the plan name as written in the cert.
 	Plan string
@@ -33,11 +34,11 @@ type Entitlements struct {
 	Features []string
 	// Limits is the value of each named limit that has one; a name that is absent has no limit.
 	Limits map[string]float64
-	// License is the cert the plan comes from, or the expired org cert; nil for none.
+	// License is the cert the plan comes from, or the expired org cert when no cert is live; nil for none.
 	License *EntitlementLicense
 }
 
-// grantedEntitlements is what a cert grants.
+// grantedEntitlements is what the certs of an organization grant.
 type grantedEntitlements struct {
 	plan     string
 	features []string
@@ -62,6 +63,20 @@ func isLive(p Payload, now, maxSeenNow int64) bool {
 // fromCert is what a live cert grants: its plan, features and limits.
 func fromCert(p Payload, now, maxSeenNow int64) *grantedEntitlements {
 	return &grantedEntitlements{plan: p.Plan, features: p.Features, limits: p.Limits, license: licenseInfo(p, now, maxSeenNow)}
+}
+
+// sumGrants is what two live certs grant together: the features of both and the limits of both, where a name that
+// org sets (also to no limit) wins over instance. Plan and license are org's. A nil instance gives org as it is.
+func sumGrants(instance, org *grantedEntitlements) *grantedEntitlements {
+	if instance == nil {
+		return org
+	}
+	sum := *org
+	sum.features = slices.Concat(instance.features, org.features)
+	sum.limits = map[string]*int64{}
+	maps.Copy(sum.limits, instance.limits)
+	maps.Copy(sum.limits, org.limits)
+	return &sum
 }
 
 // orgEntry is the cached cert of an organization.
@@ -132,28 +147,32 @@ func (s *Service) evictOldestOrg() {
 	delete(s.orgs, oldest)
 }
 
-// grantOf is the grant of an organization. A live (active or grace) instance cert gives its features and limits to
-// every org; else a live cert of this org; else nil (plan free). An expired org cert gives nothing but is still
-// reported in license. The caller has already checked the membership of tenantID (or is trusted server code); an
-// empty tenantID means none. Beyond that, the instance cert path reads nothing per call (per-node caches).
+// grantOf is the grant of an organization: the sum of the live (active or grace) instance cert, which applies to
+// every org, and the live cert of this org (see sumGrants); nil when neither is live (plan free). An expired org cert
+// gives nothing and is reported in license only when the instance cert is not live either. The caller has already
+// checked the membership of tenantID (or is trusted server code); an empty tenantID means none. The instance cert and
+// the org cert are read through per-node caches.
 func (s *Service) grantOf(ctx context.Context, tenantID string) (*grantedEntitlements, error) {
 	c, err := s.getLicenseCert(ctx)
 	if err != nil {
 		return nil, err
 	}
 	now := s.nowSeconds()
+	var instance *grantedEntitlements
 	if c.payload != nil && isLive(*c.payload, now, c.maxSeenNow) {
-		return fromCert(*c.payload, now, c.maxSeenNow), nil
+		instance = fromCert(*c.payload, now, c.maxSeenNow)
 	}
 	if tenantID == "" {
-		return nil, nil
+		return instance, nil
 	}
 	org, err := s.orgCertOf(ctx, tenantID, c.status.InstanceID)
-	if err != nil || org == nil {
+	switch {
+	case err != nil:
 		return nil, err
-	}
-	if isLive(*org, now, c.maxSeenNow) {
-		return fromCert(*org, now, c.maxSeenNow), nil
+	case org != nil && isLive(*org, now, c.maxSeenNow):
+		return sumGrants(instance, fromCert(*org, now, c.maxSeenNow)), nil
+	case org == nil || instance != nil:
+		return instance, nil
 	}
 	// Expired: the free plan, with the expired cert still reported.
 	return &grantedEntitlements{plan: FreePlan, features: []string{}, license: licenseInfo(*org, now, c.maxSeenNow)}, nil
@@ -185,7 +204,7 @@ func (s *Service) effectiveLimits(g *grantedEntitlements) map[string]float64 {
 	return out
 }
 
-// entitlementsOf is what a grant gives: its plan, the features this build knows, the effective limits.
+// entitlementsOf is what a grant gives: its plan, the features this build knows (each once), the effective limits.
 func (s *Service) entitlementsOf(g *grantedEntitlements) Entitlements {
 	if g == nil {
 		return Entitlements{Plan: FreePlan, Features: []string{}, Limits: s.effectiveLimits(nil)}
@@ -193,7 +212,7 @@ func (s *Service) entitlementsOf(g *grantedEntitlements) Entitlements {
 	known := ActiveFeatures()
 	features := []string{}
 	for _, name := range g.features {
-		if slices.ContainsFunc(known, func(f FeatureDef) bool { return f.Name == name }) {
+		if !slices.Contains(features, name) && slices.ContainsFunc(known, func(f FeatureDef) bool { return f.Name == name }) {
 			features = append(features, name)
 		}
 	}
