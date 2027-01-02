@@ -46,6 +46,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/dnstxt"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/hub"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
@@ -63,6 +64,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spa"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/sso"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/versioncheck"
@@ -401,6 +403,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	ledger.Register(contract, ledgerService, meter, verifications)
 	records.Register(contract, records.NewService(pool))
+	setTXT := registerEnterprise(contract, licenses.Gate(), pool, cfg, logger)
 	mcp.Register(contract, mcp.Config{Version: version, Challenge: bearerChallenge(st.oauth.Enabled, oauthID, true)})
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
@@ -410,6 +413,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		Entitler:      licenses,
 		Gate:          licenses.Gate(),
 		AlertReads:    alerted.groupReads,
+		SetTXT:        setTXT,
 		RunExecution: func(ctx context.Context, kind string, tenantID, projectID, environmentID string, input json.RawMessage) (json.RawMessage, error) {
 			return runExecution(ctx, executions, kind, runs.EnvironmentScope(tenantID, projectID, environmentID), input)
 		},
@@ -419,6 +423,16 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
 	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, prices: priceList, trigger: trigger, executions: executions, purger: purger, ingester: ingester, alerts: alerted, bg: bg}, nil
+}
+
+// registerEnterprise declares the operations of the enterprise code; the gate of the core decides on every request
+// whether they answer. It returns what sets the DNS records of the test build (nil otherwise).
+func registerEnterprise(contract *api.API, gate license.Gate, pool *db.Pool, cfg config.Serve, logger *slog.Logger) func(name string, values []string) {
+	resolver, setTXT := testbuild.TXTSeam(dnstxt.System{})
+	sso.Register(contract, gate, sso.NewService(pool, sso.Config{
+		AuthSecret: cfg.AuthSecret, BaseURL: cfg.BaseURL, PrivateIDP: cfg.SSOPrivateIDPAllowed(),
+	}, resolver, logger))
+	return setTXT
 }
 
 // listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open

@@ -2895,6 +2895,10 @@ export type DemoagentSessionBody = {
     token: string;
 };
 
+export type DomainInputBody = {
+    domain: string;
+};
+
 export type EnvironmentsEnvironmentBody = {
     createdAt: string;
     deletedAt: string | null;
@@ -3374,6 +3378,11 @@ export type EvalsWrittenScoresBody = {
     scores: Array<ScoreBody>;
 };
 
+export type FeatureData = {
+    code: 'feature_not_licensed';
+    feature: string;
+};
+
 export type ForbiddenError = {
     code: 'FORBIDDEN';
     defined: true;
@@ -3646,6 +3655,14 @@ export type LicenseRejectedError = {
     defined: true;
     message: string;
     status: 400;
+};
+
+export type LicenseRequiredError = {
+    code: 'LICENSE_REQUIRED';
+    data: FeatureData;
+    defined: true;
+    message: string;
+    status: 403;
 };
 
 export type LicenseServerUnreachableError = {
@@ -4401,6 +4418,66 @@ export type SortWindowTooLongError = {
     status: 400;
 };
 
+export type SsoConnectionBody = {
+    clientId: string;
+    clientSecretLast4: string;
+    createdAt: string;
+    defaultRole: 'member' | 'viewer';
+    enabled: boolean;
+    issuer: string;
+    redirectUri: string;
+    updatedAt: string;
+};
+
+export type SsoConnectionInputBody = {
+    clientId: string;
+    defaultRole: 'member' | 'viewer';
+    enabled: boolean;
+    issuer: string;
+};
+
+export type SsoDiscoveryFailedError = {
+    code: 'SSO_DISCOVERY_FAILED';
+    defined: true;
+    message: string;
+    status: 422;
+};
+
+export type SsoDomainBody = {
+    createdAt: string;
+    domain: string;
+    status: 'pending' | 'verified';
+    txtName: string;
+    txtValue: string;
+    verifiedAt: string | null;
+};
+
+export type SsoDomainNotAllowedError = {
+    code: 'SSO_DOMAIN_NOT_ALLOWED';
+    defined: true;
+    message: string;
+    status: 422;
+};
+
+export type SsoDomainNotVerifiedError = {
+    code: 'SSO_DOMAIN_NOT_VERIFIED';
+    defined: true;
+    message: string;
+    status: 409;
+};
+
+export type SsoDomainTakenError = {
+    code: 'SSO_DOMAIN_TAKEN';
+    defined: true;
+    message: string;
+    status: 409;
+};
+
+export type SsoSettingsBody = {
+    connection: SsoConnectionBody | null;
+    domains: Array<SsoDomainBody>;
+};
+
 export type TakenOutputBody = {
     conversation: EvalsQueueConversationBody;
     reserved: boolean;
@@ -4559,6 +4636,14 @@ export type LlmconnectionsNewConnectionBodyWritable = {
     baseUrl?: string;
     name: string;
     provider: 'openai' | 'anthropic' | 'openai_compatible' | 'anthropic_compatible';
+};
+
+export type SsoConnectionInputBodyWritable = {
+    clientId: string;
+    clientSecret?: string;
+    defaultRole: 'member' | 'viewer';
+    enabled: boolean;
+    issuer: string;
 };
 
 export type GetAccountDeleteImpactData = {
@@ -10759,6 +10844,157 @@ export type GetRebuildStatusResponses = {
 };
 
 export type GetRebuildStatusResponse = GetRebuildStatusResponses[keyof GetRebuildStatusResponses];
+
+export type GetSsoSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/sso';
+};
+
+export type GetSsoSettingsErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | LicenseRequiredError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type GetSsoSettingsError = GetSsoSettingsErrors[keyof GetSsoSettingsErrors];
+
+export type GetSsoSettingsResponses = {
+    200: SsoSettingsBody;
+};
+
+export type GetSsoSettingsResponse = GetSsoSettingsResponses[keyof GetSsoSettingsResponses];
+
+export type DeleteSsoConnectionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/sso/connection';
+};
+
+export type DeleteSsoConnectionErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | LicenseRequiredError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteSsoConnectionError = DeleteSsoConnectionErrors[keyof DeleteSsoConnectionErrors];
+
+export type DeleteSsoConnectionResponses = {
+    204: void;
+};
+
+export type DeleteSsoConnectionResponse = DeleteSsoConnectionResponses[keyof DeleteSsoConnectionResponses];
+
+export type PutSsoConnectionData = {
+    body: SsoConnectionInputBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/sso/connection';
+};
+
+export type PutSsoConnectionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | LicenseRequiredError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    422: SsoDiscoveryFailedError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type PutSsoConnectionError = PutSsoConnectionErrors[keyof PutSsoConnectionErrors];
+
+export type PutSsoConnectionResponses = {
+    200: SsoConnectionBody;
+};
+
+export type PutSsoConnectionResponse = PutSsoConnectionResponses[keyof PutSsoConnectionResponses];
+
+export type AddSsoDomainData = {
+    body: DomainInputBody;
+    path?: never;
+    query?: never;
+    url: '/sso/domains';
+};
+
+export type AddSsoDomainErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | LicenseRequiredError | UndefinedError;
+    409: ConflictError | NoActiveOrganizationError | SsoDomainTakenError | UndefinedError;
+    422: SsoDomainNotAllowedError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type AddSsoDomainError = AddSsoDomainErrors[keyof AddSsoDomainErrors];
+
+export type AddSsoDomainResponses = {
+    201: SsoDomainBody;
+};
+
+export type AddSsoDomainResponse = AddSsoDomainResponses[keyof AddSsoDomainResponses];
+
+export type DeleteSsoDomainData = {
+    body?: never;
+    path: {
+        domain: string;
+    };
+    query?: never;
+    url: '/sso/domains/{domain}';
+};
+
+export type DeleteSsoDomainErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | LicenseRequiredError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type DeleteSsoDomainError = DeleteSsoDomainErrors[keyof DeleteSsoDomainErrors];
+
+export type DeleteSsoDomainResponses = {
+    204: void;
+};
+
+export type DeleteSsoDomainResponse = DeleteSsoDomainResponses[keyof DeleteSsoDomainResponses];
+
+export type VerifySsoDomainData = {
+    body?: never;
+    path: {
+        domain: string;
+    };
+    query?: never;
+    url: '/sso/domains/{domain}/verify';
+};
+
+export type VerifySsoDomainErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | LicenseRequiredError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: NoActiveOrganizationError | SsoDomainNotVerifiedError | SsoDomainTakenError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type VerifySsoDomainError = VerifySsoDomainErrors[keyof VerifySsoDomainErrors];
+
+export type VerifySsoDomainResponses = {
+    200: SsoDomainBody;
+};
+
+export type VerifySsoDomainResponse = VerifySsoDomainResponses[keyof VerifySsoDomainResponses];
 
 export type GetUsageData = {
     body?: never;

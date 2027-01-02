@@ -62,6 +62,9 @@ type Serve struct {
 	// AllowPrivateModelEndpoints ("1") lets a model endpoint of an OpenAI-compatible server be on a private or
 	// loopback address, such as a local model server.
 	AllowPrivateModelEndpoints string `env:"CTXFLOW_ALLOW_PRIVATE_MODEL_ENDPOINTS"`
+	// SSOPrivateIDP is "on" to let the identity provider of single sign-on be on a private or loopback address
+	// (CTXFLOW_SSO_PRIVATE_IDP); empty or "off" allows public addresses only.
+	SSOPrivateIDP string `env:"CTXFLOW_SSO_PRIVATE_IDP"`
 	// Host is the listen interface; empty means all interfaces.
 	Host string `env:"HOST"`
 	// Port is the listen port.
@@ -124,6 +127,9 @@ func (c Serve) JobsEnabled() bool { return c.Jobs != "off" }
 
 // PrivateModelEndpointsAllowed reports whether model endpoints may be on private addresses.
 func (c Serve) PrivateModelEndpointsAllowed() bool { return c.AllowPrivateModelEndpoints == "1" }
+
+// SSOPrivateIDPAllowed reports whether the identity provider of single sign-on may be on a private address.
+func (c Serve) SSOPrivateIDPAllowed() bool { return c.SSOPrivateIDP == "on" }
 
 // Sweep is the configuration of the sweep command.
 type Sweep struct {
@@ -216,6 +222,9 @@ func (c Serve) validate() error {
 	errs = append(errs, c.validateAuth()...)
 	if c.Jobs != "" && c.Jobs != "on" && c.Jobs != "off" {
 		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS must be on or off, got %q", c.Jobs))
+	}
+	if c.SSOPrivateIDP != "" && c.SSOPrivateIDP != "on" && c.SSOPrivateIDP != "off" {
+		errs = append(errs, fmt.Errorf("CTXFLOW_SSO_PRIVATE_IDP must be on or off, got %q", c.SSOPrivateIDP))
 	}
 	errs = append(errs, validateJobsHistoryDays(c.JobsHistoryDays))
 	errs = append(errs, c.validateHubURL())

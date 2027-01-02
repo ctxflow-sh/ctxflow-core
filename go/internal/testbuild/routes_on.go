@@ -29,6 +29,7 @@ func Register(a *api.API, h Hooks) {
 	registerLimitRoute(a, h.Entitler)
 	registerOAuthRoutes(a, h)
 	registerAlertRoute(a, h.AlertReads)
+	registerTXTRoute(a, h.SetTXT)
 }
 
 // registerAlertRoute lets a test count the readings of the alert evaluator: the rules of one group share one.

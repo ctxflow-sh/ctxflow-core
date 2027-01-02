@@ -3013,6 +3013,10 @@ export const zDemoagentSessionBody = z.object({
     token: z.string().min(1)
 });
 
+export const zDomainInputBody = z.object({
+    domain: z.string().max(253)
+});
+
 export const zEnvironmentsEnvironmentBody = z.object({
     createdAt: z.iso.datetime(),
     deletedAt: z.iso.datetime().nullable(),
@@ -3583,6 +3587,11 @@ export const zEvalsTurnSelectionBody = z.object({
     traces: zEvalsTraceFilterBody.optional()
 });
 
+export const zFeatureData = z.object({
+    code: z.literal('feature_not_licensed'),
+    feature: z.string()
+});
+
 export const zForbiddenError = z.object({
     code: z.literal('FORBIDDEN'),
     defined: z.literal(true),
@@ -3918,6 +3927,14 @@ export const zLicenseRejectedError = z.object({
     defined: z.literal(true),
     message: z.string().default('License request failed'),
     status: z.literal(400)
+});
+
+export const zLicenseRequiredError = z.object({
+    code: z.literal('LICENSE_REQUIRED'),
+    data: zFeatureData,
+    defined: z.literal(true),
+    message: z.string().default('Feature not licensed'),
+    status: z.literal(403)
 });
 
 export const zLicenseServerUnreachableError = z.object({
@@ -4748,6 +4765,66 @@ export const zSortWindowTooLongError = z.object({
     status: z.literal(400)
 });
 
+export const zSsoConnectionBody = z.object({
+    clientId: z.string(),
+    clientSecretLast4: z.string(),
+    createdAt: z.iso.datetime(),
+    defaultRole: z.enum(['member', 'viewer']),
+    enabled: z.boolean(),
+    issuer: z.string(),
+    redirectUri: z.string(),
+    updatedAt: z.iso.datetime()
+});
+
+export const zSsoConnectionInputBody = z.object({
+    clientId: z.string().max(512),
+    defaultRole: z.enum(['member', 'viewer']),
+    enabled: z.boolean(),
+    issuer: z.string().max(2048)
+});
+
+export const zSsoDiscoveryFailedError = z.object({
+    code: z.literal('SSO_DISCOVERY_FAILED'),
+    defined: z.literal(true),
+    message: z.string().default('Could not read the OpenID configuration of the issuer. Check that the issuer URL is right and reachable.'),
+    status: z.literal(422)
+});
+
+export const zSsoDomainBody = z.object({
+    createdAt: z.iso.datetime(),
+    domain: z.string(),
+    status: z.enum(['pending', 'verified']),
+    txtName: z.string(),
+    txtValue: z.string(),
+    verifiedAt: z.iso.datetime().nullable()
+});
+
+export const zSsoDomainNotAllowedError = z.object({
+    code: z.literal('SSO_DOMAIN_NOT_ALLOWED'),
+    defined: z.literal(true),
+    message: z.string().default('Enter a domain that your organization owns'),
+    status: z.literal(422)
+});
+
+export const zSsoDomainNotVerifiedError = z.object({
+    code: z.literal('SSO_DOMAIN_NOT_VERIFIED'),
+    defined: z.literal(true),
+    message: z.string().default('The DNS TXT record was not found. A new record can take some minutes.'),
+    status: z.literal(409)
+});
+
+export const zSsoDomainTakenError = z.object({
+    code: z.literal('SSO_DOMAIN_TAKEN'),
+    defined: z.literal(true),
+    message: z.string().default('Another organization has verified this domain'),
+    status: z.literal(409)
+});
+
+export const zSsoSettingsBody = z.object({
+    connection: zSsoConnectionBody.nullable(),
+    domains: z.array(zSsoDomainBody)
+});
+
 export const zTakenOutputBody = z.object({
     conversation: zEvalsQueueConversationBody,
     reserved: z.boolean()
@@ -5336,6 +5413,14 @@ export const zLlmconnectionsNewConnectionBodyWritable = z.object({
         'openai_compatible',
         'anthropic_compatible'
     ])
+});
+
+export const zSsoConnectionInputBodyWritable = z.object({
+    clientId: z.string().max(512),
+    clientSecret: z.string().max(2048).optional(),
+    defaultRole: z.enum(['member', 'viewer']),
+    enabled: z.boolean(),
+    issuer: z.string().max(2048)
 });
 
 export const zGetAccountDeleteImpactResponse = zOrganizationsAccountDeleteImpactBody;
@@ -7205,6 +7290,30 @@ export const zUpdateProjectSettingsPath = z.object({
 export const zUpdateProjectSettingsResponse = zProjectsSettingsBody;
 
 export const zGetRebuildStatusResponse = zRebuildOutputBody;
+
+export const zGetSsoSettingsResponse = zSsoSettingsBody;
+
+export const zDeleteSsoConnectionResponse = z.void();
+
+export const zPutSsoConnectionBody = zSsoConnectionInputBodyWritable;
+
+export const zPutSsoConnectionResponse = zSsoConnectionBody;
+
+export const zAddSsoDomainBody = zDomainInputBody;
+
+export const zAddSsoDomainResponse = zSsoDomainBody;
+
+export const zDeleteSsoDomainPath = z.object({
+    domain: z.string().min(1)
+});
+
+export const zDeleteSsoDomainResponse = z.void();
+
+export const zVerifySsoDomainPath = z.object({
+    domain: z.string().min(1)
+});
+
+export const zVerifySsoDomainResponse = zSsoDomainBody;
 
 export const zGetUsageResponse = zInstanceUsageBody;
 

@@ -31,4 +31,6 @@ type Hooks struct {
 	Gate license.Gate
 	// AlertReads is the readings the evaluator of the alert rules has made since the server started.
 	AlertReads func() int64
+	// SetTXT sets the TXT records of a DNS name, as TXTSeam gave it.
+	SetTXT func(name string, values []string)
 }
