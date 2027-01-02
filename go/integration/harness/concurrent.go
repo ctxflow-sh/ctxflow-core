@@ -3,6 +3,7 @@ package harness
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -15,18 +16,25 @@ func APIConcurrently(t testing.TB, s *Server, cred Credential, method, path stri
 	for i := range creds {
 		creds[i] = cred
 	}
-	return concurrently(t, s, creds, method, path, bodies)
+	return concurrently(t, s, creds, method, slices.Repeat([]string{path}, len(bodies)), bodies)
 }
 
 // APIAsEach sends the same request with no body once per credential, all at the same time, and returns the answers in
 // the order of the credentials.
 func APIAsEach(t testing.TB, s *Server, creds []Credential, method, path string) []Resp {
 	t.Helper()
-	return concurrently(t, s, creds, method, path, make([]any, len(creds)))
+	return APIToEach(t, s, creds, method, slices.Repeat([]string{path}, len(creds)))
 }
 
-// concurrently sends the request i with creds[i] and bodies[i], all at the same time.
-func concurrently(t testing.TB, s *Server, creds []Credential, method, path string, bodies []any) []Resp {
+// APIToEach sends one request with no body per credential, the request i to paths[i], all at the same time, and returns
+// the answers in the order of the credentials.
+func APIToEach(t testing.TB, s *Server, creds []Credential, method string, paths []string) []Resp {
+	t.Helper()
+	return concurrently(t, s, creds, method, paths, make([]any, len(creds)))
+}
+
+// concurrently sends the request i to paths[i] with creds[i] and bodies[i], all at the same time.
+func concurrently(t testing.TB, s *Server, creds []Credential, method string, paths []string, bodies []any) []Resp {
 	t.Helper()
 	answers := make([]Resp, len(bodies))
 	errs := make([]error, len(bodies))
@@ -47,13 +55,13 @@ func concurrently(t testing.TB, s *Server, creds []Credential, method, path stri
 				}
 				h.Set("Content-Type", "application/json")
 			}
-			answers[i], errs[i] = send(http.DefaultClient, method, s.BaseURL+path, h, data)
+			answers[i], errs[i] = send(http.DefaultClient, method, s.BaseURL+paths[i], h, data)
 		})
 	}
 	wg.Wait()
 	for i, err := range errs {
 		if err != nil {
-			t.Fatalf("%s %s (request %d): %v", method, path, i, err)
+			t.Fatalf("%s %s (request %d): %v", method, paths[i], i, err)
 		}
 	}
 	return answers

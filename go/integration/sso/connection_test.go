@@ -27,6 +27,8 @@ func TestConnection(t *testing.T) {
 	t.Run("AC3 bad fields are 400 and store nothing", c.invalid)
 	t.Run("AC4 a failed discovery stores nothing and keeps the stored connection", c.discoveryFails)
 	t.Run("AC4 a trailing slash does not make the issuer differ", c.trailingSlash)
+	t.Run("AC9 a discovery endpoint that is no http(s) URL stores nothing", c.badEndpoints)
+	t.Run("AC9 https discovery endpoints are accepted", c.httpsEndpoints)
 	t.Run("AC4 a private address is refused without CTXFLOW_SSO_PRIVATE_IDP=on", c.privateAddress)
 }
 
@@ -229,4 +231,45 @@ func (c *connectionSuite) privateAddress(t *testing.T) {
 			c.e.save(t, o, body(idp.URL, nil))
 		})
 	}
+}
+
+// endpoints are the fields of the discovery document that must be https URLs (the test build also accepts http).
+var endpoints = []string{"authorization_endpoint", "token_endpoint", "jwks_uri"}
+
+func (c *connectionSuite) badEndpoints(t *testing.T) {
+	idp := harness.NewFakeOIDC(t)
+	empty, configured := newOrg(t), newOrg(t)
+	c.e.save(t, configured, body(c.idp.URL, nil))
+	for _, field := range endpoints {
+		for _, tc := range []struct{ name, value string }{
+			{"relative", "/oauth/endpoint"},
+			{"scheme relative", "//idp.example.com/endpoint"},
+			{"no scheme", "idp.example.com/endpoint"},
+			{"ftp", "ftp://idp.example.com/endpoint"},
+			{"file", "file:///etc/passwd"},
+			{"javascript", "javascript:alert(1)"},
+			{"scheme without host", "https:///endpoint"},
+		} {
+			t.Run(field+" "+tc.name, func(t *testing.T) {
+				idp.Set(field, tc.value)
+				defer idp.Set(field, idp.URL+"/"+field)
+				for _, o := range []org{empty, configured} {
+					refused(t, func() harness.Resp { return c.e.put(t, o, body(idp.URL, nil)) },
+						http.StatusUnprocessableEntity, "SSO_DISCOVERY_FAILED", o)
+				}
+			})
+		}
+	}
+	harness.Equal(t, "rows of the organization without connection", len(connectionRows(t, empty)), 0)
+	// With its endpoints restored the same provider is accepted.
+	c.e.save(t, empty, body(idp.URL, nil))
+}
+
+func (c *connectionSuite) httpsEndpoints(t *testing.T) {
+	idp := harness.NewFakeOIDC(t)
+	for _, field := range endpoints {
+		idp.Set(field, "https://idp.example.com/"+field)
+	}
+	o := newOrg(t)
+	c.assertStored(t, o, c.e.save(t, o, body(idp.URL, nil)))
 }
