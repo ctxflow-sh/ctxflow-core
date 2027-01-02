@@ -79,15 +79,20 @@ func updateAndTransfer(t *testing.T, f *orgSuite) {
 	})
 	harness.Equal(t, "name read back", name(), "renamed org")
 
-	const logo = "https://example.test/audit-logo-qWeRtY.png"
-	_, e = f.record(t, http.MethodPost, authOrg+"/update", map[string]any{"data": map[string]any{"logo": logo}})
-	check(t, id, e, want{
+	const first, logo = "https://example.test/audit-logo-qWeRtY.png", "https://example.test/audit-logo-aSdFgH.png"
+	setLogo := func(url string) event {
+		_, e := f.record(t, http.MethodPost, authOrg+"/update", map[string]any{"data": map[string]any{"logo": url}})
+		if strings.Contains(e.Changes, url) {
+			t.Errorf("the logo is recorded: %s", e.Changes)
+		}
+		return e
+	}
+	// there is no logo to come from yet: only the replacement must record both sides
+	setLogo(first)
+	check(t, id, setLogo(logo), want{
 		action: "organization.updated", actor: f.owner, targets: []string{id}, labels: []string{"renamed org"},
 		secrets: []string{"logo"},
 	})
-	if strings.Contains(e.Changes, logo) {
-		t.Errorf("the logo is recorded: %s", e.Changes)
-	}
 	read := listed(t, f.call, authOrg+"/list", id, func(o struct{ ID, Logo string }) string { return o.ID })
 	harness.Equal(t, "logo read back", read.Logo, logo)
 
