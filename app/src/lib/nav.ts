@@ -14,6 +14,7 @@ import {
   ClipboardCheck,
   Database,
   FileText,
+  Fingerprint,
   FolderKanban,
   Gauge,
   HeartPulse,
@@ -194,6 +195,8 @@ export interface LinkNavItem {
   href: string;
   label: string;
   icon: Component;
+  /** Listed only for a role that allows this. */
+  permission?: Permissions;
 }
 
 /** Organization pages, in the menu of the organization switcher. */
@@ -205,6 +208,13 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
     icon: Settings,
   },
   { id: "members", href: "/members", label: "Members", icon: Users },
+  {
+    id: "sso",
+    href: "/organization/sso",
+    label: "Single sign-on",
+    icon: Fingerprint,
+    permission: { sso: ["read"] },
+  },
   {
     id: "credentials",
     href: "/credentials",
@@ -289,6 +299,7 @@ export function activeNavId(
   );
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
+  if (path === "/organization/sso") return "sso";
   if (path === "/account") return "account";
   if (path === "/demo") return "demo";
   if (path === "/credentials") return "credentials";

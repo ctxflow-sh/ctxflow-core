@@ -88,6 +88,7 @@ const { deleting, remove } = useConfirmedDelete({
       :now="now"
       :can-manage="can({ organization: ['update'] })"
       :can-delete="canDelete"
+      :can-read-sso="can({ sso: ['read'] })"
       :renaming="renaming"
       :deleting="deleting"
       @rename="rename"

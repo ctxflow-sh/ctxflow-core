@@ -3,6 +3,7 @@
 import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { useOrganizations } from "@/composables/useOrganizations";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
+import { useOrgRole } from "@/composables/useOrgRole";
 import { setActiveOrganization } from "@/generated/api/sdk.gen";
 import { RouterLink, useRouter } from "vue-router";
 import { computed } from "vue";
@@ -25,6 +26,13 @@ const props = defineProps<{
   /** Id of the active sidebar item: an organization page marks this switcher active. */
   activeItemId: string | null;
 }>();
+const { can } = useOrgRole();
+/** The organization pages the role may open. */
+const items = computed(() =>
+  ORGANIZATION_NAV.filter(
+    (i) => i.permission === undefined || can(i.permission),
+  ),
+);
 const pageActive = computed(() =>
   ORGANIZATION_NAV.some((i) => i.id === props.activeItemId),
 );
@@ -66,7 +74,7 @@ async function select(organizationId: string): Promise<void> {
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" class="w-56">
       <DropdownMenuItem
-        v-for="item in ORGANIZATION_NAV"
+        v-for="item in items"
         :key="item.id"
         as-child
         :data-testid="`nav-${item.id}`"

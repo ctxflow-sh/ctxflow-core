@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Organization settings page: rename, members link and the danger zone. Presentational. */
-import { ArrowRightIcon, UsersIcon } from "@lucide/vue";
+import { ArrowRightIcon, FingerprintIcon, UsersIcon } from "@lucide/vue";
 import { RouterLink } from "vue-router";
 import DangerZone from "@/components/app/DangerZone.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
@@ -21,6 +21,8 @@ defineProps<{
   canManage: boolean;
   /** Owner only: may delete. */
   canDelete: boolean;
+  /** Owner or admin: may open the single sign-on page. */
+  canReadSso?: boolean;
   renaming?: boolean;
   deleting?: boolean;
 }>();
@@ -54,6 +56,27 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
           <span class="text-sm font-medium">Members</span>
           <span class="text-xs text-muted-foreground"
             >{{ plural(memberCount, "member") }} · roles, invitations</span
+          >
+        </div>
+        <ArrowRightIcon
+          class="ml-auto size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+          aria-hidden="true"
+        />
+      </RouterLink>
+      <RouterLink
+        v-if="canReadSso"
+        to="/organization/sso"
+        class="group flex items-center gap-3 border-b border-border px-3.5 py-3 transition-colors hover:bg-accent/40"
+        data-testid="org-sso-link"
+      >
+        <FingerprintIcon
+          class="size-4 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <div class="flex flex-col">
+          <span class="text-sm font-medium">Single sign-on</span>
+          <span class="text-xs text-muted-foreground"
+            >Identity provider, email domains</span
           >
         </div>
         <ArrowRightIcon
