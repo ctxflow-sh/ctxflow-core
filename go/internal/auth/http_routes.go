@@ -123,14 +123,8 @@ func missing(field string) *FailureError {
 
 // untrusted refuses callback URLs that do not belong to the app.
 func (rt *routes) untrusted(urls map[string]string) *FailureError {
-	return Untrusted(urls, rt.cfg.BaseURL)
-}
-
-// Untrusted refuses callback URLs that are not addresses of the app at baseURL, as every sign-in does; nil when all
-// are, or are empty.
-func Untrusted(urls map[string]string, baseURL string) *FailureError {
 	for _, name := range []string{"callbackURL", "newUserCallbackURL", "errorCallbackURL"} {
-		if u := urls[name]; u != "" && !TrustedURL(u, baseURL) {
+		if u := urls[name]; u != "" && !TrustedURL(u, rt.cfg.BaseURL) {
 			return failure(http.StatusForbidden, "INVALID_"+map[string]string{
 				"callbackURL": "CALLBACK_URL", "newUserCallbackURL": "NEW_USER_CALLBACK_URL", "errorCallbackURL": "ERROR_CALLBACK_URL",
 			}[name], "Invalid "+name)

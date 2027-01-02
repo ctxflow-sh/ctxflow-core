@@ -4,28 +4,22 @@ package sso
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/oidcdiscovery"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/oidcrp"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
 const (
-	// stateLifetime is how long the person has to sign in at the provider.
-	stateLifetime = 10 * time.Minute
-	// statePrefix keeps the states of this flow apart from those of the other sign-ins.
-	statePrefix = "sso-state:"
 	// providerPrefix is the start of the provider id of an identity; the organization follows. The account id is
 	// "<issuer>#<sub>", so another issuer means other identities.
 	providerPrefix = "sso:"
@@ -41,8 +35,7 @@ const (
 
 // Accounts is what a sign-in needs of the accounts of the instance.
 type Accounts interface {
-	KeepState(ctx context.Context, identifier, value string, lifetime time.Duration) error
-	TakeState(ctx context.Context, identifier string) (value string, found bool, err error)
+	stateStore
 	SignInFederated(ctx context.Context, in auth.FederatedSignIn) (auth.NewSession, error)
 }
 
@@ -56,20 +49,12 @@ type SignIn struct {
 	*Service
 	accounts Accounts
 	members  Members
+	cache    *oidcrp.Cache
 }
 
 // NewSignIn returns the sign-in on the configuration that s holds.
 func NewSignIn(s *Service, accounts Accounts, members Members) *SignIn {
-	return &SignIn{Service: s, accounts: accounts, members: members}
-}
-
-// signInState is what the start remembers until the callback.
-type signInState struct {
-	TenantID     string `json:"tenantId"`
-	CallbackURL  string `json:"callbackURL"`
-	ErrorURL     string `json:"errorURL,omitempty"`
-	CodeVerifier string `json:"codeVerifier"`
-	Nonce        string `json:"nonce"`
+	return &SignIn{Service: s, accounts: accounts, members: members, cache: oidcrp.NewCache()}
 }
 
 // signInError is a refusal of the callback: the code the browser is sent back with, and why (logged, never sent).
@@ -90,19 +75,19 @@ func notAvailable() error { return apierr.New(apierr.SSONotAvailable, "") }
 
 // provider reads the discovery document of the connection and returns this application as its client.
 func (s *SignIn) provider(ctx context.Context, connection SsoConnection) (oidcrp.Client, error) {
-	document, err := oidcdiscovery.Fetch(ctx, connection.Issuer, s.cfg.PrivateIDP, plainHTTPIssuer)
+	document, err := s.cache.Discover(ctx, connection.Issuer, s.cfg.PrivateIDP, plainHTTPIssuer)
 	if err != nil {
 		return oidcrp.Client{}, err
 	}
 	// The id_token must name the stored issuer.
 	document.Issuer = connection.Issuer
-	return oidcrp.Client{Provider: document, ClientID: connection.ClientID, RedirectURL: s.RedirectURI(), AllowPrivate: s.cfg.PrivateIDP}, nil
+	return oidcrp.Client{Provider: document, ClientID: connection.ClientID, RedirectURL: s.RedirectURI(), AllowPrivate: s.cfg.PrivateIDP, Cache: s.cache}, nil
 }
 
 // Begin stores the state of a sign-in of email with the provider of the organization of next, and returns the
 // address to send the browser to and the state that goes in a cookie too.
-func (s *SignIn) Begin(ctx context.Context, email string, next signInState) (authURL, state string, err error) {
-	connection, found, err := SignInConnection(ctx, s.pool, next.TenantID)
+func (s *SignIn) Begin(ctx context.Context, org license.Organization, email string, next signInState) (authURL, state string, err error) {
+	connection, found, err := SignInConnection(ctx, s.pool, org)
 	if err == nil && !found {
 		err = notAvailable()
 	}
@@ -111,7 +96,7 @@ func (s *SignIn) Begin(ctx context.Context, email string, next signInState) (aut
 	}
 	client, err := s.provider(ctx, connection)
 	if err != nil {
-		s.logger.Info("sso discovery failed", "tenant", next.TenantID, "error", err.Error())
+		s.logger.Info("sso discovery failed", "tenant", org, "error", err.Error())
 		return "", "", apierr.New(apierr.SSODiscoveryFailed, "")
 	}
 	if state, err = randx.String(secretLength, randx.Alphanumeric); err != nil {
@@ -121,37 +106,15 @@ func (s *SignIn) Begin(ctx context.Context, email string, next signInState) (aut
 		return "", "", err
 	}
 	next.CodeVerifier = oauth2.GenerateVerifier()
-	value, err := json.Marshal(next)
-	if err != nil {
-		return "", "", fmt.Errorf("encode sso state: %w", err)
-	}
-	if err := s.accounts.KeepState(ctx, stateIdentifier(state), string(value), stateLifetime); err != nil {
+	if err := keepSignInState(ctx, s.accounts, state, org, next); err != nil {
 		return "", "", err
 	}
 	return client.AuthCodeURL(state, next.Nonce, next.CodeVerifier, email), state, nil
 }
 
-func stateIdentifier(state string) string { return statePrefix + secretbox.SHA256Base64(state) }
-
-// takeSignInState consumes the state of a callback: once, and only while it lives.
-func (s *SignIn) takeSignInState(ctx context.Context, state string) (signInState, error) {
-	var out signInState
-	if state == "" {
-		return out, refusedBecause(codeFailed, "no state")
-	}
-	value, found, err := s.accounts.TakeState(ctx, stateIdentifier(state))
-	if err != nil {
-		return out, err
-	}
-	if !found || json.Unmarshal([]byte(value), &out) != nil {
-		return signInState{}, refusedBecause(codeFailed, "unknown, used or expired state")
-	}
-	return out, nil
-}
-
 // Complete exchanges the code of a callback, checks the id_token and signs the person in.
-func (s *SignIn) Complete(ctx context.Context, st signInState, code string, from auth.ClientInfo) (auth.NewSession, error) {
-	connection, found, err := SignInConnection(ctx, s.pool, st.TenantID)
+func (s *SignIn) Complete(ctx context.Context, org license.Organization, st signInState, code string, from auth.ClientInfo) (auth.NewSession, error) {
+	connection, found, err := SignInConnection(ctx, s.pool, org)
 	if err != nil {
 		return auth.NewSession{}, err
 	}

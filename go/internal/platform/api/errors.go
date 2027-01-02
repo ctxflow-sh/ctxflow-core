@@ -92,12 +92,6 @@ func WriteError(w http.ResponseWriter, e ErrorBody) {
 	writeEnvelope(w, &envelope{Defined: false, Code: code, Status: e.Status, Message: e.Message, Data: e.Data})
 }
 
-// Undefined is the error a handler returns to answer e as WriteError does: for a refusal that a wire route answers
-// too, outside the catalogue of the operation.
-func Undefined(e ErrorBody) error {
-	return &envelope{Defined: false, Code: apierr.Code(e.Code), Status: e.Status, Message: e.Message, Data: e.Data}
-}
-
 // codeByStatus names the transport statuses that huma raises on its own.
 var codeByStatus = map[int]apierr.Code{
 	http.StatusBadRequest:            apierr.BadRequest,

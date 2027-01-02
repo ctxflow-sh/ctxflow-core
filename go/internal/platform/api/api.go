@@ -378,9 +378,6 @@ func declaredCodes[P any](op Operation, g guard.Guard[P]) map[apierr.Code]bool {
 // failure maps what a guard or handler returned to the envelope. An error that is not a declared
 // domain error is logged and answered as a bare 500.
 func (a *API) failure(where string, err error, declared map[apierr.Code]bool) *envelope {
-	if env, ok := errors.AsType[*envelope](err); ok {
-		return env
-	}
 	if de, ok := asDomain(err); ok {
 		if declared[de.Code] {
 			return fromDomain(de, declared)

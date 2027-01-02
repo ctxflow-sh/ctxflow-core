@@ -644,9 +644,10 @@ const (
 // routeRegistrars are the identifiers of platform/api that mount a route or an operation.
 var routeRegistrars = setOf("Register", "RegisterWire", "Raw")
 
-// licenseAllowed is what enterprise code may use of the license package: the wrappers, the Gate they take and the
-// Feature type. A constant of the Feature type (a feature name) is allowed too. Everything else is the core's business.
-var licenseAllowed = setOf("FeatureRoute", "FeatureOperation", "FeatureSignIn", "Gate", "Feature", "TenantPrincipal")
+// licenseAllowed is what enterprise code may use of the license package: the wrappers, the Gate they take, the
+// Feature type and the Organization that the core hands to a sign-in. A constant of the Feature type (a feature name)
+// is allowed too. Everything else is the core's business.
+var licenseAllowed = setOf("FeatureRoute", "FeatureOperation", "FeatureSignIn", "Organization", "Gate", "Feature", "TenantPrincipal")
 
 // entitlementMethods are the methods that read what an organization may use, on any receiver (an interface a module
 // declares for the license service included).

@@ -34,6 +34,8 @@ type Client struct {
 	ClientID, ClientSecret, RedirectURL string
 	// AllowPrivate lets the provider be on a private or loopback address.
 	AllowPrivate bool
+	// Cache holds the keys of the provider between sign-ins.
+	Cache *Cache
 }
 
 func (c Client) config() *oauth2.Config {
@@ -104,11 +106,11 @@ func (c Client) verified(ctx context.Context, raw string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the id_token: %w", err)
 	}
-	keys, err := c.keys(ctx)
+	kid := signed.Signatures[0].Protected.KeyID
+	keys, err := c.keysFor(ctx, kid)
 	if err != nil {
 		return nil, err
 	}
-	kid := signed.Signatures[0].Protected.KeyID
 	for _, key := range keys.Keys {
 		if (kid != "" && key.KeyID != kid) || !key.IsPublic() || (key.Use != "" && key.Use != "sig") {
 			continue

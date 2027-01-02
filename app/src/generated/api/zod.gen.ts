@@ -3816,6 +3816,20 @@ export const zInstanceUsageBody = z.object({
     warnAt: z.int().gt(0).nullable()
 });
 
+export const zInvalidCallbackUrlError = z.object({
+    code: z.literal('INVALID_CALLBACK_URL'),
+    defined: z.literal(true),
+    message: z.string().default('Invalid callbackURL'),
+    status: z.literal(403)
+});
+
+export const zInvalidErrorCallbackUrlError = z.object({
+    code: z.literal('INVALID_ERROR_CALLBACK_URL'),
+    defined: z.literal(true),
+    message: z.string().default('Invalid errorCallbackURL'),
+    status: z.literal(403)
+});
+
 export const zItemsOutputBody = z.object({
     items: z.array(zEvalsQueueItemBody),
     nextCursor: z.string().nullable()

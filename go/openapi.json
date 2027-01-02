@@ -16535,6 +16535,60 @@
         ],
         "type": "object"
       },
+      "InvalidCallbackUrlError": {
+        "properties": {
+          "code": {
+            "const": "INVALID_CALLBACK_URL",
+            "type": "string"
+          },
+          "defined": {
+            "const": true,
+            "type": "boolean"
+          },
+          "message": {
+            "default": "Invalid callbackURL",
+            "type": "string"
+          },
+          "status": {
+            "const": 403,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined",
+          "code",
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
+      "InvalidErrorCallbackUrlError": {
+        "properties": {
+          "code": {
+            "const": "INVALID_ERROR_CALLBACK_URL",
+            "type": "string"
+          },
+          "defined": {
+            "const": true,
+            "type": "boolean"
+          },
+          "message": {
+            "default": "Invalid errorCallbackURL",
+            "type": "string"
+          },
+          "status": {
+            "const": 403,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined",
+          "code",
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
       "ItemsOutputBody": {
         "properties": {
           "items": {
@@ -26355,6 +26409,12 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/InvalidCallbackUrlError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidErrorCallbackUrlError"
+                    },
+                    {
                       "$ref": "#/components/schemas/LicenseRequiredError"
                     },
                     {
@@ -26407,6 +26467,8 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "INVALID_CALLBACK_URL",
+          "INVALID_ERROR_CALLBACK_URL",
           "LICENSE_REQUIRED",
           "RATE_LIMITED",
           "SSO_DISCOVERY_FAILED",
