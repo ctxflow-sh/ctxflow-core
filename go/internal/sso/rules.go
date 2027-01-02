@@ -33,7 +33,7 @@ const (
 	domainExistsMessage       = "This organization already has the domain"
 	tooManyDomainsMessage     = "This organization has the maximum number of domains"
 
-	secretRequired  = "A client secret is required to create the connection"
+	secretRequired  = "Enter the client secret to create the connection or to change its issuer or client ID"
 	valueRequired   = "Must not be empty"
 	valueHasControl = "Must not contain control characters"
 	issuerInvalid   = "Enter an https URL without credentials, query or fragment"

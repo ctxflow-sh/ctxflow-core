@@ -24,7 +24,8 @@ func saveConnection(ctx context.Context, tx db.TenantTx, p UpsertConnectionParam
 	return row, nil
 }
 
-// updateConnection changes the connection and keeps its secret; found is false when there is none.
+// updateConnection changes the connection and keeps its secret; found is false when there is none with that issuer and
+// client id.
 func updateConnection(ctx context.Context, tx db.TenantTx, p UpdateConnectionKeepSecretParams) (SsoConnection, bool, error) {
 	row, err := New(db.Q(tx)).UpdateConnectionKeepSecret(ctx, p)
 	return lookup.Found(row, err, "update sso connection")

@@ -13,10 +13,10 @@ SET issuer = excluded.issuer, client_id = excluded.client_id, client_secret_seal
 RETURNING *;
 
 -- name: UpdateConnectionKeepSecret :one
--- No row when the organization has no connection.
+-- No row when the organization has no connection with this issuer and client id: the stored secret is theirs only.
 UPDATE sso_connection
-SET issuer = @issuer, client_id = @client_id, default_role = @default_role, enabled = @enabled, updated_at = now()
-WHERE tenant_id = @tenant_id
+SET issuer = @issuer, default_role = @default_role, enabled = @enabled, updated_at = now()
+WHERE tenant_id = @tenant_id AND rtrim(issuer, '/') = rtrim(@issuer, '/') AND client_id = @client_id
 RETURNING *;
 
 -- name: DeleteConnection :execrows

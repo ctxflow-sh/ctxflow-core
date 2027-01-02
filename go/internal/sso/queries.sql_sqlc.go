@@ -190,27 +190,27 @@ func (q *Queries) LockDomains(ctx context.Context, key string) error {
 
 const updateConnectionKeepSecret = `-- name: UpdateConnectionKeepSecret :one
 UPDATE sso_connection
-SET issuer = $1, client_id = $2, default_role = $3, enabled = $4, updated_at = now()
-WHERE tenant_id = $5
+SET issuer = $1, default_role = $2, enabled = $3, updated_at = now()
+WHERE tenant_id = $4 AND rtrim(issuer, '/') = rtrim($1, '/') AND client_id = $5
 RETURNING tenant_id, issuer, client_id, client_secret_sealed, client_secret_last4, default_role, enabled, created_at, updated_at
 `
 
 type UpdateConnectionKeepSecretParams struct {
 	Issuer      string
-	ClientID    string
 	DefaultRole string
 	Enabled     bool
 	TenantID    string
+	ClientID    string
 }
 
-// No row when the organization has no connection.
+// No row when the organization has no connection with this issuer and client id: the stored secret is theirs only.
 func (q *Queries) UpdateConnectionKeepSecret(ctx context.Context, arg UpdateConnectionKeepSecretParams) (SsoConnection, error) {
 	row := q.db.QueryRow(ctx, updateConnectionKeepSecret,
 		arg.Issuer,
-		arg.ClientID,
 		arg.DefaultRole,
 		arg.Enabled,
 		arg.TenantID,
+		arg.ClientID,
 	)
 	var i SsoConnection
 	err := row.Scan(

@@ -20399,7 +20399,7 @@
             "type": "string"
           },
           "clientSecret": {
-            "description": "Required to create the connection; without it the stored one stays.",
+            "description": "Required to create the connection and to change its issuer or client ID; without it the stored one stays.",
             "maxLength": 2048,
             "type": "string",
             "writeOnly": true

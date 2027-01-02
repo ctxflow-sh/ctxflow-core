@@ -46,7 +46,7 @@ type SettingsBody struct {
 type ConnectionInputBody struct {
 	Issuer       string  `json:"issuer" maxLength:"2048"`
 	ClientID     string  `json:"clientId" maxLength:"512"`
-	ClientSecret *string `json:"clientSecret,omitempty" maxLength:"2048" writeOnly:"true" doc:"Required to create the connection; without it the stored one stays."`
+	ClientSecret *string `json:"clientSecret,omitempty" maxLength:"2048" writeOnly:"true" doc:"Required to create the connection and to change its issuer or client ID; without it the stored one stays."`
 	DefaultRole  string  `json:"defaultRole" enum:"member,viewer"`
 	Enabled      bool    `json:"enabled"`
 }

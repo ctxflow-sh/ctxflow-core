@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -80,7 +81,8 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (out Settings, 
 	return out, err
 }
 
-// ConnectionInput is the connection to store. A nil ClientSecret keeps the stored one.
+// ConnectionInput is the connection to store. A nil ClientSecret keeps the stored one, which only the same issuer and
+// client id may do.
 type ConnectionInput struct {
 	Issuer, ClientID string
 	ClientSecret     *string
@@ -116,7 +118,7 @@ func (s *Service) PutConnection(ctx context.Context, tenantID string, in Connect
 		return SsoConnection{}, err
 	}
 	if in.ClientSecret == nil {
-		if err := s.requireConnection(ctx, tenantID); err != nil {
+		if err := s.requireStoredSecret(ctx, tenantID, in); err != nil {
 			return SsoConnection{}, err
 		}
 	}
@@ -132,11 +134,12 @@ func (s *Service) PutConnection(ctx context.Context, tenantID string, in Connect
 
 func secretMissing() error { return apierr.NewInvalid(secretRequired, fieldClientSecret) }
 
-// requireConnection refuses a change without secret when there is no stored one.
-func (s *Service) requireConnection(ctx context.Context, tenantID string) error {
+// requireStoredSecret refuses a change without secret when no stored one is of this issuer and client id, so a stored
+// secret is never sent to another provider or client.
+func (s *Service) requireStoredSecret(ctx context.Context, tenantID string, in ConnectionInput) error {
 	return s.inTenant(ctx, tenantID, func(ctx context.Context, tx db.TenantTx) error {
-		_, found, err := findConnection(ctx, tx)
-		if err == nil && !found {
+		row, found, err := findConnection(ctx, tx)
+		if err == nil && (!found || strings.TrimRight(row.Issuer, "/") != in.Issuer || row.ClientID != in.ClientID) {
 			err = secretMissing()
 		}
 		return err
