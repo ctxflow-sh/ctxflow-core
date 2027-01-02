@@ -71,6 +71,9 @@ func withQuery(raw string, pairs ...string) string {
 	return u.String()
 }
 
+// WithError is raw with `?error=code`: where a callback sends the browser that it refuses.
+func WithError(raw, code string) string { return withQuery(raw, "error", code) }
+
 // encodeQuery encodes key, value pairs in the order given.
 func encodeQuery(pairs []string) string {
 	var b strings.Builder

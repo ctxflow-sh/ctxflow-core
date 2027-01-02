@@ -89,13 +89,16 @@ type newSession struct {
 	ID, Token, UserID    string
 	ExpiresAt            time.Time
 	IPAddress, UserAgent *string
+	// OrganizationID is the organization the session starts in; nil for the oldest live one of the user.
+	OrganizationID *string
 }
 
-// createSessionRow stores a session that starts in the oldest live organization of the user, and
-// returns that organization id (empty for none).
+// createSessionRow stores a session that starts in the organization of s, else in the oldest live one of the user,
+// and returns that organization id (empty for none).
 func createSessionRow(ctx context.Context, tx db.Unscoped, s newSession, now time.Time) (string, error) {
 	row, err := New(db.Q(tx)).InsertSession(ctx, InsertSessionParams{
 		ID: s.ID, ExpiresAt: s.ExpiresAt, Token: s.Token, Now: now, IpAddress: s.IPAddress, UserAgent: s.UserAgent, UserID: s.UserID,
+		OrganizationID: s.OrganizationID,
 	})
 	if err != nil {
 		return "", fmt.Errorf("insert session: %w", err)
@@ -280,6 +283,13 @@ func organizationsOf(ctx context.Context, tx db.Unscoped, userID string) ([]owne
 func markVerified(ctx context.Context, tx db.Unscoped, userID string, now time.Time) error {
 	if err := New(db.Q(tx)).MarkUserVerified(ctx, MarkUserVerifiedParams{ID: userID, Now: now}); err != nil {
 		return fmt.Errorf("mark user verified: %w", err)
+	}
+	return nil
+}
+
+func holdSignInEmail(ctx context.Context, tx db.Unscoped, email string) error {
+	if err := New(db.Q(tx)).LockSignInEmail(ctx, email); err != nil {
+		return fmt.Errorf("lock sign-in: %w", err)
 	}
 	return nil
 }

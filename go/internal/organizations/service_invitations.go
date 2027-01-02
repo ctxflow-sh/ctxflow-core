@@ -2,6 +2,7 @@ package organizations
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -248,21 +249,59 @@ func assertUnderCap(ctx context.Context, tx db.Handle, organizationID string) er
 }
 
 // joinAs adds the caller as a member with the role of the accepted invitation and makes the organization the active one.
+// A caller who became a member meanwhile (single sign-on) keeps the role.
 func (s *Service) joinAs(ctx context.Context, tx db.Handle, c Caller, inv Invitation) (Member, error) {
+	old, found, err := memberOf(ctx, tx, c.UserID, inv.OrganizationID)
+	if err != nil {
+		return Member{}, err
+	}
+	m := Member{ID: old.ID, OrganizationID: old.OrganizationID, UserID: old.UserID, Role: old.Role, CreatedAt: old.CreatedAt}
+	if !found {
+		if m, err = s.newMember(ctx, tx, inv.OrganizationID, c.UserID, strings.Join(ParseRoleList(ptrx.Or(inv.Role)), ",")); err != nil {
+			return m, err
+		}
+	}
+	return m, setActive(ctx, tx, c.SessionID, inv.OrganizationID)
+}
+
+// newMember inserts the membership and drops the OAuth grants an earlier membership left.
+func (s *Service) newMember(ctx context.Context, tx db.Handle, organizationID, userID, role string) (Member, error) {
 	memberID, err := auth.NewID()
 	if err != nil {
 		return Member{}, err
 	}
-	m, err := addMember(ctx, tx, InsertMemberParams{
-		ID: memberID, OrganizationID: inv.OrganizationID, UserID: c.UserID, Role: strings.Join(ParseRoleList(ptrx.Or(inv.Role)), ","), CreatedAt: s.now(),
-	})
+	m, err := addMember(ctx, tx, InsertMemberParams{ID: memberID, OrganizationID: organizationID, UserID: userID, Role: role, CreatedAt: s.now()})
 	if err != nil {
 		return m, err
 	}
-	if err := setActive(ctx, tx, c.SessionID, inv.OrganizationID); err != nil {
-		return m, err
+	return m, revokeGrants(ctx, tx, userID, organizationID)
+}
+
+// EnsureMember makes the user a member with role, unless it is one: a member keeps its role. It is how an organization
+// takes a person that its identity provider vouched for, in the transaction of the sign-in. An organization that cannot
+// take one more member refuses with auth.ErrMembershipRefused.
+func (s *Service) EnsureMember(ctx context.Context, tx db.Unscoped, organizationID, userID, role string) error {
+	_, found, err := memberOf(ctx, tx, userID, organizationID)
+	if err != nil || found {
+		return err
 	}
-	return m, revokeGrants(ctx, tx, c.UserID, inv.OrganizationID)
+	if err := s.assertJoinable(ctx, tx, organizationID); err != nil {
+		if isRefusal(err) {
+			err = fmt.Errorf("%w: %w", auth.ErrMembershipRefused, err)
+		}
+		return err
+	}
+	_, err = s.newMember(ctx, tx, organizationID, userID, role)
+	return err
+}
+
+// isRefusal tells a rule that says no (the organization is gone or full) from a failure.
+func isRefusal(err error) bool {
+	if _, ok := errors.AsType[*FailureError](err); ok {
+		return true
+	}
+	refused, ok := errors.AsType[*apierr.Error](err)
+	return ok && refused.Code == apierr.LimitExceeded
 }
 
 // Reject declines an invitation sent to the caller's email.

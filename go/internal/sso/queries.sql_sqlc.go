@@ -9,6 +9,21 @@ import (
 	"context"
 )
 
+const anyVerifiedDomain = `-- name: AnyVerifiedDomain :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sso_domain
+    WHERE verified_at IS NOT NULL AND NOT ctxflow_organization_deleted(tenant_id)
+)
+`
+
+func (q *Queries) AnyVerifiedDomain(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, anyVerifiedDomain)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const countDomains = `-- name: CountDomains :one
 SELECT count(*)::bigint
 FROM sso_domain
@@ -189,6 +204,56 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 func (q *Queries) LockDomains(ctx context.Context, key string) error {
 	_, err := q.db.Exec(ctx, lockDomains, key)
 	return err
+}
+
+const organizationCovers = `-- name: OrganizationCovers :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sso_domain
+    WHERE tenant_id = $1 AND verified_at IS NOT NULL AND domain = ANY ($2::text[])
+)
+`
+
+type OrganizationCoversParams struct {
+	TenantID string
+	Domains  []string
+}
+
+// Whether the organization verified one of the domains.
+func (q *Queries) OrganizationCovers(ctx context.Context, arg OrganizationCoversParams) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationCovers, arg.TenantID, arg.Domains)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const organizationLive = `-- name: OrganizationLive :one
+SELECT (NOT ctxflow_organization_deleted(id))::boolean AS live
+FROM organization
+WHERE id = $1
+`
+
+func (q *Queries) OrganizationLive(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, organizationLive, id)
+	var live bool
+	err := row.Scan(&live)
+	return live, err
+}
+
+const organizationOfDomains = `-- name: OrganizationOfDomains :one
+SELECT tenant_id
+FROM sso_domain
+WHERE verified_at IS NOT NULL AND domain = ANY ($1::text[]) AND NOT ctxflow_organization_deleted(tenant_id)
+ORDER BY length(domain) DESC
+LIMIT 1
+`
+
+// The organization, not deleted, that verified the most specific of the domains. It runs before a tenant is known.
+func (q *Queries) OrganizationOfDomains(ctx context.Context, domains []string) (string, error) {
+	row := q.db.QueryRow(ctx, organizationOfDomains, domains)
+	var tenant_id string
+	err := row.Scan(&tenant_id)
+	return tenant_id, err
 }
 
 const updateConnectionKeepSecret = `-- name: UpdateConnectionKeepSecret :one

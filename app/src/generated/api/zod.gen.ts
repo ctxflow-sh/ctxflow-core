@@ -2885,7 +2885,8 @@ export const zAuthProvidersBody = z.object({
     passwordSignup: z.boolean(),
     setupAdminConfigured: z.boolean(),
     setupOpen: z.boolean(),
-    signupOpen: z.boolean()
+    signupOpen: z.boolean(),
+    sso: z.boolean()
 });
 
 export const zAuthRequestPasswordResetBody = z.object({
@@ -4948,10 +4949,27 @@ export const zSsoDomainTakenError = z.object({
     status: z.literal(409)
 });
 
+export const zSsoNotAvailableError = z.object({
+    code: z.literal('SSO_NOT_AVAILABLE'),
+    defined: z.literal(true),
+    message: z.string().default('Single sign-on is not set up for this email domain'),
+    status: z.literal(400)
+});
+
 export const zSsoSettingsBody = z.object({
     connection: zSsoConnectionBody.nullable(),
     domains: z.array(zSsoDomainBody),
     redirectUri: z.string()
+});
+
+export const zSsoSignInBody = z.object({
+    callbackURL: z.string().max(2048),
+    email: z.string().max(254),
+    errorCallbackURL: z.string().max(2048).optional()
+});
+
+export const zSsoSignInUrlBody = z.object({
+    url: z.string()
 });
 
 export const zTakenOutputBody = z.object({
@@ -5711,6 +5729,10 @@ export const zRequestMagicLinkResponse = zAuthStatusBody;
 export const zSignInWithProviderBody = zAuthSignInSocialBody;
 
 export const zSignInWithProviderResponse = zAuthSocialStartBody;
+
+export const zSignInWithSsoBody = zSsoSignInBody;
+
+export const zSignInWithSsoResponse = zSsoSignInUrlBody;
 
 export const zSignOutResponse = zAuthSuccessBody;
 

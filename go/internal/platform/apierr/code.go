@@ -48,6 +48,8 @@ const (
 	SSODomainNotAllowed  Code = "SSO_DOMAIN_NOT_ALLOWED"
 	SSODomainTaken       Code = "SSO_DOMAIN_TAKEN"
 	SSODomainNotVerified Code = "SSO_DOMAIN_NOT_VERIFIED"
+	// SSONotAvailable is a sign-in that no organization can take with an identity provider.
+	SSONotAvailable Code = "SSO_NOT_AVAILABLE"
 )
 
 // Codes the transport answers on its own for a failure the API does not declare. A handler
@@ -99,6 +101,7 @@ var catalogue = map[Code]spec{
 	SSODomainNotAllowed:  {http.StatusUnprocessableEntity, "Enter a domain that your organization owns", nil},
 	SSODomainTaken:       {http.StatusConflict, "Another organization has verified this domain", nil},
 	SSODomainNotVerified: {http.StatusConflict, "The DNS TXT record was not found. A new record can take some minutes.", nil},
+	SSONotAvailable:      {http.StatusBadRequest, "Single sign-on is not set up for this email domain", nil},
 }
 
 // transport lists the codes of failures that are not declared. PAYLOAD_TOO_LARGE, NOT_FOUND and

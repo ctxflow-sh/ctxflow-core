@@ -95,13 +95,18 @@ func FeatureOperation[P TenantPrincipal, I, O any](a *api.API, g Gate, feature F
 	gd guard.Guard[P], h func(ctx context.Context, principal P, in *I) (*O, error),
 ) {
 	mustBeActiveFeature(feature)
-	if !slices.Contains(op.Errors, apierr.LicenseRequired) {
-		op.Errors = append(slices.Clone(op.Errors), apierr.LicenseRequired)
-	}
-	api.Register(a, op, gd, func(ctx context.Context, p P, in *I) (*O, error) {
+	api.Register(a, withLicenseRequired(op), gd, func(ctx context.Context, p P, in *I) (*O, error) {
 		if err := requireFeature(ctx, g, feature, tenantOf(p)); err != nil {
 			return nil, err
 		}
 		return h(ctx, p, in)
 	})
+}
+
+// withLicenseRequired is op with LICENSE_REQUIRED among the codes it declares.
+func withLicenseRequired(op api.Operation) api.Operation {
+	if !slices.Contains(op.Errors, apierr.LicenseRequired) {
+		op.Errors = append(slices.Clone(op.Errors), apierr.LicenseRequired)
+	}
+	return op
 }

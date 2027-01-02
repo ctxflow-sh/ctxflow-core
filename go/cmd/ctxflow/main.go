@@ -407,7 +407,8 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	}
 	ledger.Register(contract, ledgerService, meter, verifications)
 	records.Register(contract, records.NewService(pool))
-	setTXT := registerEnterprise(contract, licenses.Gate(), pool, cfg, logger)
+	accounts.SetSSO(func(ctx context.Context) (bool, error) { return sso.HasVerifiedDomain(ctx, pool) })
+	setTXT := registerEnterprise(contract, licenses.Gate(), pool, cfg, logger, accounts, orgs)
 	mcp.Register(contract, mcp.Config{Version: version, Challenge: bearerChallenge(st.oauth.Enabled, oauthID, true)})
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
@@ -431,11 +432,16 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 
 // registerEnterprise declares the operations of the enterprise code; the gate of the core decides on every request
 // whether they answer. It returns what sets the DNS records of the test build (nil otherwise).
-func registerEnterprise(contract *api.API, gate license.Gate, pool *db.Pool, cfg config.Serve, logger *slog.Logger) func(name string, values []string) {
+func registerEnterprise(contract *api.API, gate license.Gate, pool *db.Pool, cfg config.Serve, logger *slog.Logger,
+	accounts sso.Accounts, members sso.Members,
+) func(name string, values []string) {
 	resolver, setTXT := testbuild.TXTSeam(dnstxt.System{})
-	sso.Register(contract, gate, sso.NewService(pool, sso.Config{
+	settings := sso.NewService(pool, sso.Config{
 		AuthSecret: cfg.AuthSecret, BaseURL: cfg.BaseURL, PrivateIDP: cfg.SSOPrivateIDPAllowed(),
-	}, resolver, logger))
+		TrustedIPHeader: cfg.TrustedIPHeader,
+	}, resolver, logger)
+	sso.Register(contract, gate, settings)
+	sso.RegisterSignIn(contract, gate, sso.NewSignIn(settings, accounts, members))
 	return setTXT
 }
 

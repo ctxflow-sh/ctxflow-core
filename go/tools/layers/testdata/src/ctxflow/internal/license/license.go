@@ -21,6 +21,9 @@ func FeatureRoute(a *api.API, feature Feature, path string) {}
 // FeatureOperation is the wrapper that enterprise code registers its paid operations with.
 func FeatureOperation(a *api.API, feature Feature, id string) {}
 
+// FeatureSignIn is the wrapper of the paid routes without a session.
+func FeatureSignIn(a *api.API, feature Feature, path string) {}
+
 // VerifyCert is a function of the license package that the wrapper does not expose.
 func VerifyCert() {}
 

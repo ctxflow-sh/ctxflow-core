@@ -56,7 +56,12 @@ type Accounts struct {
 	bg      *background.Group
 	log     *slog.Logger
 	now     func() time.Time
+	// sso reports whether some organization can sign in with its identity provider; set with SetSSO.
+	sso func(context.Context) (bool, error)
 }
+
+// SetSSO sets what tells whether single sign-on is offered on the instance.
+func (s *Accounts) SetSSO(available func(context.Context) (bool, error)) { s.sso = available }
 
 // NewAccounts returns the account use cases; bg tracks the mails that are sent after the answer. deleter may be nil: the account delete by link is then
 // answered 501.
@@ -96,6 +101,11 @@ func (s *Accounts) isAdmin(email string, verified bool) bool {
 
 // startSession inserts a session of user; the user starts in their oldest live organization.
 func (s *Accounts) startSession(ctx context.Context, tx db.Unscoped, user User, dontRemember bool, client ClientInfo) (NewSession, error) {
+	return s.startSessionIn(ctx, tx, user, dontRemember, client, nil)
+}
+
+// startSessionIn is startSession that starts in organizationID, when there is one.
+func (s *Accounts) startSessionIn(ctx context.Context, tx db.Unscoped, user User, dontRemember bool, client ClientInfo, organizationID *string) (NewSession, error) {
 	id, err := NewID()
 	if err != nil {
 		return NewSession{}, err
@@ -110,7 +120,7 @@ func (s *Accounts) startSession(ctx context.Context, tx db.Unscoped, user User, 
 		life = shortSessionLifetime
 	}
 	ip, ua := client.ptrs()
-	org, err := createSessionRow(ctx, tx, newSession{ID: id, Token: token, UserID: user.ID, ExpiresAt: now.Add(life), IPAddress: ip, UserAgent: ua}, now)
+	org, err := createSessionRow(ctx, tx, newSession{ID: id, Token: token, UserID: user.ID, ExpiresAt: now.Add(life), IPAddress: ip, UserAgent: ua, OrganizationID: organizationID}, now)
 	if err != nil {
 		return NewSession{}, err
 	}
@@ -246,8 +256,8 @@ func (s *Accounts) SignOut(ctx context.Context, token string) error {
 
 // Providers is what the login page needs to know about the sign-in methods.
 type Providers struct {
-	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub, PasswordReset, SignupOpen, PasswordSignup bool
-	BaseURL                                                                                                               string
+	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub, SSO, PasswordReset, SignupOpen, PasswordSignup bool
+	BaseURL                                                                                                                    string
 }
 
 // Providers reports the enabled sign-in methods and whether the instance waits for its first admin.
@@ -264,6 +274,12 @@ func (s *Accounts) Providers(ctx context.Context) (Providers, error) {
 	}
 	_, p.Google = s.cfg.Social["google"]
 	_, p.GitHub = s.cfg.Social["github"]
+	if s.sso != nil {
+		var err error
+		if p.SSO, err = s.sso(ctx); err != nil {
+			return Providers{}, err
+		}
+	}
 	if p.Password {
 		err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 			var err error

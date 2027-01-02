@@ -24,6 +24,8 @@ type ProvidersBody struct {
 	Mail                 bool `json:"mail"`
 	Google               bool `json:"google"`
 	GitHub               bool `json:"github"`
+	// SSO is true when some organization has a verified email domain, so its members can sign in with its identity provider.
+	SSO bool `json:"sso"`
 	// PasswordReset is true when a forgotten password can be reset by email: password sign-in on and a mail transport set.
 	PasswordReset bool `json:"passwordReset"`
 	// SignupOpen is true when CTXFLOW_SIGNUP is open: anyone may create an account.

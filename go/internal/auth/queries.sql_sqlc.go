@@ -563,20 +563,22 @@ func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) er
 const insertSession = `-- name: InsertSession :one
 INSERT INTO session (id, expires_at, token, created_at, updated_at, ip_address, user_agent, user_id, active_organization_id)
 VALUES ($1, $2, $3, $4, $4, $5, $6, $7,
-        (SELECT m.organization_id FROM member m
-         WHERE m.user_id = $7 AND NOT ctxflow_organization_deleted(m.organization_id)
-         ORDER BY m.created_at ASC LIMIT 1))
+        COALESCE($8::text,
+                 (SELECT m.organization_id FROM member m
+                  WHERE m.user_id = $7 AND NOT ctxflow_organization_deleted(m.organization_id)
+                  ORDER BY m.created_at ASC LIMIT 1)))
 RETURNING id, active_organization_id
 `
 
 type InsertSessionParams struct {
-	ID        string
-	ExpiresAt time.Time
-	Token     string
-	Now       time.Time
-	IpAddress *string
-	UserAgent *string
-	UserID    string
+	ID             string
+	ExpiresAt      time.Time
+	Token          string
+	Now            time.Time
+	IpAddress      *string
+	UserAgent      *string
+	UserID         string
+	OrganizationID *string
 }
 
 type InsertSessionRow struct {
@@ -584,7 +586,7 @@ type InsertSessionRow struct {
 	ActiveOrganizationID *string
 }
 
-// A new session that starts in the oldest live organization of the user, if any.
+// A new session that starts in the organization given, else in the oldest live one of the user, if any.
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (InsertSessionRow, error) {
 	row := q.db.QueryRow(ctx, insertSession,
 		arg.ID,
@@ -594,6 +596,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (I
 		arg.IpAddress,
 		arg.UserAgent,
 		arg.UserID,
+		arg.OrganizationID,
 	)
 	var i InsertSessionRow
 	err := row.Scan(&i.ID, &i.ActiveOrganizationID)
@@ -670,6 +673,16 @@ func (q *Queries) KeyExists(ctx context.Context, id string) (string, error) {
 	var id_2 string
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const lockSignInEmail = `-- name: LockSignInEmail :exec
+SELECT pg_advisory_xact_lock(hashtextextended('sign-in:' || $1::text, 0))
+`
+
+// Holds the other sign-ins of this email with an organization's identity provider until the transaction ends.
+func (q *Queries) LockSignInEmail(ctx context.Context, email string) error {
+	_, err := q.db.Exec(ctx, lockSignInEmail, email)
+	return err
 }
 
 const lockUser = `-- name: LockUser :one
