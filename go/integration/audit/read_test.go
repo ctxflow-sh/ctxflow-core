@@ -151,7 +151,7 @@ func (f *trail) newestFirst(t *testing.T) []event {
 func TestReadEvents(t *testing.T) {
 	f := newTrail(t)
 	t.Run("AC-1: owner and admin list every field, newest first, with the current names", f.fields)
-	t.Run("AC-1: a purged project has no name", f.purgedName)
+	t.Run("AC-1: a deleted project keeps its name until it is purged", f.deletedNames)
 	t.Run("AC-2: each filter narrows and combined filters are ANDed", f.filters)
 	t.Run("AC-2: invalid filters answer 400", f.invalid)
 }
@@ -181,26 +181,36 @@ func (f *trail) fields(t *testing.T) {
 	}
 }
 
-func (f *trail) purgedName(t *testing.T) {
+// deletedNames: a soft-deleted project can be restored, so its rows read the current names; a purged one reads null.
+func (f *trail) deletedNames(t *testing.T) {
 	r, _ := f.record(t, http.MethodPost, harness.ProjectsPath, map[string]any{"name": "short lived"})
 	id := harness.IDOf(t, r)
 	path := harness.ProjectsPath + "/" + id
 	r, _ = f.record(t, http.MethodPost, path+"/environments", map[string]any{"name": "gone"})
 	env := harness.IDOf(t, r)
 	f.record(t, http.MethodDelete, path, nil)
+	f.assertNames(t, id, env, 3, "short lived", "gone")
+
 	f.record(t, http.MethodPost, path+"/purge", nil)
 	harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, func() bool {
 		_, ok := harness.FindProjectRow(t, id)
 		return !ok
 	}, 0)
+	f.assertNames(t, id, env, 4, "", "")
+}
+
+// assertNames checks the names on the rows of a project; only the rows of its environment env have an environment name.
+func (f *trail) assertNames(t *testing.T, id, env string, rows int, project, environment string) {
+	t.Helper()
 	items := page(t, f.call, f.cred, url.Values{"projectId": {id}, "limit": {"100"}}).Items
-	harness.Equal(t, "rows of the purged project", len(items), 4)
+	harness.Equal(t, "rows of the project", len(items), rows)
+	harness.AssertHas(t, "environments of the rows", harness.Pluck(items, func(e apiEvent) string { return str(e.EnvironmentID) }), env)
 	for _, e := range items {
-		harness.Equal(t, e.Action+": project id and names", [3]string{str(e.ProjectID), str(e.ProjectName), str(e.EnvironmentName)},
-			[3]string{id, "", ""})
-		if e.Action == "environment.created" {
-			harness.Equal(t, "environment id", str(e.EnvironmentID), env)
+		want := [3]string{id, project, ""}
+		if str(e.EnvironmentID) == env {
+			want[2] = environment
 		}
+		harness.Equal(t, e.Action+": project id and names", [3]string{str(e.ProjectID), str(e.ProjectName), str(e.EnvironmentName)}, want)
 	}
 }
 
