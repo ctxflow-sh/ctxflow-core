@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Sign-in route: the methods the instance enables (password, magic link, Google, GitHub) through the account routes of the server. */
+/** Sign-in route: the methods the instance enables (password, magic link, Google, GitHub, single sign-on) through the account routes of the server. */
 import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
@@ -10,6 +10,7 @@ import {
   requestMagicLink,
   signInWithPassword,
   signInWithProvider,
+  signInWithSso,
 } from "@/generated/api/sdk.gen";
 import { returnPath, useAuthRequest } from "@/composables/useAuthRequest";
 import { useTerms } from "@/composables/useTerms";
@@ -173,6 +174,30 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
     return result;
   }, "failed");
 }
+
+/** Sends the person to the identity provider of the organization that owns the domain of the email. */
+async function onSso(email: string): Promise<void> {
+  let refused: string | undefined;
+  const started = await run(async () => {
+    const result = await signInWithSso({
+      body: {
+        email,
+        callbackURL: absoluteAppUrl(next.value),
+        errorCallbackURL: loginUrl.value,
+      },
+    });
+    if (result.data !== undefined) location.assign(result.data.url);
+    refused = result.error?.code;
+    return result;
+  }, "sso_failed");
+  // The domain has no single sign-on: none verified, no enabled connection, or the feature is off.
+  if (
+    !started &&
+    (refused === "SSO_NOT_AVAILABLE" || refused === "LICENSE_REQUIRED")
+  ) {
+    failure.value = "sso_not_available";
+  }
+}
 </script>
 
 <template>
@@ -192,6 +217,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
       :register-query="nextQuery"
       :google-enabled="providers?.google ?? false"
       :github-enabled="providers?.github ?? false"
+      :sso-enabled="!embedded && (providers?.sso ?? false)"
       :password-enabled="providers?.password ?? false"
       :password-reset-enabled="providers?.passwordReset ?? false"
       :magic-link-enabled="providers?.magicLink ?? false"
@@ -204,6 +230,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
       @password="onPassword"
       @google="onSocial('google')"
       @github="onSocial('github')"
+      @sso="onSso"
     />
   </QueryState>
 </template>

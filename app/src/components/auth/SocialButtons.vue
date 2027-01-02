@@ -1,5 +1,9 @@
 <script setup lang="ts">
-/** The Google and GitHub buttons of the sign-in and sign-up cards. Test ids: `<prefix>-google`, `<prefix>-github`. */
+/**
+ * The provider buttons of the sign-in and sign-up cards: Google, GitHub and, on sign-in, single sign-on.
+ * Test ids: `<prefix>-google`, `<prefix>-github`, `<prefix>-sso`.
+ */
+import { KeyRound } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 
 defineProps<{
@@ -8,10 +12,12 @@ defineProps<{
   verb: string;
   googleEnabled: boolean;
   githubEnabled: boolean;
+  /** Only the sign-in card offers it. */
+  ssoEnabled?: boolean;
   disabled: boolean;
 }>();
 
-const emit = defineEmits<{ google: []; github: [] }>();
+const emit = defineEmits<{ google: []; github: []; sso: [] }>();
 </script>
 
 <template>
@@ -63,6 +69,17 @@ const emit = defineEmits<{ google: []; github: [] }>();
         />
       </svg>
       {{ verb }} with GitHub
+    </Button>
+    <Button
+      v-if="ssoEnabled"
+      variant="outline"
+      class="w-full bg-secondary"
+      :data-testid="`${prefix}-sso`"
+      :disabled="disabled"
+      @click="emit('sso')"
+    >
+      <KeyRound aria-hidden="true" class="size-4" />
+      {{ verb }} with SSO
     </Button>
   </div>
 </template>
