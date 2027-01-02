@@ -42,13 +42,17 @@ func (f *projectSuite) projects(t *testing.T) {
 	id := harness.IDOf(t, r)
 	path := harness.ProjectsPath + "/" + id
 	w := func(action string, diffs ...diff) want {
-		return want{action: action, actor: f.owner, project: id, targets: []string{id}, diffs: diffs}
+		return want{action: action, actor: f.owner, project: id, targets: []string{id}, labels: []string{"audited two"}, diffs: diffs}
 	}
-	check(t, f.tenant, e, w("project.created"))
+	created := w("project.created")
+	created.labels = []string{"audited"}
+	check(t, f.tenant, e, created)
 	harness.Equal(t, "created read back", namedIn(t, f.call, harness.ProjectsPath, id), "audited")
 
 	_, e = f.record(t, http.MethodPatch, path, map[string]any{"name": "audited two"})
-	check(t, f.tenant, e, w("project.renamed", diff{"audited", "audited two"}))
+	renamed := w("project.renamed", diff{"audited", "audited two"})
+	renamed.labels = []string{"audited", "audited two"}
+	check(t, f.tenant, e, renamed)
 	harness.Equal(t, "renamed read back", namedIn(t, f.call, harness.ProjectsPath, id), "audited two")
 
 	stored := func() bool {
@@ -81,13 +85,20 @@ func (f *projectSuite) environments(t *testing.T) {
 	id := harness.IDOf(t, r)
 	path := base + "/" + id
 	w := func(action string, diffs ...diff) want {
-		return want{action: action, actor: f.owner, project: project, env: id, targets: []string{id}, diffs: diffs}
+		return want{
+			action: action, actor: f.owner, project: project, env: id, targets: []string{id}, labels: []string{"qa"},
+			diffs: diffs,
+		}
 	}
-	check(t, f.tenant, e, w("environment.created"))
+	created := w("environment.created")
+	created.labels = []string{"staging"}
+	check(t, f.tenant, e, created)
 	harness.Equal(t, "created read back", namedIn(t, f.call, base, id), "staging")
 
 	_, e = f.record(t, http.MethodPatch, path, map[string]any{"name": "qa"})
-	check(t, f.tenant, e, w("environment.renamed", diff{"staging", "qa"}))
+	renamed := w("environment.renamed", diff{"staging", "qa"})
+	renamed.labels = []string{"staging", "qa"}
+	check(t, f.tenant, e, renamed)
 	harness.Equal(t, "renamed read back", namedIn(t, f.call, base, id), "qa")
 
 	_, e = f.record(t, http.MethodPatch, path+"/settings", map[string]any{"ledgerRetentionDays": 30})
@@ -127,21 +138,28 @@ func keyIn(t *testing.T, c call, path, id string) key {
 func (f *projectSuite) apiKeys(t *testing.T) {
 	a := f.w.A.Tenant
 	base := harness.ProjectsPath + "/" + a.ProjectID + "/environments/" + a.EnvironmentID + "/api-keys"
-	w := func(action string, targets ...string) want {
-		return want{action: action, actor: f.owner, project: a.ProjectID, env: a.EnvironmentID, targets: targets}
+	w := func(action, label string, targets ...string) want {
+		return want{
+			action: action, actor: f.owner, project: a.ProjectID, env: a.EnvironmentID, targets: targets,
+			labels: []string{label},
+		}
 	}
 	r, e := f.record(t, http.MethodPost, base, map[string]any{"name": "audited key"})
 	first := harness.IDOf(t, r)
-	check(t, f.tenant, e, w("api_key.created", first))
+	created := w("api_key.created", "audited key", first)
+	created.secrets = []string{"secret"}
+	check(t, f.tenant, e, created)
 	harness.Equal(t, "created read back", keyIn(t, f.call, base, first).Name, "audited key")
 
 	r, e = f.record(t, http.MethodPost, base+"/"+first+"/rotate", map[string]any{"name": "rotated key"})
 	second := harness.IDOf(t, r)
-	check(t, f.tenant, e, w("api_key.rotated", first, second))
+	rotated := w("api_key.rotated", "audited key", first, second)
+	rotated.labels = append(rotated.labels, "rotated key")
+	check(t, f.tenant, e, rotated)
 	harness.Equal(t, "rotated read back", keyIn(t, f.call, base, second).Name, "rotated key")
 
 	_, e = f.record(t, http.MethodPost, base+"/"+second+"/revoke", nil)
-	check(t, f.tenant, e, w("api_key.revoked", second))
+	check(t, f.tenant, e, w("api_key.revoked", "rotated key", second))
 	if keyIn(t, f.call, base, second).RevokedAt == nil {
 		t.Error("the revoked key reads as active")
 	}
@@ -149,19 +167,24 @@ func (f *projectSuite) apiKeys(t *testing.T) {
 
 func (f *projectSuite) credentials(t *testing.T) {
 	for _, c := range []struct {
-		target, path string
-		body         map[string]any
+		target, path, name string
+		body               map[string]any
 	}{
-		{"service_key", orgAPI + "/service-keys", map[string]any{"name": "ci", "role": "member"}},
-		{"personal_token", api + "/account/personal-tokens", map[string]any{"name": "laptop", "expiresInDays": 30}},
+		{"service_key", orgAPI + "/service-keys", "ci", map[string]any{"name": "ci", "role": "member"}},
+		{"personal_token", api + "/account/personal-tokens", "laptop", map[string]any{"name": "laptop", "expiresInDays": 30}},
 	} {
 		t.Run(c.target, func(t *testing.T) {
 			r, e := f.record(t, http.MethodPost, c.path, c.body)
 			id := harness.IDOf(t, r)
-			check(t, f.tenant, e, want{action: c.target + ".created", actor: f.owner, targets: []string{id}})
+			check(t, f.tenant, e, want{
+				action: c.target + ".created", actor: f.owner, targets: []string{id}, labels: []string{c.name},
+				secrets: []string{"secret"},
+			})
 			listed(t, f.call, c.path, id, func(k key) string { return k.ID })
 			_, e = f.record(t, http.MethodPost, c.path+"/"+id+"/revoke", nil)
-			check(t, f.tenant, e, want{action: c.target + ".revoked", actor: f.owner, targets: []string{id}})
+			check(t, f.tenant, e, want{
+				action: c.target + ".revoked", actor: f.owner, targets: []string{id}, labels: []string{c.name},
+			})
 			for _, k := range harness.OK[[]key](t, harness.Get(t, f.s, f.cred, c.path)) {
 				if k.ID == id && k.RevokedAt == nil {
 					t.Error("the revoked credential reads as active")
@@ -179,6 +202,7 @@ func (f *projectSuite) serviceKeyActor(t *testing.T) {
 	id := harness.IDOf(t, r)
 	check(t, f.tenant, e, want{
 		action: "project.created", actor: actor{"service_key", admin.ID, "world-admin"}, project: id, targets: []string{id},
+		labels: []string{"by machine"},
 	})
 	harness.Equal(t, "read back", namedIn(t, f.call, harness.ProjectsPath, id), "by machine")
 }
