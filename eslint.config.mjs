@@ -183,7 +183,7 @@ export default defineConfig(
   },
   {
     // The enterprise code (ee/LICENSE) carries its own license header, and nothing else does (see eslint-rules).
-    files: ["**/*.{ts,mts,cts,vue}"],
+    files: ["**/*.{js,mjs,cjs,ts,mts,cts,vue}"],
     plugins: { ctxflow: enterpriseHeader },
     rules: { "ctxflow/enterprise-header": "error" },
   },

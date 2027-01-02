@@ -95,6 +95,8 @@ jobs:
       - run: pnpm check:api
       # The release build never uses the testbuild tag (it opens test-only routes and test license keys).
       - run: pnpm check:release-build
+      # Enterprise files carry their license header, in every language, and no other file does.
+      - run: pnpm check:enterprise-header
       - run: pnpm typecheck
       - run: pnpm build
       # Ratchet: fails if any count rose or the committed baseline is higher than actual.
