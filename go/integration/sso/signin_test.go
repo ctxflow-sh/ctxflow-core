@@ -246,6 +246,94 @@ func (s *signSuite) severalAudiences(t *testing.T) {
 	s.e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember)
 }
 
+// The identity is sso:<organization id> with <issuer>#<sub>; the token email is checked at every sign-in.
+func TestSignInIdentity(t *testing.T) {
+	e := startSignIn(t)
+	// linked signs in a new person and returns the party, their email, sub and user id.
+	linked := func(t *testing.T) (party, string, string, string) {
+		t.Helper()
+		p, sub := e.newParty(t, harness.RoleMember), uuid.NewString()
+		email := p.email()
+		p.as(email, sub)
+		a, r := e.signIn(t, email)
+		return p, email, sub, e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember)
+	}
+	// reconnect saves a connection to the issuer of the party again, after removing the one of the organization.
+	reconnect := func(t *testing.T, p party) {
+		t.Helper()
+		e.deleteConnection(t, p.o).RequireStatus(t, http.StatusNoContent)
+		e.save(t, p.o, body(p.idp.URL, nil))
+	}
+
+	t.Run("AC2 the same issuer saved again keeps the identity", func(t *testing.T) {
+		p, email, sub, userID := linked(t)
+		reconnect(t, p)
+		a, r := e.signIn(t, email)
+		harness.Equal(t, "user", e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember), userID)
+		harness.Equal(t, "identities", len(ssoAccounts(t, userID)), 1)
+	})
+
+	t.Run("AC3 a new issuer with the same sub is a new identity, linked again by email", func(t *testing.T) {
+		p, email, sub, userID := linked(t)
+		p.idp = harness.NewFakeOIDC(t)
+		p.idp.Client(ssoClientID, clientSecret)
+		reconnect(t, p)
+		p.as(email, sub)
+		a, r := e.signIn(t, email)
+		harness.Equal(t, "user", e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember), userID)
+		harness.Equal(t, "identities", len(ssoAccounts(t, userID)), 2)
+	})
+
+	t.Run("AC8 a new issuer with the same sub and another email is another person", func(t *testing.T) {
+		p, _, sub, userID := linked(t)
+		p.idp = harness.NewFakeOIDC(t)
+		p.idp.Client(ssoClientID, clientSecret)
+		reconnect(t, p)
+		email := p.email()
+		p.as(email, sub)
+		a, r := e.signIn(t, email)
+		if got := e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember); got == userID {
+			t.Error("the sub of the former issuer signed into its account")
+		}
+	})
+
+	t.Run("AC2 a known identity signs in its user and the token does not change the stored email", func(t *testing.T) {
+		p, email, sub, userID := linked(t)
+		changed := p.email()
+		p.as(changed, sub)
+		a, r := e.signIn(t, email)
+		harness.Equal(t, "user", e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember), userID)
+		harness.Equal(t, "users with the token email", usersWith(t, changed), []string{})
+	})
+
+	t.Run("AC6 a known identity with an email no longer covered is refused", func(t *testing.T) {
+		p, email, sub, _ := linked(t)
+		p.as("p@"+newDomain(), sub)
+		unchanged := frozen(t, p.o)
+		a, r := e.signIn(t, email)
+		e.assertRefused(t, a.b, r, ssoNotCovered)
+		unchanged()
+	})
+
+	t.Run("AC2 the token email is stored lowercased", func(t *testing.T) {
+		p, sub := e.newParty(t, harness.RoleMember), uuid.NewString()
+		email := p.email()
+		p.as(strings.ToUpper(email), sub)
+		a, r := e.signIn(t, email)
+		userID := e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember)
+		harness.Equal(t, "stored email", harness.One[string](t, `select email from "user" where id = $1`, userID), email)
+	})
+
+	t.Run("AC3 the token email matches an existing user whatever its case", func(t *testing.T) {
+		p, sub := e.newParty(t, harness.RoleMember), uuid.NewString()
+		email := p.email()
+		userID := seedUser(t, email)
+		p.as(strings.ToUpper(email), sub)
+		a, r := e.signIn(t, email)
+		harness.Equal(t, "user", e.assertSignedIn(t, a, r, p, email, sub, harness.RoleMember), userID)
+	})
+}
+
 // AC8: the identity of a provider stays in its organization.
 func TestSignInIsolation(t *testing.T) {
 	e := startSignIn(t)

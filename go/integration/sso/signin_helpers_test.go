@@ -214,14 +214,9 @@ func (e *signEnv) assertSignedIn(t *testing.T, a attempt, r harness.Resp, p part
 	harness.Equal(t, "email_verified", harness.One[bool](t, `select email_verified from "user" where id = $1`, userID), true)
 	harness.Equal(t, "memberships", rolesOf(t, p.o, userID), []string{string(role)})
 
-	var identities []accountRow
-	for _, row := range ssoAccounts(t, userID) {
-		if row.AccountID == sub && connectionHolds(t, p.o, strings.TrimPrefix(row.Provider, "sso:")) {
-			identities = append(identities, row)
-		}
-	}
-	if len(identities) != 1 {
-		t.Errorf("accounts of %s: %+v, want one sso:<connection id> of this organization with account id %s", email, ssoAccounts(t, userID), sub)
+	identity := accountRow{UserID: userID, Provider: "sso:" + p.o.id, AccountID: p.idp.URL + "#" + sub}
+	if got := ssoAccounts(t, userID); !slices.Contains(got, identity) {
+		t.Errorf("identities of %s: %+v, want %+v among them", email, got, identity)
 	}
 
 	listed := a.b.Get(t, e.s.BaseURL+"/api/v1/auth/organization/list-members").RequireStatus(t, http.StatusOK)
@@ -235,14 +230,6 @@ func (e *signEnv) assertSignedIn(t *testing.T, a attempt, r harness.Resp, p part
 	}
 	harness.Equal(t, "read back of the membership", seen, []string{string(role)})
 	return userID
-}
-
-// connectionHolds reports whether id is an identifier stored in the connection row of o. The spec names the provider
-// of an identity sso:<connection id> and leaves the column of the id to the implementation.
-func connectionHolds(t *testing.T, o org, id string) bool {
-	t.Helper()
-	return id != "" && harness.One[bool](t, `select exists(select 1 from sso_connection c, jsonb_each_text(to_jsonb(c)) f
-		where c.tenant_id = $1 and f.value = $2)`, o.id, id)
 }
 
 // footprint is what a sign-in can create anywhere in the database.

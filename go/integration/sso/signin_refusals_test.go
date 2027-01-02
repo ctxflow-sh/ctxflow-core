@@ -22,7 +22,7 @@ type refusedBody struct {
 }
 
 // assertStartRefused starts a sign-in that must be refused with the status and code; reason, when given, is the code
-// of the data of LICENSE_REQUIRED. Nothing is created and the provider is not named.
+// of the data of LICENSE_REQUIRED for the sso feature. Nothing is created and the provider is not named.
 func (e *signEnv) assertStartRefused(t *testing.T, email string, status int, code, reason string) {
 	t.Helper()
 	states := harness.One[int](t, `select count(*)::int from verification`)
@@ -31,16 +31,16 @@ func (e *signEnv) assertStartRefused(t *testing.T, email string, status int, cod
 	harness.Equal(t, "stored states", harness.One[int](t, `select count(*)::int from verification`), states)
 }
 
-// assertStartError checks the error of a start; a status of 0 takes any 4xx.
+// assertStartError checks the error of a start.
 func (e *signEnv) assertStartError(t *testing.T, r harness.Resp, status int, code, reason string) {
 	t.Helper()
-	if (status == 0 && (r.Status < 400 || r.Status > 499)) || (status != 0 && r.Status != status) {
-		t.Errorf("status %d, want %d (0 = any 4xx): %s", r.Status, status, r.Body)
+	if r.Status != status {
+		t.Errorf("status %d, want %d: %s", r.Status, status, r.Body)
 	}
 	got := harness.Decode[refusedBody](t, r)
 	harness.Equal(t, "code", got.Code, code)
 	if reason != "" {
-		harness.Equal(t, "reason", got.Data.Code, reason)
+		harness.Equal(t, "data", []string{got.Data.Code, got.Data.Feature}, []string{reason, "sso"})
 	}
 }
 
@@ -50,7 +50,7 @@ func TestSignInStartRefusals(t *testing.T) {
 	unavailable := func(t *testing.T, email string, orgs ...org) {
 		t.Helper()
 		unchanged := frozen(t, orgs...)
-		e.assertStartRefused(t, email, 0, "SSO_NOT_AVAILABLE", "")
+		e.assertStartRefused(t, email, http.StatusBadRequest, "SSO_NOT_AVAILABLE", "")
 		unchanged()
 	}
 
@@ -339,17 +339,20 @@ func badStates(t *testing.T, e *signEnv) {
 
 func turnedOff(t *testing.T, e *signEnv) {
 	for _, tc := range []struct {
-		name string
-		off  func(t *testing.T, p party)
+		name, code string
+		off        func(t *testing.T, p party)
 	}{
-		{"connection off", func(t *testing.T, p party) { e.save(t, p.o, body(p.idp.URL, map[string]any{"enabled": false})) }},
-		{"connection removed", func(t *testing.T, p party) { e.deleteConnection(t, p.o).RequireStatus(t, http.StatusNoContent) }},
-		{"organization deleted", func(t *testing.T, p party) {
+		{"connection off", ssoUnavailable, func(t *testing.T, p party) { e.save(t, p.o, body(p.idp.URL, map[string]any{"enabled": false})) }},
+		{"connection removed", ssoUnavailable, func(t *testing.T, p party) { e.deleteConnection(t, p.o).RequireStatus(t, http.StatusNoContent) }},
+		{"organization deleted", ssoUnavailable, func(t *testing.T, p party) {
 			harness.API(t, e.s, p.o.cred, http.MethodDelete, "/api/v1/organization", nil).RequireStatus(t, http.StatusOK)
 		}},
-		{"license off", func(t *testing.T, _ party) {
+		{"license off", ssoUnavailable, func(t *testing.T, _ party) {
 			resetLicense(t)
 			t.Cleanup(func() { resetLicense(t); e.grant(t, "sso") })
+		}},
+		{"domain removed", ssoNotCovered, func(t *testing.T, p party) {
+			e.deleteDomain(t, p.o, p.domain).RequireStatus(t, http.StatusNoContent)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -360,7 +363,7 @@ func turnedOff(t *testing.T, e *signEnv) {
 			back := e.consent(t, a)
 			tc.off(t, p)
 			unchanged := frozen(t, p.o)
-			e.assertRefused(t, a.b, a.b.Get(t, back.String()), ssoUnavailable)
+			e.assertRefused(t, a.b, a.b.Get(t, back.String()), tc.code)
 			unchanged()
 			harness.Equal(t, "users", usersWith(t, email), []string{})
 		})
