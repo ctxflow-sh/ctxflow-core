@@ -126,6 +126,19 @@ func ParseRoleList(values ...string) []string {
 	return out
 }
 
+// higherRole is the role value of the two with more privilege; held when neither is above the other.
+func higherRole(held, offered string) string {
+	for _, role := range auth.Roles() {
+		if slices.Contains(ParseRoleList(held), string(role)) {
+			return held
+		}
+		if slices.Contains(ParseRoleList(offered), string(role)) {
+			return offered
+		}
+	}
+	return held
+}
+
 // isCreatorRole reports whether the role value holds the creator role.
 func isCreatorRole(value string) bool { return slices.Contains(ParseRoleList(value), creatorRole) }
 

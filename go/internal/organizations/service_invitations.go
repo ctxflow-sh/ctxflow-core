@@ -206,16 +206,18 @@ type Accepted struct {
 }
 
 // Accept joins the caller to the organization of an invitation sent to their email and makes it the active one of the
-// session. A member joins the seat the invitation already holds.
+// session. A new member joins the seat the invitation already holds; a member (single sign-on made it one) needs none and
+// gets the higher of its role and the invited one.
 func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Accepted, error) {
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Accepted, error) {
 		inv, err := s.live(ctx, tx, invitationID)
 		if err == nil {
 			err = recipient(c, inv, unverifiedAnswer)
 		}
-		if err == nil {
-			err = s.assertJoinable(ctx, tx, inv.OrganizationID)
+		if err != nil {
+			return Accepted{}, err
 		}
+		join, err := s.seat(ctx, tx, c, inv)
 		if err != nil {
 			return Accepted{}, err
 		}
@@ -223,9 +225,28 @@ func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Ac
 		if err != nil {
 			return Accepted{}, err
 		}
-		m, err := s.joinAs(ctx, tx, c, accepted)
+		m, err := join()
+		if err == nil {
+			err = setActive(ctx, tx, c.SessionID, accepted.OrganizationID)
+		}
 		return Accepted{Invitation: accepted, Member: m}, err
 	})
+}
+
+// seat checks that the caller can take the invitation and returns how: a new member needs an organization with room; a
+// member needs none and gets the higher of its role and the invited one.
+func (s *Service) seat(ctx context.Context, tx db.Handle, c Caller, inv Invitation) (func() (Member, error), error) {
+	member, found, err := memberOf(ctx, tx, c.UserID, inv.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	role := strings.Join(ParseRoleList(ptrx.Or(inv.Role)), ",")
+	if !found {
+		join := func() (Member, error) { return s.newMember(ctx, tx, inv.OrganizationID, c.UserID, role) }
+		return join, s.assertJoinable(ctx, tx, inv.OrganizationID)
+	}
+	_, err = lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, inv.OrganizationID))
+	return func() (Member, error) { return raiseRole(ctx, tx, member, role) }, err
 }
 
 // assertJoinable is the refusal of a new member: the organization exists and has room.
@@ -248,20 +269,15 @@ func assertUnderCap(ctx context.Context, tx db.Handle, organizationID string) er
 	return err
 }
 
-// joinAs adds the caller as a member with the role of the accepted invitation and makes the organization the active one.
-// A caller who became a member meanwhile (single sign-on) keeps the role.
-func (s *Service) joinAs(ctx context.Context, tx db.Handle, c Caller, inv Invitation) (Member, error) {
-	old, found, err := memberOf(ctx, tx, c.UserID, inv.OrganizationID)
-	if err != nil {
-		return Member{}, err
-	}
+// raiseRole gives the member the invited role when it is higher than its own, and answers the member.
+func raiseRole(ctx context.Context, tx db.Handle, old MemberUser, invited string) (Member, error) {
 	m := Member{ID: old.ID, OrganizationID: old.OrganizationID, UserID: old.UserID, Role: old.Role, CreatedAt: old.CreatedAt}
-	if !found {
-		if m, err = s.newMember(ctx, tx, inv.OrganizationID, c.UserID, strings.Join(ParseRoleList(ptrx.Or(inv.Role)), ",")); err != nil {
-			return m, err
-		}
+	role := higherRole(old.Role, invited)
+	if role == old.Role {
+		return m, nil
 	}
-	return m, setActive(ctx, tx, c.SessionID, inv.OrganizationID)
+	m, _, err := setMemberRole(ctx, tx, old.ID, role)
+	return m, err
 }
 
 // newMember inserts the membership and drops the OAuth grants an earlier membership left.
