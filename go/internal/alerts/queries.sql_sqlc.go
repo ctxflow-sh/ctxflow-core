@@ -10,6 +10,59 @@ import (
 	"time"
 )
 
+const addRuleChannels = `-- name: AddRuleChannels :exec
+INSERT INTO alert_rule_channel (tenant_id, project_id, rule_id, channel_id)
+SELECT $1, $2, $3, unnest($4::text[])
+`
+
+type AddRuleChannelsParams struct {
+	TenantID   string
+	ProjectID  string
+	RuleID     string
+	ChannelIds []string
+}
+
+func (q *Queries) AddRuleChannels(ctx context.Context, arg AddRuleChannelsParams) error {
+	_, err := q.db.Exec(ctx, addRuleChannels,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.RuleID,
+		arg.ChannelIds,
+	)
+	return err
+}
+
+const clearRuleChannels = `-- name: ClearRuleChannels :exec
+DELETE FROM alert_rule_channel WHERE tenant_id = $1 AND project_id = $2 AND rule_id = $3
+`
+
+type ClearRuleChannelsParams struct {
+	TenantID  string
+	ProjectID string
+	RuleID    string
+}
+
+func (q *Queries) ClearRuleChannels(ctx context.Context, arg ClearRuleChannelsParams) error {
+	_, err := q.db.Exec(ctx, clearRuleChannels, arg.TenantID, arg.ProjectID, arg.RuleID)
+	return err
+}
+
+const countChannels = `-- name: CountChannels :one
+SELECT count(*)::bigint FROM alert_channel WHERE tenant_id = $1 AND project_id = $2
+`
+
+type CountChannelsParams struct {
+	TenantID  string
+	ProjectID string
+}
+
+func (q *Queries) CountChannels(ctx context.Context, arg CountChannelsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countChannels, arg.TenantID, arg.ProjectID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countOrganizationRules = `-- name: CountOrganizationRules :one
 SELECT ctxflow_alert_rule_count()::bigint AS total
 `
@@ -20,6 +73,24 @@ func (q *Queries) CountOrganizationRules(ctx context.Context) (int64, error) {
 	var total int64
 	err := row.Scan(&total)
 	return total, err
+}
+
+const deleteChannel = `-- name: DeleteChannel :execrows
+DELETE FROM alert_channel WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+`
+
+type DeleteChannelParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+func (q *Queries) DeleteChannel(ctx context.Context, arg DeleteChannelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteChannel, arg.TenantID, arg.ProjectID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteRule = `-- name: DeleteRule :execrows
@@ -38,6 +109,87 @@ func (q *Queries) DeleteRule(ctx context.Context, arg DeleteRuleParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deliveryOrder = `-- name: DeliveryOrder :one
+SELECT
+    (d.event IN ('firing', 'repeat') AND (
+        EXISTS (SELECT 1 FROM alert_episode a
+                WHERE a.tenant_id = d.tenant_id AND a.project_id = d.project_id AND a.id = d.episode_id
+                  AND a.ended_at IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM alert_delivery n
+                   WHERE n.episode_id = d.episode_id AND n.channel_id = d.channel_id AND n.created_at > d.created_at)
+    ))::boolean AS superseded,
+    EXISTS (SELECT 1 FROM alert_delivery o
+            WHERE o.episode_id = d.episode_id AND o.channel_id = d.channel_id AND o.created_at < d.created_at
+              AND o.status = 'pending' AND o.last_reason = $1::text AND o.next_attempt_at > now())::boolean AS waiting
+FROM alert_delivery d
+WHERE d.tenant_id = $2 AND d.project_id = $3 AND d.id = $4
+`
+
+type DeliveryOrderParams struct {
+	Sending   string
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+type DeliveryOrderRow struct {
+	Superseded bool
+	Waiting    bool
+}
+
+// Whether a delivery may be sent now, so that a channel never gets an older event of an episode after a newer one:
+// superseded, when it tells a breach that is over or that a newer delivery tells again; waiting, while an older one of
+// the same episode and channel is being sent.
+func (q *Queries) DeliveryOrder(ctx context.Context, arg DeliveryOrderParams) (DeliveryOrderRow, error) {
+	row := q.db.QueryRow(ctx, deliveryOrder,
+		arg.Sending,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	var i DeliveryOrderRow
+	err := row.Scan(&i.Superseded, &i.Waiting)
+	return i, err
+}
+
+const dueDeliveries = `-- name: DueDeliveries :many
+SELECT d.id::text AS id, d.tenant_id::text AS tenant_id, d.project_id::text AS project_id, d.gone::text AS gone
+FROM ctxflow_alert_due_deliveries($1::int) AS d(id, tenant_id, project_id, gone)
+`
+
+type DueDeliveriesRow struct {
+	ID        string
+	TenantID  string
+	ProjectID string
+	Gone      string
+}
+
+// The due deliveries of every tenant (a function that crosses tenants).
+func (q *Queries) DueDeliveries(ctx context.Context, rowLimit int32) ([]DueDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, dueDeliveries, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DueDeliveriesRow
+	for rows.Next() {
+		var i DueDeliveriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.Gone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const dueRules = `-- name: DueRules :many
@@ -70,6 +222,210 @@ func (q *Queries) DueRules(ctx context.Context, rowLimit int32) ([]DueRulesRow, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const holdChannels = `-- name: HoldChannels :many
+SELECT id FROM alert_channel
+WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3::text[])
+FOR KEY SHARE
+`
+
+type HoldChannelsParams struct {
+	TenantID  string
+	ProjectID string
+	Ids       []string
+}
+
+// The channels of the project among the ids, which stay until the transaction ends.
+func (q *Queries) HoldChannels(ctx context.Context, arg HoldChannelsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, holdChannels, arg.TenantID, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const holdRuleChannels = `-- name: HoldRuleChannels :many
+SELECT ch.id FROM alert_rule_channel rc
+JOIN alert_channel ch ON ch.tenant_id = rc.tenant_id AND ch.project_id = rc.project_id AND ch.id = rc.channel_id
+WHERE rc.tenant_id = $1 AND rc.project_id = $2 AND rc.rule_id = $3
+ORDER BY ch.id
+FOR KEY SHARE OF ch
+`
+
+type HoldRuleChannelsParams struct {
+	TenantID  string
+	ProjectID string
+	RuleID    string
+}
+
+// The channels of a rule, which stay until the transaction ends.
+func (q *Queries) HoldRuleChannels(ctx context.Context, arg HoldRuleChannelsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, holdRuleChannels, arg.TenantID, arg.ProjectID, arg.RuleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const holdToldChannels = `-- name: HoldToldChannels :many
+SELECT id FROM alert_channel
+WHERE alert_channel.tenant_id = $1 AND alert_channel.project_id = $2 AND alert_channel.id = ANY(ARRAY(
+    SELECT DISTINCT d.channel_id FROM alert_delivery d
+    WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.episode_id = $3::text
+      AND d.event IN ('firing', 'repeat')
+      AND (d.status = 'sent' OR (d.status = 'pending' AND d.last_reason = $4::text AND d.next_attempt_at > now()))
+))
+FOR KEY SHARE
+`
+
+type HoldToldChannelsParams struct {
+	TenantID  string
+	ProjectID string
+	EpisodeID string
+	Sending   string
+}
+
+// The channels that got a breach message of the episode, or are getting one now; they stay until the transaction ends.
+func (q *Queries) HoldToldChannels(ctx context.Context, arg HoldToldChannelsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, holdToldChannels,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EpisodeID,
+		arg.Sending,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertChannel = `-- name: InsertChannel :one
+INSERT INTO alert_channel (id, tenant_id, project_id, name, type, recipients, target_sealed, target_hint,
+    signing_sealed, created_by)
+VALUES ($1, $2, $3, $4, $5, $6::text[], $7, $8,
+    $9, $10)
+RETURNING id, tenant_id, project_id, name, type, recipients, target_sealed, target_hint, signing_sealed, created_by, created_at, updated_at
+`
+
+type InsertChannelParams struct {
+	ID            string
+	TenantID      string
+	ProjectID     string
+	Name          string
+	Type          string
+	Recipients    []string
+	TargetSealed  *string
+	TargetHint    string
+	SigningSealed *string
+	CreatedBy     *string
+}
+
+func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) (AlertChannel, error) {
+	row := q.db.QueryRow(ctx, insertChannel,
+		arg.ID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Name,
+		arg.Type,
+		arg.Recipients,
+		arg.TargetSealed,
+		arg.TargetHint,
+		arg.SigningSealed,
+		arg.CreatedBy,
+	)
+	var i AlertChannel
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Type,
+		&i.Recipients,
+		&i.TargetSealed,
+		&i.TargetHint,
+		&i.SigningSealed,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertDelivery = `-- name: InsertDelivery :exec
+INSERT INTO alert_delivery (id, tenant_id, project_id, episode_id, channel_id, event, payload, status, attempts,
+    last_status, last_reason, sent_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+    $10, $11, $12)
+`
+
+type InsertDeliveryParams struct {
+	ID         string
+	TenantID   string
+	ProjectID  string
+	EpisodeID  *string
+	ChannelID  string
+	Event      string
+	Payload    []byte
+	Status     string
+	Attempts   int32
+	LastStatus *int32
+	LastReason string
+	SentAt     *time.Time
+}
+
+func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) error {
+	_, err := q.db.Exec(ctx, insertDelivery,
+		arg.ID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EpisodeID,
+		arg.ChannelID,
+		arg.Event,
+		arg.Payload,
+		arg.Status,
+		arg.Attempts,
+		arg.LastStatus,
+		arg.LastReason,
+		arg.SentAt,
+	)
+	return err
 }
 
 const insertEpisode = `-- name: InsertEpisode :exec
@@ -182,6 +538,131 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) (AlertRu
 	return i, err
 }
 
+const lastDeliveries = `-- name: LastDeliveries :many
+SELECT n.id, n.tenant_id, n.project_id, n.episode_id, n.channel_id, n.event, n.payload, n.status, n.attempts, n.next_attempt_at, n.last_status, n.last_reason, n.created_at, n.sent_at FROM alert_delivery n
+WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.id IN (
+    SELECT l.id FROM unnest($3::text[]) AS c(channel)
+    CROSS JOIN LATERAL (
+        SELECT d.id FROM alert_delivery d WHERE d.channel_id = c.channel ORDER BY d.created_at DESC LIMIT 1
+    ) AS l
+)
+`
+
+type LastDeliveriesParams struct {
+	TenantID   string
+	ProjectID  string
+	ChannelIds []string
+}
+
+// The newest delivery of each channel.
+func (q *Queries) LastDeliveries(ctx context.Context, arg LastDeliveriesParams) ([]AlertDelivery, error) {
+	rows, err := q.db.Query(ctx, lastDeliveries, arg.TenantID, arg.ProjectID, arg.ChannelIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertDelivery
+	for rows.Next() {
+		var i AlertDelivery
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.EpisodeID,
+			&i.ChannelID,
+			&i.Event,
+			&i.Payload,
+			&i.Status,
+			&i.Attempts,
+			&i.NextAttemptAt,
+			&i.LastStatus,
+			&i.LastReason,
+			&i.CreatedAt,
+			&i.SentAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaseDelivery = `-- name: LeaseDelivery :exec
+UPDATE alert_delivery
+SET next_attempt_at = now() + make_interval(secs => $1::double precision), last_reason = $2::text
+WHERE tenant_id = $3 AND project_id = $4 AND id = $5
+`
+
+type LeaseDeliveryParams struct {
+	LeaseSeconds float64
+	Sending      string
+	TenantID     string
+	ProjectID    string
+	ID           string
+}
+
+// The delivery is not due again while it is being sent; the reason `sending` tells it apart from one that waits for a
+// retry. The lease is counted on the clock of the database, which the reads compare it with.
+func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) error {
+	_, err := q.db.Exec(ctx, leaseDelivery,
+		arg.LeaseSeconds,
+		arg.Sending,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	return err
+}
+
+const listChannels = `-- name: ListChannels :many
+SELECT id, tenant_id, project_id, name, type, recipients, target_sealed, target_hint, signing_sealed, created_by, created_at, updated_at FROM alert_channel
+WHERE tenant_id = $1 AND project_id = $2 AND ($3::text = '' OR id = $3::text)
+ORDER BY created_at, id
+`
+
+type ListChannelsParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+// The channels of a project, oldest first; with an id, that one.
+func (q *Queries) ListChannels(ctx context.Context, arg ListChannelsParams) ([]AlertChannel, error) {
+	rows, err := q.db.Query(ctx, listChannels, arg.TenantID, arg.ProjectID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertChannel
+	for rows.Next() {
+		var i AlertChannel
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Type,
+			&i.Recipients,
+			&i.TargetSealed,
+			&i.TargetHint,
+			&i.SigningSealed,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEpisodes = `-- name: ListEpisodes :many
 SELECT o.id, o.tenant_id, o.project_id, o.environment_id, o.rule_id, o.started_at, o.ended_at, o.end_reason, o.first_value, o.last_value, o.worst_value, o.silenced, o.last_sent_at, r.name AS rule_name
 FROM alert_episode o
@@ -259,7 +740,10 @@ func (q *Queries) ListEpisodes(ctx context.Context, arg ListEpisodesParams) ([]L
 }
 
 const listRules = `-- name: ListRules :many
-SELECT r.id, r.tenant_id, r.project_id, r.environment_id, r.name, r.metric, r.stat, r.filter, r.comparator, r.threshold, r.window_seconds, r.min_samples, r.severity, r.repeat_seconds, r.enabled, r.silenced_until, r.next_eval_at, r.last_evaluated_at, r.last_outcome, r.last_value, r.ok_streak, r.created_by, r.created_at, r.updated_at, o.started_at AS open_since
+SELECT r.id, r.tenant_id, r.project_id, r.environment_id, r.name, r.metric, r.stat, r.filter, r.comparator, r.threshold, r.window_seconds, r.min_samples, r.severity, r.repeat_seconds, r.enabled, r.silenced_until, r.next_eval_at, r.last_evaluated_at, r.last_outcome, r.last_value, r.ok_streak, r.created_by, r.created_at, r.updated_at, o.started_at AS open_since,
+    ARRAY(SELECT ch.id FROM alert_rule_channel rc
+        JOIN alert_channel ch ON ch.tenant_id = rc.tenant_id AND ch.project_id = rc.project_id AND ch.id = rc.channel_id
+        WHERE rc.rule_id = r.id ORDER BY ch.created_at, ch.id)::text[] AS channel_ids
 FROM alert_rule r
 JOIN environment e ON e.tenant_id = r.tenant_id AND e.project_id = r.project_id AND e.id = r.environment_id AND e.deleted_at IS NULL
 LEFT JOIN alert_episode o ON o.rule_id = r.id AND o.ended_at IS NULL
@@ -277,8 +761,9 @@ type ListRulesParams struct {
 }
 
 type ListRulesRow struct {
-	AlertRule AlertRule
-	OpenSince *time.Time
+	AlertRule  AlertRule
+	OpenSince  *time.Time
+	ChannelIds []string
 }
 
 // The rules of a project in environments that are not deleted, oldest first, each with the start of its open episode.
@@ -322,6 +807,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.AlertRule.CreatedAt,
 			&i.AlertRule.UpdatedAt,
 			&i.OpenSince,
+			&i.ChannelIds,
 		); err != nil {
 			return nil, err
 		}
@@ -355,6 +841,74 @@ func (q *Queries) LiveEnvironment(ctx context.Context, arg LiveEnvironmentParams
 	row := q.db.QueryRow(ctx, liveEnvironment, arg.TenantID, arg.ProjectID, arg.ID)
 	var i LiveEnvironmentRow
 	err := row.Scan(&i.Environment, &i.Project)
+	return i, err
+}
+
+const lockChannel = `-- name: LockChannel :one
+SELECT id, tenant_id, project_id, name, type, recipients, target_sealed, target_hint, signing_sealed, created_by, created_at, updated_at FROM alert_channel
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+FOR UPDATE
+`
+
+type LockChannelParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+func (q *Queries) LockChannel(ctx context.Context, arg LockChannelParams) (AlertChannel, error) {
+	row := q.db.QueryRow(ctx, lockChannel, arg.TenantID, arg.ProjectID, arg.ID)
+	var i AlertChannel
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Type,
+		&i.Recipients,
+		&i.TargetSealed,
+		&i.TargetHint,
+		&i.SigningSealed,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockDueDelivery = `-- name: LockDueDelivery :one
+SELECT id, tenant_id, project_id, episode_id, channel_id, event, payload, status, attempts, next_attempt_at, last_status, last_reason, created_at, sent_at FROM alert_delivery
+WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+  AND status = 'pending' AND next_attempt_at <= now()
+FOR UPDATE SKIP LOCKED
+`
+
+type LockDueDeliveryParams struct {
+	TenantID  string
+	ProjectID string
+	ID        string
+}
+
+// A delivery that is still due. Another sender that holds it is skipped.
+func (q *Queries) LockDueDelivery(ctx context.Context, arg LockDueDeliveryParams) (AlertDelivery, error) {
+	row := q.db.QueryRow(ctx, lockDueDelivery, arg.TenantID, arg.ProjectID, arg.ID)
+	var i AlertDelivery
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.EpisodeID,
+		&i.ChannelID,
+		&i.Event,
+		&i.Payload,
+		&i.Status,
+		&i.Attempts,
+		&i.NextAttemptAt,
+		&i.LastStatus,
+		&i.LastReason,
+		&i.CreatedAt,
+		&i.SentAt,
+	)
 	return i, err
 }
 
@@ -522,6 +1076,22 @@ func (q *Queries) PostponeRule(ctx context.Context, arg PostponeRuleParams) erro
 	return err
 }
 
+const projectName = `-- name: ProjectName :one
+SELECT name FROM project WHERE tenant_id = $1 AND id = $2
+`
+
+type ProjectNameParams struct {
+	TenantID string
+	ID       string
+}
+
+func (q *Queries) ProjectName(ctx context.Context, arg ProjectNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, projectName, arg.TenantID, arg.ID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const purgeAlerts = `-- name: PurgeAlerts :one
 SELECT ctxflow_alert_purge($1::int, $2::int)::bigint AS deleted
 `
@@ -594,6 +1164,41 @@ func (q *Queries) RulesByID(ctx context.Context, arg RulesByIDParams) ([]AlertRu
 	return items, nil
 }
 
+const saveDelivery = `-- name: SaveDelivery :exec
+UPDATE alert_delivery
+SET status = $1, attempts = $2, next_attempt_at = $3,
+    last_status = $4, last_reason = $5, sent_at = $6
+WHERE tenant_id = $7 AND project_id = $8 AND id = $9 AND status = 'pending'
+`
+
+type SaveDeliveryParams struct {
+	Status        string
+	Attempts      int32
+	NextAttemptAt time.Time
+	LastStatus    *int32
+	LastReason    string
+	SentAt        *time.Time
+	TenantID      string
+	ProjectID     string
+	ID            string
+}
+
+// Only a pending delivery takes an outcome: a closed one stays as it was closed.
+func (q *Queries) SaveDelivery(ctx context.Context, arg SaveDeliveryParams) error {
+	_, err := q.db.Exec(ctx, saveDelivery,
+		arg.Status,
+		arg.Attempts,
+		arg.NextAttemptAt,
+		arg.LastStatus,
+		arg.LastReason,
+		arg.SentAt,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	return err
+}
+
 const saveEvaluation = `-- name: SaveEvaluation :exec
 UPDATE alert_rule
 SET last_evaluated_at = $1, last_outcome = $2::text, last_value = $3,
@@ -619,6 +1224,63 @@ func (q *Queries) SaveEvaluation(ctx context.Context, arg SaveEvaluationParams) 
 		arg.LastValue,
 		arg.OkStreak,
 		arg.NextEvalAt,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	return err
+}
+
+const supersedeDeliveries = `-- name: SupersedeDeliveries :exec
+UPDATE alert_delivery SET status = 'failed', last_reason = 'superseded'
+WHERE tenant_id = $1 AND project_id = $2 AND episode_id = $3::text
+  AND status = 'pending' AND event IN ('firing', 'repeat')
+  AND NOT (last_reason = $4::text AND next_attempt_at > now())
+`
+
+type SupersedeDeliveriesParams struct {
+	TenantID  string
+	ProjectID string
+	EpisodeID string
+	Sending   string
+}
+
+// Closes the unsent breach messages of an episode that ended. One being sent keeps its outcome.
+func (q *Queries) SupersedeDeliveries(ctx context.Context, arg SupersedeDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, supersedeDeliveries,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EpisodeID,
+		arg.Sending,
+	)
+	return err
+}
+
+const updateChannel = `-- name: UpdateChannel :exec
+UPDATE alert_channel
+SET name = $1, recipients = $2::text[], target_sealed = $3,
+    target_hint = $4, signing_sealed = $5, updated_at = now()
+WHERE tenant_id = $6 AND project_id = $7 AND id = $8
+`
+
+type UpdateChannelParams struct {
+	Name          string
+	Recipients    []string
+	TargetSealed  *string
+	TargetHint    string
+	SigningSealed *string
+	TenantID      string
+	ProjectID     string
+	ID            string
+}
+
+func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) error {
+	_, err := q.db.Exec(ctx, updateChannel,
+		arg.Name,
+		arg.Recipients,
+		arg.TargetSealed,
+		arg.TargetHint,
+		arg.SigningSealed,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.ID,
@@ -715,4 +1377,43 @@ func (q *Queries) UpdateRule(ctx context.Context, arg UpdateRuleParams) error {
 		arg.ID,
 	)
 	return err
+}
+
+const verifiedMembers = `-- name: VerifiedMembers :many
+SELECT m.user_id, u.email
+FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.organization_id = $1 AND m.user_id = ANY($2::text[]) AND u.email_verified
+ORDER BY u.email
+`
+
+type VerifiedMembersParams struct {
+	OrganizationID string
+	UserIds        []string
+}
+
+type VerifiedMembersRow struct {
+	UserID string
+	Email  string
+}
+
+// The members of the organization among the users that have a verified email.
+func (q *Queries) VerifiedMembers(ctx context.Context, arg VerifiedMembersParams) ([]VerifiedMembersRow, error) {
+	rows, err := q.db.Query(ctx, verifiedMembers, arg.OrganizationID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifiedMembersRow
+	for rows.Next() {
+		var i VerifiedMembersRow
+		if err := rows.Scan(&i.UserID, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

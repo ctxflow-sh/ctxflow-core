@@ -15,7 +15,23 @@ type step struct {
 	episode         *AlertEpisode
 	started         bool
 	notify, resolve bool
-	okStreak        int32
+	// repeat says that the notice was already written once for the episode.
+	repeat   bool
+	okStreak int32
+}
+
+// event is what the channels of the rule are told at now, "" for nothing. A resolution is told only when the breach
+// was, and a silenced rule tells nothing.
+func (s step) event(rule AlertRule, now time.Time) string {
+	switch {
+	case s.notify && s.repeat:
+		return eventRepeat
+	case s.notify:
+		return eventFiring
+	case s.resolve && s.episode.LastSentAt != nil && !silenced(rule.SilencedUntil, now):
+		return eventResolved
+	}
+	return ""
 }
 
 // advance applies a verdict to a rule. A verdict with no data changes nothing but breaks the run of clean ones.
@@ -43,7 +59,7 @@ func breach(rule AlertRule, open *AlertEpisode, value float64, now time.Time) st
 		out.episode = &episode
 	}
 	if !quiet && due(out.episode.LastSentAt, rule.RepeatSeconds, now) {
-		out.notify = true
+		out.notify, out.repeat = true, out.episode.LastSentAt != nil
 		out.episode.LastSentAt = &now
 	}
 	return out

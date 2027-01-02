@@ -150,6 +150,7 @@ already hidden from every read.
   | `span:rebuild`        | `projection`    | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
   | `notifications.purge` | `notifications` | 24 hours  | Deletes expired and surplus notifications. A periodic kind of `runs` (below), not a job of this runner.                                           |
   | `alerts.evaluate`     | `alerts`        | 1 minute  | Evaluates the due alert rules. A periodic kind of `runs` (below).                                                                                 |
+  | `alerts.deliver`      | `alerts`        | 1 minute  | Sends the due alert messages to their channels. A periodic kind of `runs` (below).                                                                |
   | `alerts.purge`        | `alerts`        | 24 hours  | Deletes closed alert episodes and finished deliveries older than 90 days. A periodic kind of `runs`.                                              |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
@@ -279,9 +280,25 @@ sweeps above) is a **kind** of the `runs` library; the package documentation has
   data neither fires nor resolves. The evaluator has its own pool of 2 connections, 5 s for the whole reading of a group
   (a deadline, and the statement timeout)
   and starts no read after 40 s: what was not read is `slow` and due again. A rule of a window up to 1 h is evaluated
-  every minute, 6 h every 5 and 24 h every 30. `alert_channel`, `alert_rule_channel` and `alert_delivery` exist for the
-  delivery to channels, which nothing writes yet. The limit `alert_rules.max` counts the rules of the organization
+  every minute, 6 h every 5 and 24 h every 30. The limit `alert_rules.max` counts the rules of the organization
   (`ctxflow_alert_rule_count`).
+- **Alert channels.** A rule sends to up to 5 channels of its project (`alert_channel`: email, Slack, webhook). The URL
+  and the signing secret are sealed with `secretbox`. The evaluation writes one pending `alert_delivery` per channel in
+  the transaction of the rule, with the message as it was then; nothing is sent inside it. `alerts.deliver` is an
+  instance kind with an external step: `prepare` reads the due deliveries of every organization
+  (`ctxflow_alert_due_deliveries`, ids only, at most 100); `work` takes each one with a short lease, sends it with no
+  transaction open (5 at a time, no new send after 40 s) and records the outcome. It needs `CTXFLOW_AUTH_SECRET`, so it
+  has its own queue. Outbound calls go through `platform/egress` (the address is checked after the name is resolved).
+  A delivery is retried after 1 min, 5 min, 30 min, 2 h and 6 h on a network error, a 429 or a 5xx; another answer is
+  final. A due delivery of a deleted organization, project or environment is closed as `failed` without being sent, also
+  when the deletion is undone later in its grace period: a late alert has little value, and the read of the due
+  deliveries stays bounded. A webhook is signed as [Standard Webhooks](https://www.standardwebhooks.com). Receivers order by
+  `alert.episodeId` and `occurredAt`. A channel never gets an older event of an episode after a newer one: when an
+  episode ends (it resolves, or its rule is disabled or its condition edited) the unsent `firing` and `repeat`
+  deliveries close as `failed` with reason `superseded` (the API reads them as `superseded`), and the sender closes in the
+  same way one of an ended episode or with a newer delivery. A disable or an edit also queues a `resolved` to the
+  channels that were told of the breach, unless the rule is silenced. The sender does not send a delivery while an older
+  one of the same episode and channel is being sent (reason `sending`).
 - **Test build.** `POST /api/_test/runs/{kind}` works an execution to its end in the request and answers with its final
   state. The execution keeps a queue row (due in five minutes), so one that does not end is resumed by the queue; an
   execution already active for the kind (the periodic one queued at start) is the one that runs.

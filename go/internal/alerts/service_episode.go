@@ -2,8 +2,8 @@ package alerts
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,29 +45,14 @@ func writeNotice(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRu
 	return err
 }
 
-// windowText is a window as a notice writes it: whole hours as "6h", the others as "15m".
-func windowText(seconds int32) string {
-	if seconds%3600 == 0 {
-		return strconv.Itoa(int(seconds/3600)) + "h"
-	}
-	return strconv.Itoa(int(seconds/60)) + "m"
-}
-
-// figure is a value as a notice writes it, to two decimals at most.
-func figure(value float64) string {
-	rounded, err := strconv.ParseFloat(strconv.FormatFloat(value, 'f', 2, 64), 64)
-	if err != nil {
-		rounded = value
-	}
-	return strconv.FormatFloat(rounded, 'f', -1, 64)
-}
-
 func resolveNotice(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule) error {
 	return notices.Resolve(ctx, tx, notifications.KindAlertFired, noticeScope(r), r.ID)
 }
 
-// endEpisode closes the open episode of a rule that stops watching what opened it, with the notice it may have.
-func endEpisode(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule, reason string, now time.Time) error {
+// endEpisode closes the open episode of a rule that stops watching what opened it, with the notice it may have. r is
+// the rule as it was: the channels that were told of the breach are told that it is over, unless the rule is silenced,
+// and what was not sent of it no longer is.
+func endEpisode(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule, reason, baseURL string, now time.Time) error {
 	open, err := findOpenEpisode(ctx, tx, OpenEpisodeParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID})
 	if err != nil || open == nil {
 		return err
@@ -76,18 +61,40 @@ func endEpisode(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRul
 	if err := changeEpisode(ctx, tx, *open); err != nil {
 		return err
 	}
+	if err := closeMessages(ctx, tx, r, open.ID); err != nil {
+		return err
+	}
+	if !silenced(r.SilencedUntil, now) {
+		told, err := keepToldChannels(ctx, tx, HoldToldChannelsParams{
+			TenantID: r.TenantID, ProjectID: r.ProjectID, EpisodeID: open.ID, Sending: reasonSending,
+		})
+		if err != nil {
+			return err
+		}
+		if err := queueDeliveries(ctx, tx, firing{rule: r, episode: *open, baseURL: baseURL, at: now}, eventResolved, told); err != nil {
+			return err
+		}
+	}
 	return resolveNotice(ctx, tx, notices, r)
 }
 
+// closeMessages closes what was not sent of the breach of an episode that ended.
+func closeMessages(ctx context.Context, tx db.TenantTx, r AlertRule, episodeID string) error {
+	return closeBreachMessages(ctx, tx, SupersedeDeliveriesParams{
+		TenantID: r.TenantID, ProjectID: r.ProjectID, EpisodeID: episodeID, Sending: reasonSending,
+	})
+}
+
 // applyStep writes what an evaluation changed: the episode and its notice, in the transaction of the rule.
-func applyStep(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule, s step) error {
+func applyStep(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule, s step, baseURL string, now time.Time) error {
 	if s.episode == nil {
 		return nil
 	}
 	e := *s.episode
 	if s.started {
+		e.ID = uuid.NewString()
 		if err := addEpisode(ctx, tx, InsertEpisodeParams{
-			ID: uuid.NewString(), TenantID: r.TenantID, ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, RuleID: r.ID,
+			ID: e.ID, TenantID: r.TenantID, ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, RuleID: r.ID,
 			StartedAt: e.StartedAt, FirstValue: e.FirstValue, LastValue: e.LastValue, WorstValue: e.WorstValue,
 			Silenced: e.Silenced, LastSentAt: e.LastSentAt,
 		}); err != nil {
@@ -96,11 +103,46 @@ func applyStep(ctx context.Context, tx db.TenantTx, notices Notices, r AlertRule
 	} else if err := changeEpisode(ctx, tx, e); err != nil {
 		return err
 	}
+	var err error
 	switch {
 	case s.notify:
-		return writeNotice(ctx, tx, notices, r, e.LastValue)
+		err = writeNotice(ctx, tx, notices, r, e.LastValue)
 	case s.resolve:
-		return resolveNotice(ctx, tx, notices, r)
+		if err = closeMessages(ctx, tx, r, e.ID); err == nil {
+			err = resolveNotice(ctx, tx, notices, r)
+		}
+	}
+	if event := s.event(r, now); err == nil && event != "" {
+		var channels []string
+		channels, err = keepRuleChannels(ctx, tx, HoldRuleChannelsParams{TenantID: r.TenantID, ProjectID: r.ProjectID, RuleID: r.ID})
+		if err == nil {
+			err = queueDeliveries(ctx, tx, firing{rule: r, episode: e, baseURL: baseURL, at: now}, event, channels)
+		}
+	}
+	return err
+}
+
+// queueDeliveries writes one pending delivery for each of the channels, in the transaction of the episode.
+func queueDeliveries(ctx context.Context, tx db.TenantTx, f firing, event string, channels []string) (err error) {
+	r := f.rule
+	if len(channels) == 0 {
+		return nil
+	}
+	if f.project, f.environment, err = environmentNames(ctx, tx, r.TenantID, r.ProjectID, r.EnvironmentID); err != nil {
+		return err
+	}
+	for _, channel := range channels {
+		id := uuid.NewString()
+		payload, err := json.Marshal(f.message(id, event))
+		if err != nil {
+			return fmt.Errorf("encode alert message: %w", err)
+		}
+		if err := addDelivery(ctx, tx, InsertDeliveryParams{
+			ID: id, TenantID: r.TenantID, ProjectID: r.ProjectID, EpisodeID: &f.episode.ID, ChannelID: channel,
+			Event: event, Payload: payload, Status: deliveryPending,
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

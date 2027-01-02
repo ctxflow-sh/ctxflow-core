@@ -14,7 +14,7 @@ import (
 // destructive is the operations that destroy or stop something, written by hand from the specification (D1).
 var destructive = []string{
 	"deleteScore", "deleteAnnotationQueue", "deleteLlmConnection", "deleteModelPrice", "revokeApiKey", "eraseEndUser",
-	"archiveAnnotationQueue", "updateEnvironmentSettings", "updateProjectSettings", "deleteAlertRule",
+	"archiveAnnotationQueue", "updateEnvironmentSettings", "updateProjectSettings", "deleteAlertRule", "deleteAlertChannel",
 }
 
 // yesFlag is the line of the --yes flag in the help of a command.

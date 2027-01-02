@@ -32,7 +32,7 @@ func TestMCPTools(t *testing.T) {
 			ProjectID: b.ProjectID, Env: b.EnvironmentID, RecordEnv: b.EnvironmentID, ActionEnv: b.EnvironmentID,
 			ConversationRef: "c", TurnRef: "t", TraceRef: "AAAAAAAAAAAAAAAAAAAAAA", RunRef: "r", VerificationID: "v", QueueID: "q",
 			EvaluatorID: "ev", EvalRunID: "er", PromptID: "p",
-			AlertRuleID: "ar",
+			AlertRuleID: "ar", ChannelID: "ch",
 		},
 	}
 	t.Run("has a case for each tool the contract exposes", ts.coversExposed)
