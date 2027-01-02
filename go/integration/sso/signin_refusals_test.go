@@ -326,7 +326,9 @@ func badStates(t *testing.T, e *signEnv) {
 		if len(ids) != 1 {
 			t.Fatalf("the start stored %d verification rows, want its state", len(ids))
 		}
-		expires := harness.One[time.Time](t, `select expires_at from verification where id = $1`, ids[0])
+		expires := harness.One[struct {
+			At time.Time `db:"expires_at"`
+		}](t, `select expires_at from verification where id = $1`, ids[0]).At
 		if left := time.Until(expires); left < 9*time.Minute || left > 11*time.Minute {
 			t.Errorf("the state lives %s, want 10 minutes", left)
 		}
