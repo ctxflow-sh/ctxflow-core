@@ -19,7 +19,7 @@ func newLicensedOrg(t *testing.T, s *harness.Server, label string) licensedOrg {
 	t.Helper()
 	org := harness.SeedTenant(t, label)
 	cred := harness.Credential{Cookie: harness.SeedSession(t, org)}
-	return licensedOrg{call{s, org.TenantID, cred}, org}
+	return licensedOrg{call{s: s, tenant: org.TenantID, cred: cred}, org}
 }
 
 // act runs actions of three areas, which must succeed and read back whether they are recorded or not.
