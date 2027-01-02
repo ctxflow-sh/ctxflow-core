@@ -65,6 +65,8 @@ type Serve struct {
 	// SSOPrivateIDP is "on" to let the identity provider of single sign-on be on a private or loopback address
 	// (CTXFLOW_SSO_PRIVATE_IDP); empty or "off" allows public addresses only.
 	SSOPrivateIDP string `env:"CTXFLOW_SSO_PRIVATE_IDP"`
+	// AllowPrivateWebhooks ("1") lets an alert webhook be on a private or loopback address and use http.
+	AllowPrivateWebhooks string `env:"CTXFLOW_ALLOW_PRIVATE_WEBHOOKS"`
 	// Host is the listen interface; empty means all interfaces.
 	Host string `env:"HOST"`
 	// Port is the listen port.
@@ -125,6 +127,9 @@ const maxJobsHistoryDays = 3650
 // JobsEnabled reports whether this process runs the background jobs.
 func (c Serve) JobsEnabled() bool { return c.Jobs != "off" }
 
+// PrivateWebhooksAllowed reports whether alert webhooks may be on private addresses.
+func (c Serve) PrivateWebhooksAllowed() bool { return c.AllowPrivateWebhooks == "1" }
+
 // PrivateModelEndpointsAllowed reports whether model endpoints may be on private addresses.
 func (c Serve) PrivateModelEndpointsAllowed() bool { return c.AllowPrivateModelEndpoints == "1" }
 
@@ -141,6 +146,10 @@ type Sweep struct {
 	// evaluator runs, which open a model connection.
 	AuthSecret                 string `env:"CTXFLOW_AUTH_SECRET"`
 	AllowPrivateModelEndpoints string `env:"CTXFLOW_ALLOW_PRIVATE_MODEL_ENDPOINTS"`
+	// AllowPrivateWebhooks, BaseURL and Mail are those of the server: the sweep also sends the alert messages.
+	AllowPrivateWebhooks string `env:"CTXFLOW_ALLOW_PRIVATE_WEBHOOKS"`
+	BaseURL              string `env:"CTXFLOW_BASE_URL"`
+	Mail                 mail.Config
 }
 
 // LoadSweep reads and validates the sweep configuration.
@@ -148,6 +157,7 @@ func LoadSweep() (Sweep, error) {
 	var cfg Sweep
 	err := env.Parse(&cfg)
 	cfg.DatabaseURL = strings.TrimSpace(cfg.DatabaseURL)
+	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if u, perr := url.Parse(cfg.DatabaseURL); cfg.DatabaseURL == "" || perr != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
 		err = errors.Join(err, errors.New("CTXFLOW_DATABASE_URL is required: a postgres:// or postgresql:// URL"))
 	}

@@ -34,9 +34,10 @@ func (f ConditionFields) spec() Spec {
 // NewRuleBody is the body of the create route.
 type NewRuleBody struct {
 	ConditionFields
-	Name        string `json:"name" doc:"Name of the rule, unique in the environment, 1 to 120 characters after trimming."`
-	Severity    string `json:"severity" enum:"warning,critical" doc:"Severity of the notice."`
-	RepeatEvery string `json:"repeatEvery,omitempty" enum:"off,1h,4h,24h" doc:"How often the notice is written again while the rule fires; off when left out."`
+	Name        string   `json:"name" doc:"Name of the rule, unique in the environment, 1 to 120 characters after trimming."`
+	Severity    string   `json:"severity" enum:"warning,critical" doc:"Severity of the notice."`
+	RepeatEvery string   `json:"repeatEvery,omitempty" enum:"off,1h,4h,24h" doc:"How often the notice is written again while the rule fires; off when left out."`
+	ChannelIDs  []string `json:"channelIds,omitempty" maxItems:"5" nullable:"false" doc:"Channels of the project the rule sends to, from listAlertChannels."`
 }
 
 // RulePatchBody is the body of the update route.
@@ -53,14 +54,22 @@ type RulePatchBody struct {
 	RepeatEvery   *string           `json:"repeatEvery,omitempty" enum:"off,1h,4h,24h" doc:"New repeat."`
 	Enabled       *bool             `json:"enabled,omitempty" doc:"False stops the evaluation and closes the open episode."`
 	Silence       *string           `json:"silence,omitempty" enum:"off,1h,8h,24h,7d,indefinite" doc:"Silences the notices for that long from now; off removes the silence."`
+	ChannelIDs    []string          `json:"channelIds,omitempty" maxItems:"5" nullable:"false" doc:"New channels of the rule; [] removes them all."`
 }
 
 func (b RulePatchBody) patch() Patch {
 	return Patch{
 		Name: b.Name, Metric: b.Metric, Stat: b.Stat, Filter: b.Filter, Comparator: b.Comparator, Threshold: b.Threshold,
 		WindowSeconds: b.WindowSeconds, MinSamples: b.MinSamples, Severity: b.Severity, RepeatEvery: b.RepeatEvery,
-		Enabled: b.Enabled, Silence: b.Silence,
+		Enabled: b.Enabled, Silence: b.Silence, ChannelIDs: b.ChannelIDs,
 	}
+}
+
+// PreviewRequestBody is the body of the preview route.
+type PreviewRequestBody struct {
+	ConditionFields
+	Range  string `json:"range,omitempty" enum:"6h,24h,7d" doc:"Also returns the series of the value over the last 6 hours, 24 hours or 7 days. Without it there is no series."`
+	Period *int   `json:"period,omitempty" enum:"60,300,600,1800,3600,21600,86400" doc:"Length in seconds of each point of the series: shorter than the range, with at most 500 in it. Left out, the one nearest to the window. Ignored without a range."`
 }
 
 type (
@@ -77,7 +86,7 @@ type (
 	}
 	previewInput struct {
 		ProjectID string `path:"projectId" minLength:"1"`
-		Body      ConditionFields
+		Body      PreviewRequestBody
 	}
 	rulePath struct {
 		ProjectID string `path:"projectId" minLength:"1"`
@@ -114,11 +123,25 @@ func read(o api.Operation, tool string) api.Operation {
 	return o
 }
 
+// registerDeletion declares an operation that removes something with run, for an owner or admin, and answers with no
+// body.
+func registerDeletion[I any](a *api.API, o api.Operation, run func(ctx context.Context, c tenant.Context, in *I) error) {
+	o.SuccessStatus, o.Destructive = http.StatusNoContent, true
+	api.Register(a, o, guard.Can(resource, "configure"), api.NoContent(run))
+}
+
+// creation marks an operation that adds something.
+func creation(o api.Operation) api.Operation {
+	o.SuccessStatus = http.StatusCreated
+	return o
+}
+
 // Register declares the operations of the alerts on a.
 func Register(a *api.API, s *Service) {
 	registerReads(a, s)
 	registerEpisodes(a, s)
 	registerChanges(a, s)
+	registerChannels(a, s)
 }
 
 func registerReads(a *api.API, s *Service) {
@@ -148,15 +171,15 @@ func registerReads(a *api.API, s *Service) {
 }
 
 func registerEpisodes(a *api.API, s *Service) {
-	list := func(ctx context.Context, c tenant.Context, in *episodesInput) (pagecursor.Page[ListEpisodesRow], error) {
+	list := func(ctx context.Context, c tenant.Context, in *episodesInput) (pagecursor.Page[Episode], error) {
 		return s.Episodes(ctx, c, in.ProjectID, EpisodeFilter{EnvironmentID: in.EnvironmentID, RuleID: in.RuleID},
 			pagecursor.Request{Cursor: in.Cursor, Limit: in.Limit})
 	}
 	api.Register(a, read(operation("listAlertEpisodes", http.MethodGet, episodesPath, "Alert episodes of a project",
-		"The open ones first, then the newest. Closed episodes are kept 90 days.", apierr.NotFound).
+		"The open ones first, then the newest, also those of deleted rules. Closed episodes are kept 90 days.", apierr.NotFound).
 		Columns("id", "ruleName", "environmentId", "startedAt", "endedAt", "endReason", "worstValue", "silenced"),
 		"The alert episodes of a project: what fired, when, and when it ended."),
-		guard.Can(resource, "read"), api.Respond(list, func(p pagecursor.Page[ListEpisodesRow]) EpisodePageBody {
+		guard.Can(resource, "read"), api.Respond(list, func(p pagecursor.Page[Episode]) EpisodePageBody {
 			return EpisodePageBody{Items: slicesx.Map(p.Items, toEpisode), NextCursor: p.Next}
 		}))
 }
@@ -165,6 +188,7 @@ func registerChanges(a *api.API, s *Service) {
 	add := func(ctx context.Context, c tenant.Context, in *createInput) (Rule, error) {
 		spec := in.Body.spec()
 		spec.Name, spec.Severity, spec.RepeatEvery = in.Body.Name, in.Body.Severity, in.Body.RepeatEvery
+		spec.ChannelIDs = in.Body.ChannelIDs
 		return s.Create(ctx, c, in.ProjectID, in.Body.EnvironmentID, spec)
 	}
 	api.Register(a, operation("createAlertRule", http.MethodPost, rulesPath, "Add an alert rule",
@@ -179,16 +203,16 @@ func registerChanges(a *api.API, s *Service) {
 		apierr.NotFound, apierr.Conflict),
 		guard.Can(resource, "silence"), api.Respond(change, toRule))
 	preview := func(ctx context.Context, c tenant.Context, in *previewInput) (Preview, error) {
-		return s.Preview(ctx, c, in.ProjectID, in.Body.EnvironmentID, in.Body.spec())
+		return s.Preview(ctx, c, in.ProjectID, in.Body.EnvironmentID, in.Body.spec(),
+			SeriesRequest{Range: in.Body.Range, Period: in.Body.Period})
 	}
 	api.Register(a, operation("previewAlertRule", http.MethodPost, previewPath, "Current value of a condition",
-		"The value of the window now and whether the rule would fire. Writes nothing.", apierr.NotFound),
+		"The value of the window now and whether the rule would fire, and with `range` the value over time. Writes nothing.",
+		apierr.NotFound),
 		guard.Can(resource, "read"), api.Respond(preview, toPreview))
-	remove := operation("deleteAlertRule", http.MethodDelete, rulePathT, "Delete an alert rule",
-		"Its episodes are deleted with it. Owner and admin.", apierr.NotFound)
-	remove.SuccessStatus = http.StatusNoContent
-	remove.Destructive = true
-	api.Register(a, remove, guard.Can(resource, "configure"), api.NoContent(func(ctx context.Context, c tenant.Context, in *rulePath) error {
+	remove := func(ctx context.Context, c tenant.Context, in *rulePath) error {
 		return s.Delete(ctx, c, in.ProjectID, in.RuleID)
-	}))
+	}
+	registerDeletion(a, operation("deleteAlertRule", http.MethodDelete, rulePathT, "Delete an alert rule",
+		"Its open episode ends and nothing more is sent; its episodes stay in listAlertEpisodes. Owner and admin.", apierr.NotFound), remove)
 }

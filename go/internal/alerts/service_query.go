@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/pagecursor"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/projectscope"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -24,12 +25,19 @@ type Preview struct {
 	Value               *float64
 	Measured, WouldFire bool
 	Reason              string
+	// Period is the size of the buckets of Series; zero, with no series, when none was asked for.
+	Period time.Duration
+	Series []Point
 }
 
-// Preview evaluates a condition over its window now, and writes nothing.
-func (s *Service) Preview(ctx context.Context, c tenant.Context, projectID, environmentID string, spec Spec) (Preview, error) {
+// Preview evaluates a condition over its window now, with its series when one is asked for, and writes nothing.
+func (s *Service) Preview(ctx context.Context, c tenant.Context, projectID, environmentID string, spec Spec, series SeriesRequest) (Preview, error) {
 	spec.Name, spec.Severity = "preview", "warning"
 	spec, err := spec.check()
+	if err != nil {
+		return Preview{}, err
+	}
+	plan, err := series.plan(spec.WindowSeconds)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -44,15 +52,26 @@ func (s *Service) Preview(ctx context.Context, c tenant.Context, projectID, envi
 	if err != nil {
 		return Preview{}, err
 	}
-	// A rule counts the silence of an environment that never sent anything from its creation.
-	if metric.ID == metricIngestSilence && read.lastReceived == nil {
-		return Preview{Reason: ReasonNothingEver}, nil
-	}
-	v := judge(Condition{
+	condition := Condition{
 		Metric: spec.Metric, Stat: spec.Stat, Comparator: spec.Comparator, Threshold: spec.Threshold, Window: window,
 		MinSamples: *spec.MinSamples,
-	}, read, now, now)
-	return previewOf(v), nil
+	}
+	out := previewNow(condition, read, now)
+	if plan != nil {
+		q := readRequest{caller: caller, environmentID: environmentID}
+		out.Period = plan.period
+		out.Series, err = readSeries(ctx, s.readers, metric.Family, q, condition, *plan, now.Truncate(time.Minute))
+	}
+	return out, err
+}
+
+// previewNow is the verdict of a condition over the reading of its window.
+func previewNow(c Condition, read reading, now time.Time) Preview {
+	// A rule counts the silence of an environment that never sent anything from its creation.
+	if c.Metric == metricIngestSilence && read.lastReceived == nil {
+		return Preview{Reason: ReasonNothingEver}
+	}
+	return previewOf(judge(c, read, now, now))
 }
 
 // requireEnvironment is NOT_FOUND unless the environment is one of a project the caller sees.
@@ -83,8 +102,14 @@ type episodePosition struct {
 	ID   string    `json:"i"`
 }
 
+// Episode is an episode of a rule with the last delivery to each channel.
+type Episode struct {
+	ListEpisodesRow
+	Deliveries []EpisodeDeliveriesRow
+}
+
 // Episodes is a page of the episodes of a project: the open ones first, then the newest.
-func (s *Service) Episodes(ctx context.Context, c tenant.Context, projectID string, f EpisodeFilter, page pagecursor.Request) (out pagecursor.Page[ListEpisodesRow], err error) {
+func (s *Service) Episodes(ctx context.Context, c tenant.Context, projectID string, f EpisodeFilter, page pagecursor.Request) (out pagecursor.Page[Episode], err error) {
 	after, err := pagecursor.Decode(page.Cursor, episodePosition{}, func(p episodePosition) bool { return p.ID != "" })
 	if err != nil {
 		return out, err
@@ -94,13 +119,34 @@ func (s *Service) Episodes(ctx context.Context, c tenant.Context, projectID stri
 			TenantID: c.TenantID, ProjectID: projectID, EnvironmentID: f.EnvironmentID, RuleID: f.RuleID,
 			RowLimit: wire.Int32(page.Limit + 1),
 		}, after)
-		out = pagecursor.Cut(rows, page.Limit, func(r ListEpisodesRow) string {
+		if err != nil {
+			return err
+		}
+		cut := pagecursor.Cut(rows, page.Limit, func(r ListEpisodesRow) string {
 			e := r.AlertEpisode
 			return pagecursor.Encode(episodePosition{Open: e.EndedAt == nil, At: e.StartedAt, ID: e.ID})
 		})
+		out.Next = cut.Next
+		out.Items, err = withDeliveries(ctx, tx, c.TenantID, projectID, cut.Items)
 		return err
 	})
 	return out, err
+}
+
+// withDeliveries reads the deliveries of the episodes of a page, all at once.
+func withDeliveries(ctx context.Context, tx db.TenantTx, tenantID, projectID string, rows []ListEpisodesRow) ([]Episode, error) {
+	ids := slicesx.Map(rows, func(r ListEpisodesRow) string { return r.AlertEpisode.ID })
+	found, err := queryEpisodeDeliveries(ctx, tx, EpisodeDeliveriesParams{TenantID: tenantID, ProjectID: projectID, EpisodeIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	byEpisode := map[string][]EpisodeDeliveriesRow{}
+	for _, d := range found {
+		byEpisode[d.EpisodeID] = append(byEpisode[d.EpisodeID], d)
+	}
+	return slicesx.Map(rows, func(r ListEpisodesRow) Episode {
+		return Episode{ListEpisodesRow: r, Deliveries: byEpisode[r.AlertEpisode.ID]}
+	}), nil
 }
 
 // episodesAfter reads up to p.RowLimit episodes after a position: the open ones, then the closed ones.

@@ -107,14 +107,19 @@ function namesItsField(issue: Issue): boolean {
   return text.some((_, i) => words.every((word, j) => text[i + j] === word));
 }
 
+/** The issues of a VALIDATION error, each with the path of its field; none for any other failure. */
+export function validationIssues(error: unknown): Issue[] {
+  if (!(error instanceof ApiError)) return [];
+  const { issues } = asRecord(error.data);
+  return Array.isArray(issues) ? issues.filter(isIssue) : [];
+}
+
 /**
  * `<field>: <rule>` for each issue of a VALIDATION error (up to 3), or null when it carries none.
  * A single issue whose text already names its field is shown as it is (`Invalid name`).
  */
 function validationMessage(error: ApiError): string | null {
-  const issues = asRecord(error.data).issues;
-  if (!Array.isArray(issues)) return null;
-  const valid = issues.filter(isIssue);
+  const valid = validationIssues(error);
   const [only] = valid;
   if (valid.length === 1 && only !== undefined && namesItsField(only)) {
     return capitalize(only.message);

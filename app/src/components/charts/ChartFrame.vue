@@ -136,7 +136,7 @@ function leftOf(at: number): string {
         }"
         role="slider"
         tabindex="0"
-        :aria-label="`Day of ${name}`"
+        :aria-label="`${pointName ?? 'Day'} of ${name}`"
         aria-valuemin="1"
         :aria-valuemax="count"
         :aria-valuenow="(readout?.i ?? count - 1) + 1"
@@ -191,7 +191,7 @@ function leftOf(at: number): string {
         </caption>
         <thead>
           <tr>
-            <th scope="col">Day</th>
+            <th scope="col">{{ pointName ?? "Day" }}</th>
             <th v-for="s in series" :key="s.key" scope="col">{{ s.label }}</th>
           </tr>
         </thead>

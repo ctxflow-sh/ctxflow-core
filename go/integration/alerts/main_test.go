@@ -55,6 +55,7 @@ type episode struct {
 	ID            string     `json:"id"`
 	RuleID        string     `json:"ruleId"`
 	RuleName      string     `json:"ruleName"`
+	RuleDeleted   bool       `json:"ruleDeleted"`
 	EnvironmentID string     `json:"environmentId"`
 	StartedAt     time.Time  `json:"startedAt"`
 	EndedAt       *time.Time `json:"endedAt"`

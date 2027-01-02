@@ -17,78 +17,263 @@
         },
         "type": "object"
       },
-      "AlertsConditionFields": {
+      "AlertsChannelBody": {
         "properties": {
-          "comparator": {
-            "description": "How the value is compared with the threshold.",
-            "enum": [
-              "\u003e",
-              "\u003e=",
-              "\u003c",
-              "\u003c="
-            ],
+          "createdAt": {
+            "format": "date-time",
             "type": "string"
           },
-          "environmentId": {
-            "description": "Environment of the project the rule watches.",
-            "minLength": 1,
+          "hint": {
             "type": "string"
           },
-          "filter": {
-            "additionalProperties": {
+          "id": {
+            "type": "string"
+          },
+          "lastDelivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertsLastDeliveryBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "recipients": {
+            "items": {
               "type": "string"
             },
-            "description": "No filter is supported yet: leave it out or send {}.",
-            "type": "object"
+            "type": "array"
           },
-          "metric": {
-            "description": "A metric of listAlertMetrics, such as turns.latency.",
-            "type": "string"
-          },
-          "minSamples": {
-            "description": "Fewest units for avg, p95, p99, max and ratio; 10 when left out.",
-            "maximum": 1000000,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "stat": {
-            "description": "A stat the metric has, such as p95.",
-            "type": "string"
-          },
-          "threshold": {
-            "description": "The value the metric is compared with, in the unit of the metric.",
-            "format": "double",
-            "type": "number"
-          },
-          "windowSeconds": {
-            "description": "Length of the window the value is computed over.",
+          "secretState": {
             "enum": [
-              300,
-              900,
-              3600,
-              21600,
-              86400
+              "ok",
+              "needs_new_secret"
             ],
-            "type": "integer"
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "email",
+              "slack",
+              "webhook"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
-          "environmentId",
-          "metric",
-          "stat",
-          "comparator",
-          "threshold",
-          "windowSeconds"
+          "id",
+          "name",
+          "type",
+          "hint",
+          "recipients",
+          "secretState",
+          "lastDelivery",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AlertsChannelPatchBody": {
+        "properties": {
+          "name": {
+            "description": "New name, 1 to 120 characters after trimming.",
+            "type": "string"
+          },
+          "recipients": {
+            "description": "New recipients of an email channel.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "url": {
+            "description": "New URL of a Slack or webhook channel.",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AlertsChannelSecretBody": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastDelivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertsLastDeliveryBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "recipients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secretState": {
+            "enum": [
+              "ok",
+              "needs_new_secret"
+            ],
+            "type": "string"
+          },
+          "signingSecret": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "email",
+              "slack",
+              "webhook"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "hint",
+          "recipients",
+          "secretState",
+          "lastDelivery",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AlertsChannelTestBody": {
+        "properties": {
+          "httpStatus": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "httpStatus",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AlertsDeliveryBody": {
+        "properties": {
+          "at": {
+            "description": "When it was sent, or queued when it was not.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "channelName": {
+            "type": "string"
+          },
+          "channelType": {
+            "enum": [
+              "email",
+              "slack",
+              "webhook"
+            ],
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "firing",
+              "repeat",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "httpStatus": {
+            "description": "HTTP status of the last attempt; null when there was none.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why the last attempt did not send; empty when it did or none was made.",
+            "type": "string"
+          },
+          "status": {
+            "description": "pending also while it is tried again; superseded when it was not sent because the alert was closed by then.",
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "superseded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "channelId",
+          "channelName",
+          "channelType",
+          "event",
+          "status",
+          "attempts",
+          "httpStatus",
+          "reason",
+          "at"
         ],
         "type": "object"
       },
       "AlertsEpisodeBody": {
         "properties": {
+          "deliveries": {
+            "description": "The last message of the episode to each channel; empty when none was queued, as for a silenced episode or a rule with no channel.",
+            "items": {
+              "$ref": "#/components/schemas/AlertsDeliveryBody"
+            },
+            "type": "array"
+          },
           "endReason": {
             "enum": [
               "resolved",
               "disabled",
               "edited",
+              "deleted",
               null
             ],
             "type": [
@@ -117,10 +302,30 @@
             "format": "double",
             "type": "number"
           },
+          "ruleDeleted": {
+            "description": "The rule was deleted: its episodes stay and getAlertRule does not find it.",
+            "type": "boolean"
+          },
           "ruleId": {
             "type": "string"
           },
+          "ruleMetric": {
+            "description": "Current metric of the rule, which gives the unit of the values: an edited rule shows its current unit.",
+            "type": "string"
+          },
           "ruleName": {
+            "type": "string"
+          },
+          "ruleSeverity": {
+            "description": "Current severity of the rule.",
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "ruleStat": {
+            "description": "Current stat of the rule.",
             "type": "string"
           },
           "silenced": {
@@ -139,6 +344,10 @@
           "id",
           "ruleId",
           "ruleName",
+          "ruleMetric",
+          "ruleStat",
+          "ruleSeverity",
+          "ruleDeleted",
           "environmentId",
           "startedAt",
           "endedAt",
@@ -146,7 +355,8 @@
           "firstValue",
           "lastValue",
           "worstValue",
-          "silenced"
+          "silenced",
+          "deliveries"
         ],
         "type": "object"
       },
@@ -168,6 +378,50 @@
         "required": [
           "items",
           "nextCursor"
+        ],
+        "type": "object"
+      },
+      "AlertsLastDeliveryBody": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "firing",
+              "repeat",
+              "resolved",
+              "test"
+            ],
+            "type": "string"
+          },
+          "httpStatus": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why it was not sent; empty when it was. On a pending delivery, sending means a send in progress.",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "superseded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "status",
+          "at",
+          "httpStatus",
+          "reason"
         ],
         "type": "object"
       },
@@ -206,8 +460,51 @@
         ],
         "type": "object"
       },
+      "AlertsNewChannelBody": {
+        "properties": {
+          "name": {
+            "description": "Name of the channel, unique in the project, 1 to 120 characters after trimming.",
+            "type": "string"
+          },
+          "recipients": {
+            "description": "Email only: ids of 1 to 10 members of the organization with a verified email.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "type": {
+            "description": "How the channel sends; it cannot change.",
+            "enum": [
+              "email",
+              "slack",
+              "webhook"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Slack and webhook only: where to send. It is never returned.",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
       "AlertsNewRuleBody": {
         "properties": {
+          "channelIds": {
+            "description": "Channels of the project the rule sends to, from listAlertChannels.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
           "comparator": {
             "description": "How the value is compared with the threshold.",
             "enum": [
@@ -295,10 +592,39 @@
         ],
         "type": "object"
       },
+      "AlertsPointBody": {
+        "properties": {
+          "at": {
+            "description": "Start of the period.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {
+            "description": "Null when the period has no data, or fewer units than minSamples for avg, p95, p99, max and ratio.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "value"
+        ],
+        "type": "object"
+      },
       "AlertsPreviewBody": {
         "properties": {
           "measured": {
             "type": "boolean"
+          },
+          "period": {
+            "description": "Length in seconds of each point of the series; null without a range.",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "reason": {
             "enum": [
@@ -309,6 +635,16 @@
             ],
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "series": {
+            "description": "The value over the range, oldest first, one point per period up to the start of the current minute; null without a range. Points start at multiples of the period since 1970-01-01T00:00:00Z, so the first can start before the range and the last can be unfinished. Each is the stat of the rule over what was received in that period only, except for the time since the last received span. For that one a point is the minutes from the last span received up to the end of that period (or up to now, in the last one), the value the rule would judge then, so it grows past the period while nothing arrives; null before the first span. Rejected keys keep only their last rejection, so a key counts in that point alone.",
+            "items": {
+              "$ref": "#/components/schemas/AlertsPointBody"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -327,12 +663,107 @@
           "value",
           "measured",
           "wouldFire",
-          "reason"
+          "reason",
+          "period",
+          "series"
+        ],
+        "type": "object"
+      },
+      "AlertsPreviewRequestBody": {
+        "properties": {
+          "comparator": {
+            "description": "How the value is compared with the threshold.",
+            "enum": [
+              "\u003e",
+              "\u003e=",
+              "\u003c",
+              "\u003c="
+            ],
+            "type": "string"
+          },
+          "environmentId": {
+            "description": "Environment of the project the rule watches.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "filter": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "No filter is supported yet: leave it out or send {}.",
+            "type": "object"
+          },
+          "metric": {
+            "description": "A metric of listAlertMetrics, such as turns.latency.",
+            "type": "string"
+          },
+          "minSamples": {
+            "description": "Fewest units for avg, p95, p99, max and ratio; 10 when left out.",
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "period": {
+            "description": "Length in seconds of each point of the series: shorter than the range, with at most 500 in it. Left out, the one nearest to the window. Ignored without a range.",
+            "enum": [
+              60,
+              300,
+              600,
+              1800,
+              3600,
+              21600,
+              86400
+            ],
+            "type": "integer"
+          },
+          "range": {
+            "description": "Also returns the series of the value over the last 6 hours, 24 hours or 7 days. Without it there is no series.",
+            "enum": [
+              "6h",
+              "24h",
+              "7d"
+            ],
+            "type": "string"
+          },
+          "stat": {
+            "description": "A stat the metric has, such as p95.",
+            "type": "string"
+          },
+          "threshold": {
+            "description": "The value the metric is compared with, in the unit of the metric.",
+            "format": "double",
+            "type": "number"
+          },
+          "windowSeconds": {
+            "description": "Length of the window the value is computed over.",
+            "enum": [
+              300,
+              900,
+              3600,
+              21600,
+              86400
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "environmentId",
+          "metric",
+          "stat",
+          "comparator",
+          "threshold",
+          "windowSeconds"
         ],
         "type": "object"
       },
       "AlertsRuleBody": {
         "properties": {
+          "channelIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "comparator": {
             "enum": [
               "\u003e",
@@ -464,12 +895,21 @@
           "lastEvaluatedAt",
           "openSince",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "channelIds"
         ],
         "type": "object"
       },
       "AlertsRulePatchBody": {
         "properties": {
+          "channelIds": {
+            "description": "New channels of the rule; [] removes them all.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
           "comparator": {
             "description": "New comparator.",
             "enum": [
@@ -43098,9 +43538,1299 @@
         "x-status": "done"
       }
     },
+    "/projects/{projectId}/alert-channels": {
+      "get": {
+        "description": "Oldest first, each with its last delivery. URLs and secrets are never returned.",
+        "operationId": "listAlertChannels",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertsChannelBody"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Alert channels of a project",
+        "tags": [
+          "Alerts"
+        ],
+        "x-audience": "public",
+        "x-cli-fields": [
+          "id",
+          "name",
+          "type",
+          "hint",
+          "secretState"
+        ],
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-description": "The channels the alert rules of a project send to (email, Slack, webhook), with their last delivery.",
+        "x-mcp-expose": true,
+        "x-permission": {
+          "alertRule": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "post": {
+        "description": "A webhook answers with its `signingSecret`, which is not shown again. 409 `CONFLICT` when the name is in use or email is not configured. Owner and admin.",
+        "operationId": "createAlertChannel",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertsNewChannelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsChannelSecretBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Add an alert channel",
+        "tags": [
+          "Alerts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "alertRule": [
+            "configure"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/alert-channels/{channelId}": {
+      "delete": {
+        "description": "It is removed from its rules. Owner and admin.",
+        "operationId": "deleteAlertChannel",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The channel: an id from listAlertChannels.",
+            "in": "path",
+            "name": "channelId",
+            "required": true,
+            "schema": {
+              "description": "The channel: an id from listAlertChannels.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Delete an alert channel",
+        "tags": [
+          "Alerts"
+        ],
+        "x-audience": "public",
+        "x-destructive": true,
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "alertRule": [
+            "configure"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "get": {
+        "description": "The channel with its last delivery.",
+        "operationId": "getAlertChannel",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The channel: an id from listAlertChannels.",
+            "in": "path",
+            "name": "channelId",
+            "required": true,
+            "schema": {
+              "description": "The channel: an id from listAlertChannels.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsChannelBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "One alert channel",
+        "tags": [
+          "Alerts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "alertRule": [
+            "read"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      },
+      "patch": {
+        "description": "Name and destination; the type stays. Owner and admin.",
+        "operationId": "updateAlertChannel",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The channel: an id from listAlertChannels.",
+            "in": "path",
+            "name": "channelId",
+            "required": true,
+            "schema": {
+              "description": "The channel: an id from listAlertChannels.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertsChannelPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsChannelBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Change an alert channel",
+        "tags": [
+          "Alerts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "alertRule": [
+            "configure"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/alert-channels/{channelId}/rotate-secret": {
+      "post": {
+        "description": "The old secret stops signing at once. Owner and admin.",
+        "operationId": "rotateAlertChannelSecret",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The channel: an id from listAlertChannels.",
+            "in": "path",
+            "name": "channelId",
+            "required": true,
+            "schema": {
+              "description": "The channel: an id from listAlertChannels.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsChannelSecretBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "New signing secret of a webhook",
+        "tags": [
+          "Alerts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "alertRule": [
+            "configure"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
+    "/projects/{projectId}/alert-channels/{channelId}/test": {
+      "post": {
+        "description": "Sends an `alert.test` message now and says whether it arrived; 200 also when it did not. Owner and admin.",
+        "operationId": "testAlertChannel",
+        "parameters": [
+          {
+            "description": "The project id, from listProjects.",
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The channel: an id from listAlertChannels.",
+            "in": "path",
+            "name": "channelId",
+            "required": true,
+            "schema": {
+              "description": "The channel: an id from listAlertChannels.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsChannelTestBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "404"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Send a test message",
+        "tags": [
+          "Alerts"
+        ],
+        "x-audience": "public",
+        "x-errors": [
+          "CONFLICT",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-mcp-expose": false,
+        "x-permission": {
+          "alertRule": [
+            "configure"
+          ]
+        },
+        "x-scope": "project",
+        "x-status": "done"
+      }
+    },
     "/projects/{projectId}/alert-episodes": {
       "get": {
-        "description": "The open ones first, then the newest. Closed episodes are kept 90 days.",
+        "description": "The open ones first, then the newest, also those of deleted rules. Closed episodes are kept 90 days.",
         "operationId": "listAlertEpisodes",
         "parameters": [
           {
@@ -43898,7 +45628,7 @@
     },
     "/projects/{projectId}/alert-rules/preview": {
       "post": {
-        "description": "The value of the window now and whether the rule would fire. Writes nothing.",
+        "description": "The value of the window now and whether the rule would fire, and with `range` the value over time. Writes nothing.",
         "operationId": "previewAlertRule",
         "parameters": [
           {
@@ -43916,7 +45646,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AlertsConditionFields"
+                "$ref": "#/components/schemas/AlertsPreviewRequestBody"
               }
             }
           },
@@ -44080,7 +45810,7 @@
     },
     "/projects/{projectId}/alert-rules/{ruleId}": {
       "delete": {
-        "description": "Its episodes are deleted with it. Owner and admin.",
+        "description": "Its open episode ends and nothing more is sent; its episodes stay in listAlertEpisodes. Owner and admin.",
         "operationId": "deleteAlertRule",
         "parameters": [
           {

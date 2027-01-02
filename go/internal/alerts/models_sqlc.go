@@ -8,6 +8,38 @@ import (
 	"time"
 )
 
+type AlertChannel struct {
+	ID            string
+	TenantID      string
+	ProjectID     string
+	Name          string
+	Type          string
+	Recipients    []string
+	TargetSealed  *string
+	TargetHint    string
+	SigningSealed *string
+	CreatedBy     *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type AlertDelivery struct {
+	ID            string
+	TenantID      string
+	ProjectID     string
+	EpisodeID     *string
+	ChannelID     string
+	Event         string
+	Payload       []byte
+	Status        string
+	Attempts      int32
+	NextAttemptAt time.Time
+	LastStatus    *int32
+	LastReason    string
+	CreatedAt     time.Time
+	SentAt        *time.Time
+}
+
 type AlertEpisode struct {
 	ID            string
 	TenantID      string
@@ -49,4 +81,5 @@ type AlertRule struct {
 	CreatedBy       *string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	DeletedAt       *time.Time
 }

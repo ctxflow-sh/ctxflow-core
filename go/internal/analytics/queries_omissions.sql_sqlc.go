@@ -16,7 +16,7 @@ WITH RECURSIVE act AS MATERIALIZED (
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
          s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
          s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
-         s.pair_id, s.status, s.tool_status
+         s.pair_id, s.status, s.tool_status, s.received_at
   FROM span s
   WHERE s.tenant_id = $14 AND s.project_id = $15 AND s.environment_id = $16
     AND s.received_at >= $17 AND s.received_at < $18
@@ -40,24 +40,24 @@ sub_a(id, trace_id, next, state, depth) AS (
 sub_a_roots AS (SELECT DISTINCT id FROM sub_a WHERE state = 1),
 agent_turn AS (
   SELECT a.trace_id, a.span_id AS turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) AS agent,
-         false AS trace_turn, a.span_id AS ref_span, a.agent_name
+         false AS trace_turn, a.span_id AS ref_span, a.agent_name, a.received_at
   FROM act a
   LEFT JOIN act p ON p.trace_id = a.trace_id AND p.span_id = a.parent_span_id
                  AND (p.turn_kind = 'agent' OR p.tool_name IS NOT NULL OR p.tool_kind IS NOT NULL)
   WHERE a.turn_kind = 'agent' AND p.span_id IS NULL AND NOT EXISTS (SELECT 1 FROM sub_a_roots r WHERE r.id = a.id)),
 turns AS MATERIALIZED (
-  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name FROM agent_turn
+  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, received_at FROM agent_turn
   UNION ALL
   SELECT a.trace_id, NULL::text, min(a.started_at), NULL::text, true,
          (array_agg(a.span_id ORDER BY (a.parent_span_id IS NOT NULL), a.started_at NULLS LAST, a.span_id))[1],
-         NULL::text
+         NULL::text, min(a.received_at)
   FROM act a GROUP BY a.trace_id
   HAVING NOT EXISTS (SELECT 1 FROM agent_turn t WHERE t.trace_id = a.trace_id)),
 raw_calls AS (
   SELECT DISTINCT ON (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at AS ended_at,
          coalesce(a.tool_kind, 'tool') AS kind, coalesce(a.tool_name, 'unknown') AS name,
          coalesce(a.tool_side, 'client') AS side, coalesce(a.tool_remote, false) AS remote, a.pair_id,
-         coalesce(a.tool_status, a.status) AS status, t.turn_span, t.agent,
+         coalesce(a.tool_status, a.status) AS status, t.turn_span, t.agent, a.received_at,
          (coalesce(a.tool_kind, 'tool') = 'tool' OR (coalesce(a.tool_kind, 'tool') = 'retrieval' AND a.tool_name IS NOT NULL AND a.tool_name <> 'retrieval')) AS is_tool
   FROM act a JOIN turns t ON t.trace_id = a.trace_id
   WHERE a.tool_name IS NOT NULL OR a.tool_kind IS NOT NULL
@@ -95,14 +95,14 @@ pair_twin_raw AS MATERIALIZED (
       UNION ALL
       SELECT trace_id, span_id, client_span_id, host_pair_id FROM pair_twin_partner),
 keyed_calls AS (
-  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool,
+  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.received_at, c.is_tool,
          (CASE WHEN w.client_span_id IS NOT NULL
                     THEN coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
                    WHEN c.pair_id IS NOT NULL THEN 'pair:' || c.pair_id
                    ELSE 'call:' || c.span_id END) AS lkey
   FROM raw_calls c LEFT JOIN pair_twin w ON w.trace_id = c.trace_id AND w.span_id = c.span_id),
 calls AS MATERIALIZED (
-  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool, c.lkey, bool_or(c.side = 'server') OVER (PARTITION BY c.trace_id, c.turn_span, c.lkey) AS has_server_twin
+  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.received_at, c.is_tool, c.lkey, bool_or(c.side = 'server') OVER (PARTITION BY c.trace_id, c.turn_span, c.lkey) AS has_server_twin
   FROM keyed_calls c),
 trace_facts AS MATERIALIZED (
   SELECT a.trace_id, min(a.conversation_key) AS conv, bool_or(a.end_user_ref IS NOT NULL) AS has_user
@@ -114,12 +114,12 @@ tstat AS (
          coalesce(bool_or(c.side = 'client'), false) AS has_client,
          coalesce(bool_or(c.side = 'client' AND c.remote AND NOT c.has_server_twin), false) AS has_unlinked,
          coalesce(bool_or(c.status = 'error'), false) AS has_failed,
-         f.conv, f.conv IS NOT NULL AS has_conversation, f.has_user
+         f.conv, f.conv IS NOT NULL AS has_conversation, f.has_user, t.received_at
   FROM turns t
   LEFT JOIN calls c ON c.trace_id = t.trace_id AND c.turn_span IS NOT DISTINCT FROM t.turn_span
   JOIN trace_facts f ON f.trace_id = t.trace_id
   GROUP BY t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           f.conv, f.has_user)
+           f.conv, f.has_user, t.received_at)
 SELECT t.trace_id::text AS trace_id, coalesce(t.turn_span, '')::text AS turn_span, (t.turn_span IS NOT NULL)::bool AS has_turn_span,
        coalesce(t.started_at::text, '')::text AS at, (t.started_at IS NOT NULL)::bool AS has_start FROM tstat t
 WHERE (($1::bool AND (NOT t.has_retrieval AND NOT t.has_unlinked
@@ -263,7 +263,7 @@ act AS MATERIALIZED (
          s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
          s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
          s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
-         s.pair_id, s.status, s.tool_status
+         s.pair_id, s.status, s.tool_status, s.received_at
   FROM span s
   WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
     AND s.received_at >= $4 AND s.received_at < $5
@@ -287,24 +287,24 @@ sub_a(id, trace_id, next, state, depth) AS (
 sub_a_roots AS (SELECT DISTINCT id FROM sub_a WHERE state = 1),
 agent_turn AS (
   SELECT a.trace_id, a.span_id AS turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) AS agent,
-         false AS trace_turn, a.span_id AS ref_span, a.agent_name
+         false AS trace_turn, a.span_id AS ref_span, a.agent_name, a.received_at
   FROM act a
   LEFT JOIN act p ON p.trace_id = a.trace_id AND p.span_id = a.parent_span_id
                  AND (p.turn_kind = 'agent' OR p.tool_name IS NOT NULL OR p.tool_kind IS NOT NULL)
   WHERE a.turn_kind = 'agent' AND p.span_id IS NULL AND NOT EXISTS (SELECT 1 FROM sub_a_roots r WHERE r.id = a.id)),
 turns AS MATERIALIZED (
-  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name FROM agent_turn
+  SELECT trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, received_at FROM agent_turn
   UNION ALL
   SELECT a.trace_id, NULL::text, min(a.started_at), NULL::text, true,
          (array_agg(a.span_id ORDER BY (a.parent_span_id IS NOT NULL), a.started_at NULLS LAST, a.span_id))[1],
-         NULL::text
+         NULL::text, min(a.received_at)
   FROM act a GROUP BY a.trace_id
   HAVING NOT EXISTS (SELECT 1 FROM agent_turn t WHERE t.trace_id = a.trace_id)),
 raw_calls AS (
   SELECT DISTINCT ON (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at AS ended_at,
          coalesce(a.tool_kind, 'tool') AS kind, coalesce(a.tool_name, 'unknown') AS name,
          coalesce(a.tool_side, 'client') AS side, coalesce(a.tool_remote, false) AS remote, a.pair_id,
-         coalesce(a.tool_status, a.status) AS status, t.turn_span, t.agent,
+         coalesce(a.tool_status, a.status) AS status, t.turn_span, t.agent, a.received_at,
          (coalesce(a.tool_kind, 'tool') = 'tool' OR (coalesce(a.tool_kind, 'tool') = 'retrieval' AND a.tool_name IS NOT NULL AND a.tool_name <> 'retrieval')) AS is_tool
   FROM act a JOIN turns t ON t.trace_id = a.trace_id
   WHERE a.tool_name IS NOT NULL OR a.tool_kind IS NOT NULL
@@ -342,14 +342,14 @@ pair_twin_raw AS MATERIALIZED (
       UNION ALL
       SELECT trace_id, span_id, client_span_id, host_pair_id FROM pair_twin_partner),
 keyed_calls AS (
-  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool,
+  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.received_at, c.is_tool,
          (CASE WHEN w.client_span_id IS NOT NULL
                     THEN coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
                    WHEN c.pair_id IS NOT NULL THEN 'pair:' || c.pair_id
                    ELSE 'call:' || c.span_id END) AS lkey
   FROM raw_calls c LEFT JOIN pair_twin w ON w.trace_id = c.trace_id AND w.span_id = c.span_id),
 calls AS MATERIALIZED (
-  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool, c.lkey, bool_or(c.side = 'server') OVER (PARTITION BY c.trace_id, c.turn_span, c.lkey) AS has_server_twin
+  SELECT c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.received_at, c.is_tool, c.lkey, bool_or(c.side = 'server') OVER (PARTITION BY c.trace_id, c.turn_span, c.lkey) AS has_server_twin
   FROM keyed_calls c),
 trace_facts AS MATERIALIZED (
   SELECT a.trace_id, min(a.conversation_key) AS conv, bool_or(a.end_user_ref IS NOT NULL) AS has_user
@@ -361,21 +361,29 @@ tstat AS (
          coalesce(bool_or(c.side = 'client'), false) AS has_client,
          coalesce(bool_or(c.side = 'client' AND c.remote AND NOT c.has_server_twin), false) AS has_unlinked,
          coalesce(bool_or(c.status = 'error'), false) AS has_failed,
-         f.conv, f.conv IS NOT NULL AS has_conversation, f.has_user
+         f.conv, f.conv IS NOT NULL AS has_conversation, f.has_user, t.received_at
   FROM turns t
   LEFT JOIN calls c ON c.trace_id = t.trace_id AND c.turn_span IS NOT DISTINCT FROM t.turn_span
   JOIN trace_facts f ON f.trace_id = t.trace_id
   GROUP BY t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
-           f.conv, f.has_user),
+           f.conv, f.has_user, t.received_at),
 failed AS (
-  SELECT bool_or(c.is_tool) AS tool FROM calls c WHERE (CAST($6 AS text) IS NULL OR c.agent = CAST($6 AS text))
-  GROUP BY c.trace_id, c.turn_span, c.lkey HAVING bool_or(c.status = 'error'))
-SELECT CAST('no_retrieval' AS text) AS kind, count(*) AS n FROM tstat t
+  SELECT bool_or(c.is_tool) AS tool, min(c.received_at) AS received_at
+  FROM calls c WHERE (CAST($6 AS text) IS NULL OR c.agent = CAST($6 AS text))
+  GROUP BY c.trace_id, c.turn_span, c.lkey HAVING bool_or(c.status = 'error')),
+found AS (
+  SELECT 'no_retrieval' AS kind, t.received_at FROM tstat t
   WHERE (NOT t.has_retrieval AND NOT t.has_unlinked
         AND (NOT t.trace_turn OR t.has_client)
         AND (t.agent IS NULL OR t.agent IN (SELECT r.agent FROM tstat r WHERE r.has_retrieval AND r.agent IS NOT NULL))) AND NOT t.has_action AND (CAST($6 AS text) IS NULL OR t.agent = CAST($6 AS text))
-UNION ALL SELECT CAST('tool_failed' AS text), count(*) FROM failed WHERE tool
-UNION ALL SELECT CAST('retrieval_failed' AS text), count(*) FROM failed WHERE NOT tool
+  UNION ALL SELECT CASE WHEN f.tool THEN 'tool_failed' ELSE 'retrieval_failed' END, f.received_at FROM failed f),
+bucketed AS (
+  SELECT f.kind, CASE WHEN $8::bigint > 0 THEN (floor(extract(epoch from f.received_at) / $8::bigint) * $8::bigint)::bigint::text END AS bucket FROM found f)
+SELECT CAST(k.kind AS text) AS kind, (grouping(b.bucket) = 1)::boolean AS is_total,
+       coalesce(b.bucket, '')::text AS bucket, count(b.kind) AS n
+FROM (VALUES ('no_retrieval'), ('tool_failed'), ('retrieval_failed')) AS k(kind)
+LEFT JOIN bucketed b ON b.kind = k.kind
+GROUP BY GROUPING SETS ((k.kind), (k.kind, b.bucket))
 `
 
 type OmissionSliceCountsParams struct {
@@ -386,18 +394,23 @@ type OmissionSliceCountsParams struct {
 	ToAt          time.Time
 	Agent         *string
 	Floor         time.Time
+	BucketSeconds int64
 }
 
 type OmissionSliceCountsRow struct {
-	Kind string
-	N    int64
+	Kind    string
+	IsTotal bool
+	Bucket  string
+	N       int64
 }
 
 // Queries of the omissions readers: omission counts and candidates, and the per-tool stats.
 // The window CTEs and the call CTEs are the same text in every query that needs them. from_at is the start of the window
 // raised to the retention floor; floor is the retention floor itself (the sub-agent walk reads the parents of a span).
 // The omissions per kind (high confidence) over the turns of a window and an optional agent, in SQL. Narrow first: the
-// activity spans of the window, then the turns and calls built over them. stale_context is not here.
+// activity spans of the window, then the turns and calls built over them. stale_context is not here. Every kind has a
+// total row (`is_total`) and, with `bucket_seconds` above 0, one per bucket of the time the turn or call was received
+// (`bucket` is its start in epoch seconds).
 func (q *Queries) OmissionSliceCounts(ctx context.Context, arg OmissionSliceCountsParams) ([]OmissionSliceCountsRow, error) {
 	rows, err := q.db.Query(ctx, omissionSliceCounts,
 		arg.TenantID,
@@ -407,6 +420,7 @@ func (q *Queries) OmissionSliceCounts(ctx context.Context, arg OmissionSliceCoun
 		arg.ToAt,
 		arg.Agent,
 		arg.Floor,
+		arg.BucketSeconds,
 	)
 	if err != nil {
 		return nil, err
@@ -415,7 +429,12 @@ func (q *Queries) OmissionSliceCounts(ctx context.Context, arg OmissionSliceCoun
 	var items []OmissionSliceCountsRow
 	for rows.Next() {
 		var i OmissionSliceCountsRow
-		if err := rows.Scan(&i.Kind, &i.N); err != nil {
+		if err := rows.Scan(
+			&i.Kind,
+			&i.IsTotal,
+			&i.Bucket,
+			&i.N,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -9,7 +9,8 @@
 -- Calls, latency and tokens over the whole window, per UTC day, per provider and model, and per provider, model and
 -- day (`by_model`, `by_day`). Narrowed to the model spans of the window, then the latest version of each. The day is
 -- the one the call starts, or with no start the one it was received; a day outside [bucket_from, bucket_last] is ''.
--- With `group_by` ('agent' or 'service', else '') it also returns, per group (`by_group`) and per group and day, the
+-- With `bucket_seconds` above 0 the calls are per bucket of the time they were received instead of per day, and `day`
+-- is the start of the bucket in epoch seconds. With `group_by` ('agent' or 'service', else '') it also returns, per group (`by_group`) and per group and day, the
 -- calls and their tokens. The service is the one of the call span. The agent is the one of the turn of the call, taken
 -- from `turn_list` (the agent turns received in the window and a margin around it, see TurnsByDay): of the turns of its
 -- trace, the newest one that started not after the call, else the newest one. Without `group_by` the extra part is not
@@ -60,7 +61,9 @@ wrappers as (
   where m.started_at <= a.child_started_at and (m.ended_at is null or m.ended_at >= a.child_started_at)),
 calls as (
   select l.trace_id, l.span_id, l.started_at, l.service,
-         case when coalesce(l.started_at, l.received_at) between @bucket_from::timestamptz and @bucket_last::timestamptz
+         case when @bucket_seconds::bigint > 0
+              then (floor(extract(epoch from l.received_at) / @bucket_seconds::bigint) * @bucket_seconds::bigint)::bigint::text
+              when coalesce(l.started_at, l.received_at) between @bucket_from::timestamptz and @bucket_last::timestamptz
               then to_char(coalesce(l.started_at, l.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
          l.llm_provider, l.llm_model, l.llm_tokens_in, l.llm_tokens_out,
          case when l.ended_at >= l.started_at then extract(epoch from l.ended_at - l.started_at) * 1000 end::float8 as ms

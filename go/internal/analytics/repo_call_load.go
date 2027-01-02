@@ -30,9 +30,9 @@ type unitReading struct {
 }
 
 // loadUnitReadings is the turns, tool calls and retrieval calls received in [from, to), per day and per name, as Health
-// counts them.
-func loadUnitReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]unitReading, error) {
-	rows, err := loadWindowFigures(ctx, tx, env, from, to, true)
+// counts them. With a period the days are instead the buckets of the time the units were received.
+func loadUnitReadings(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, period time.Duration) ([]unitReading, error) {
+	rows, err := loadWindowFigures(ctx, tx, env, from, to, true, period)
 	if err != nil {
 		return nil, err
 	}

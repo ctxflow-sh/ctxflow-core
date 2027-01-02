@@ -70,12 +70,15 @@ const (
 	metricRejectedKeys  = "keys.rejected"
 )
 
+// kindStaleContext is the omission that is judged from the lineage of the retrieved items.
+const kindStaleContext = "stale_context"
+
 // omissionKinds are the kinds of omission, each one a metric "omissions.<kind>".
 var omissionKinds = []struct{ kind, label string }{
 	{"no_retrieval", "Turns without retrieval"},
 	{"tool_failed", "Failed tool calls"},
 	{"retrieval_failed", "Failed retrievals"},
-	{"stale_context", "Context from a stale source"},
+	{kindStaleContext, "Context from a stale source"},
 }
 
 func omissionMetric(kind string) string { return familyOmissions + "." + kind }

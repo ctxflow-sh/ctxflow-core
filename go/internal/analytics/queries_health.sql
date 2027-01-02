@@ -168,6 +168,8 @@ order by s.started_at desc limit 1;
 -- day (''), one with no start goes to the day it was received, and each day carries the latency. A turn lasts from
 -- the start to the end of its agent span; a trace turn over all the spans of its trace. Without it only the turns that
 -- start inside [bucket_from, bucket_last] count and there is no latency.
+-- With `bucket_seconds` above 0 the turns are counted per bucket of that many seconds (aligned with the epoch) of the
+-- time they were received instead of per day, and `day` is the start of the bucket in epoch seconds.
 -- `whole_range` also adds, per agent and per service (`dim`), the turns of each one (`key`) in total and per day: the
 -- agent of the agent span, and the service of the turn span, which for a trace turn is the first root span of the
 -- trace, or its earliest span when no root was received. `list_turns` also returns the agent turns as one JSON list
@@ -213,7 +215,9 @@ turns as (
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
 timed as (
-  select case when coalesce(t.started_at, t.received_at) between @bucket_from::timestamptz and @bucket_last::timestamptz
+  select case when @bucket_seconds::bigint > 0
+              then (floor(extract(epoch from t.received_at) / @bucket_seconds::bigint) * @bucket_seconds::bigint)::bigint::text
+              when coalesce(t.started_at, t.received_at) between @bucket_from::timestamptz and @bucket_last::timestamptz
               then to_char(coalesce(t.started_at, t.received_at) at time zone 'UTC', 'YYYY-MM-DD') end as day,
          case when not @whole_range::boolean then null
               when t.trace_turn and whole.ended_at >= whole.started_at
@@ -249,9 +253,11 @@ union all
 select (grouping(k.day) = 1)::boolean, coalesce(k.day, '')::text, k.dim, k.key, min(k.name), null::jsonb,
        count(*)::bigint, 0::bigint, 0::float8, 0::float8, 0::float8, 0::float8, 0::float8
 from (
-  select 'agent'::text as dim, a.agent as key, a.agent_name as name, a.day from timed a where @whole_range::boolean
+  select 'agent'::text as dim, a.agent as key, a.agent_name as name, a.day from timed a
+  where @whole_range::boolean and @bucket_seconds::bigint = 0
   union all
-  select 'service'::text, v.service, v.service, v.day from timed v where @whole_range::boolean) k
+  select 'service'::text, v.service, v.service, v.day from timed v
+  where @whole_range::boolean and @bucket_seconds::bigint = 0) k
 group by grouping sets ((k.dim, k.key), (k.dim, k.key, k.day))
 union all
 select false, ''::text, 'turns'::text, null::text, null::text,
@@ -268,7 +274,8 @@ having @list_turns::boolean;
 -- range in total, per UTC day of their start and per name (`unit_turn`, `unit_tool`, `unit_retrieval`), with their
 -- latency and how many are bad: a turn answered without retrieval, a call that failed. A call lasts from its earliest
 -- start to its latest end; with no start it goes to the day it was received; a day outside [bucket_from, bucket_last]
--- is empty. A logical call (`g`) has one name, a known one before `unknown`; `judged` marks the turns answered without
+-- is empty. With `bucket_seconds` above 0 the units are instead per bucket of the time they were received, and `day`
+-- is the start of the bucket in epoch seconds. A logical call (`g`) has one name, a known one before `unknown`; `judged` marks the turns answered without
 -- retrieval.
 with recursive act as materialized (
   select distinct on (s.trace_id, s.span_id)
@@ -396,18 +403,21 @@ failed as (
   from g join tstat t on t.trace_id = g.trace_id and t.turn_span is not distinct from g.turn_span
   where g.tool_failed),
 units as (
-  select 'unit_turn'::text as unit, coalesce(t.started_at, a.received_at) as at, null::text as name,
+  select 'unit_turn'::text as unit, coalesce(t.started_at, a.received_at) as at, a.received_at, null::text as name,
          t.unretrieved as bad, null::float8 as ms
   from judged t
   join act a on a.trace_id = t.trace_id and a.span_id = t.ref_span
   union all
-  select case when g.tool then 'unit_tool' else 'unit_retrieval' end, coalesce(g.started_at, a.received_at), g.name,
+  select case when g.tool then 'unit_tool' else 'unit_retrieval' end, coalesce(g.started_at, a.received_at),
+         a.received_at, g.name,
          case when g.tool then g.tool_failed else g.errored end,
          case when g.ended_at >= g.started_at then extract(epoch from g.ended_at - g.started_at) * 1000 end::float8
   from g join act a on a.id = g.first_id),
 dated as (
   select u.unit, u.name, u.bad, u.ms,
-         case when u.at between @bucket_from::timestamptz and @bucket_last::timestamptz
+         case when @bucket_seconds::bigint > 0
+              then (floor(extract(epoch from u.received_at) / @bucket_seconds::bigint) * @bucket_seconds::bigint)::bigint::text
+              when u.at between @bucket_from::timestamptz and @bucket_last::timestamptz
               then to_char(u.at at time zone 'UTC', 'YYYY-MM-DD') end as day
   from units u
   where @by_day::boolean)
@@ -785,3 +795,27 @@ select e.received_at from span e
 where e.tenant_id = @tenant_id and e.project_id = @project_id and e.environment_id = @environment_id
   and e.received_at >= @floor_at::timestamptz
 order by e.received_at desc limit 1;
+
+-- name: RejectedKeyBuckets :many
+-- The keys whose last rejection is in the window, per bucket of `bucket_seconds` (start in epoch seconds).
+select (floor(extract(epoch from k.last_rejected_at) / @bucket_seconds::bigint) * @bucket_seconds::bigint)::bigint::text as bucket, count(*)::bigint as keys
+from api_key k
+where k.tenant_id = @tenant_id and k.project_id = @project_id and k.environment_id = @environment_id
+  and k.last_rejected_at >= @from_at::timestamptz and k.last_rejected_at < @to_at::timestamptz
+group by 1;
+
+-- name: SilenceBuckets :many
+-- For each bucket of `bucket_seconds` from `from_s` to before `to_s` (epoch seconds), the seconds from the newest span
+-- received at or before the end of the bucket (capped at `to_s`) to that end. A bucket with no span that old (inside the
+-- retention floor) has no row. One index probe per bucket, with no walk of the spans of the range. The ends are made in
+-- a fenced subquery: under row security a call such as to_timestamp in the probe would keep it out of the index condition.
+select b.at_s::text as bucket, extract(epoch from b.end_at - l.received_at)::float8 as quiet_seconds
+from (
+  select g.at_s, to_timestamp(least(g.at_s + sqlc.arg('bucket_seconds')::bigint, sqlc.arg('to_s')::bigint)) as end_at
+  from generate_series(sqlc.arg('from_s')::bigint, sqlc.arg('to_s')::bigint - 1, sqlc.arg('bucket_seconds')::bigint) as g(at_s)
+  offset 0) b
+cross join lateral (
+  select s.received_at from span s
+  where s.tenant_id = sqlc.arg('tenant_id') and s.project_id = sqlc.arg('project_id') and s.environment_id = sqlc.arg('environment_id')
+    and s.received_at >= sqlc.arg('floor_at')::timestamptz and s.received_at <= b.end_at
+  order by s.received_at desc limit 1) l;

@@ -8,41 +8,62 @@ export const zActivateInputBody = z.object({
     replace: z.boolean().optional()
 });
 
-export const zAlertsConditionFields = z.object({
-    comparator: z.enum([
-        '>',
-        '>=',
-        '<',
-        '<='
+export const zAlertsChannelPatchBody = z.object({
+    name: z.string().optional(),
+    recipients: z.array(z.string()).max(10).optional(),
+    url: z.string().max(2048).optional()
+});
+
+export const zAlertsChannelTestBody = z.object({
+    httpStatus: z.int().nullable(),
+    ok: z.boolean(),
+    reason: z.string()
+});
+
+export const zAlertsDeliveryBody = z.object({
+    at: z.iso.datetime(),
+    attempts: z.int(),
+    channelId: z.string(),
+    channelName: z.string(),
+    channelType: z.enum([
+        'email',
+        'slack',
+        'webhook'
     ]),
-    environmentId: z.string().min(1),
-    filter: z.record(z.string(), z.string()).optional(),
-    metric: z.string(),
-    minSamples: z.int().gte(1).lte(1000000).optional(),
-    stat: z.string(),
-    threshold: z.number(),
-    windowSeconds: z.union([
-        z.literal(300),
-        z.literal(900),
-        z.literal(3600),
-        z.literal(21600),
-        z.literal(86400)
+    event: z.enum([
+        'firing',
+        'repeat',
+        'resolved'
+    ]),
+    httpStatus: z.int().nullable(),
+    reason: z.string(),
+    status: z.enum([
+        'pending',
+        'sent',
+        'failed',
+        'superseded'
     ])
 });
 
 export const zAlertsEpisodeBody = z.object({
+    deliveries: z.array(zAlertsDeliveryBody),
     endReason: z.enum([
         'resolved',
         'disabled',
-        'edited'
+        'edited',
+        'deleted'
     ]).nullable(),
     endedAt: z.iso.datetime().nullable(),
     environmentId: z.string(),
     firstValue: z.number(),
     id: z.string(),
     lastValue: z.number(),
+    ruleDeleted: z.boolean(),
     ruleId: z.string(),
+    ruleMetric: z.string(),
     ruleName: z.string(),
+    ruleSeverity: z.enum(['warning', 'critical']),
+    ruleStat: z.string(),
     silenced: z.boolean(),
     startedAt: z.iso.datetime(),
     worstValue: z.number()
@@ -51,6 +72,57 @@ export const zAlertsEpisodeBody = z.object({
 export const zAlertsEpisodePageBody = z.object({
     items: z.array(zAlertsEpisodeBody),
     nextCursor: z.string().nullable()
+});
+
+export const zAlertsLastDeliveryBody = z.object({
+    at: z.iso.datetime(),
+    event: z.enum([
+        'firing',
+        'repeat',
+        'resolved',
+        'test'
+    ]),
+    httpStatus: z.int().nullable(),
+    reason: z.string(),
+    status: z.enum([
+        'pending',
+        'sent',
+        'failed',
+        'superseded'
+    ])
+});
+
+export const zAlertsChannelBody = z.object({
+    createdAt: z.iso.datetime(),
+    hint: z.string(),
+    id: z.string(),
+    lastDelivery: zAlertsLastDeliveryBody.nullable(),
+    name: z.string(),
+    recipients: z.array(z.string()),
+    secretState: z.enum(['ok', 'needs_new_secret']),
+    type: z.enum([
+        'email',
+        'slack',
+        'webhook'
+    ]),
+    updatedAt: z.iso.datetime()
+});
+
+export const zAlertsChannelSecretBody = z.object({
+    createdAt: z.iso.datetime(),
+    hint: z.string(),
+    id: z.string(),
+    lastDelivery: zAlertsLastDeliveryBody.nullable(),
+    name: z.string(),
+    recipients: z.array(z.string()),
+    secretState: z.enum(['ok', 'needs_new_secret']),
+    signingSecret: z.string().optional(),
+    type: z.enum([
+        'email',
+        'slack',
+        'webhook'
+    ]),
+    updatedAt: z.iso.datetime()
 });
 
 export const zAlertsMetricBody = z.object({
@@ -62,7 +134,19 @@ export const zAlertsMetricBody = z.object({
     usesMinSamples: z.boolean()
 });
 
+export const zAlertsNewChannelBody = z.object({
+    name: z.string(),
+    recipients: z.array(z.string()).max(10).optional(),
+    type: z.enum([
+        'email',
+        'slack',
+        'webhook'
+    ]),
+    url: z.string().max(2048).optional()
+});
+
 export const zAlertsNewRuleBody = z.object({
+    channelIds: z.array(z.string()).max(5).optional(),
     comparator: z.enum([
         '>',
         '>=',
@@ -92,18 +176,62 @@ export const zAlertsNewRuleBody = z.object({
     ])
 });
 
+export const zAlertsPointBody = z.object({
+    at: z.iso.datetime(),
+    value: z.number().nullable()
+});
+
 export const zAlertsPreviewBody = z.object({
     measured: z.boolean(),
+    period: z.int().nullable(),
     reason: z.enum([
         'no_data',
         'below_min_samples',
         'nothing_received'
     ]).nullable(),
+    series: z.array(zAlertsPointBody).nullable(),
     value: z.number().nullable(),
     wouldFire: z.boolean()
 });
 
+export const zAlertsPreviewRequestBody = z.object({
+    comparator: z.enum([
+        '>',
+        '>=',
+        '<',
+        '<='
+    ]),
+    environmentId: z.string().min(1),
+    filter: z.record(z.string(), z.string()).optional(),
+    metric: z.string(),
+    minSamples: z.int().gte(1).lte(1000000).optional(),
+    period: z.union([
+        z.literal(60),
+        z.literal(300),
+        z.literal(600),
+        z.literal(1800),
+        z.literal(3600),
+        z.literal(21600),
+        z.literal(86400)
+    ]).optional(),
+    range: z.enum([
+        '6h',
+        '24h',
+        '7d'
+    ]).optional(),
+    stat: z.string(),
+    threshold: z.number(),
+    windowSeconds: z.union([
+        z.literal(300),
+        z.literal(900),
+        z.literal(3600),
+        z.literal(21600),
+        z.literal(86400)
+    ])
+});
+
 export const zAlertsRuleBody = z.object({
+    channelIds: z.array(z.string()),
     comparator: z.enum([
         '>',
         '>=',
@@ -145,6 +273,7 @@ export const zAlertsRuleBody = z.object({
 });
 
 export const zAlertsRulePatchBody = z.object({
+    channelIds: z.array(z.string()).max(5).optional(),
     comparator: z.enum([
         '>',
         '>=',
@@ -6490,6 +6619,57 @@ export const zRenameProjectPath = z.object({
 
 export const zRenameProjectResponse = zProjectsProjectBody;
 
+export const zListAlertChannelsPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zListAlertChannelsResponse = z.array(zAlertsChannelBody);
+
+export const zCreateAlertChannelBody = zAlertsNewChannelBody;
+
+export const zCreateAlertChannelPath = z.object({
+    projectId: z.string().min(1)
+});
+
+export const zCreateAlertChannelResponse = zAlertsChannelSecretBody;
+
+export const zDeleteAlertChannelPath = z.object({
+    projectId: z.string().min(1),
+    channelId: z.string().min(1)
+});
+
+export const zDeleteAlertChannelResponse = z.void();
+
+export const zGetAlertChannelPath = z.object({
+    projectId: z.string().min(1),
+    channelId: z.string().min(1)
+});
+
+export const zGetAlertChannelResponse = zAlertsChannelBody;
+
+export const zUpdateAlertChannelBody = zAlertsChannelPatchBody;
+
+export const zUpdateAlertChannelPath = z.object({
+    projectId: z.string().min(1),
+    channelId: z.string().min(1)
+});
+
+export const zUpdateAlertChannelResponse = zAlertsChannelBody;
+
+export const zRotateAlertChannelSecretPath = z.object({
+    projectId: z.string().min(1),
+    channelId: z.string().min(1)
+});
+
+export const zRotateAlertChannelSecretResponse = zAlertsChannelSecretBody;
+
+export const zTestAlertChannelPath = z.object({
+    projectId: z.string().min(1),
+    channelId: z.string().min(1)
+});
+
+export const zTestAlertChannelResponse = zAlertsChannelTestBody;
+
 export const zListAlertEpisodesPath = z.object({
     projectId: z.string().min(1)
 });
@@ -6527,7 +6707,7 @@ export const zCreateAlertRulePath = z.object({
 
 export const zCreateAlertRuleResponse = zAlertsRuleBody;
 
-export const zPreviewAlertRuleBody = zAlertsConditionFields;
+export const zPreviewAlertRuleBody = zAlertsPreviewRequestBody;
 
 export const zPreviewAlertRulePath = z.object({
     projectId: z.string().min(1)

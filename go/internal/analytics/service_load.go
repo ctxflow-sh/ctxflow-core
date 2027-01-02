@@ -24,7 +24,7 @@ func (s *Service) TurnMetrics(ctx context.Context, c tenant.Context, environment
 // snapshot. With groupBy (groupByAgent or "service", else empty) also per group.
 func (s *Service) ModelCallMetrics(ctx context.Context, c tenant.Context, environmentID string, r Range, groupBy string) (CallLoad, error) {
 	load := func(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]callReading, error) {
-		return loadCallReadings(ctx, tx, env, from, to, groupBy)
+		return loadCallReadings(ctx, tx, env, from, to, groupBy, 0)
 	}
 	return readLoad(ctx, s, c, environmentID, r, load, func(readings []callReading) CallLoad {
 		out := callLoadOf(readings)
@@ -69,7 +69,7 @@ func (s *Service) ToolCallMetrics(ctx context.Context, c tenant.Context, environ
 		var units []unitReading
 		if why == nil {
 			var err error
-			units, err = loadUnitReadings(ctx, tx, env, r.From, r.To)
+			units, err = loadUnitReadings(ctx, tx, env, r.From, r.To, 0)
 			if err != nil {
 				return err
 			}
@@ -114,7 +114,7 @@ func (s *Service) ContextMetrics(ctx context.Context, c tenant.Context, environm
 		if err != nil {
 			return err
 		}
-		units, err := loadUnitReadings(ctx, tx, env, r.From, r.To)
+		units, err := loadUnitReadings(ctx, tx, env, r.From, r.To, 0)
 		if err != nil {
 			return err
 		}

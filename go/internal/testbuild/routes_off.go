@@ -11,3 +11,6 @@ func Register(*api.API, Hooks) {}
 func TXTSeam(system TXTResolver) (TXTResolver, func(name string, values []string)) {
 	return system, nil
 }
+
+// SlackOrigin is empty in a default build: Slack is always Slack.
+func SlackOrigin() string { return "" }

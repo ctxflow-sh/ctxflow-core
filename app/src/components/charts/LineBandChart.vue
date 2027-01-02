@@ -13,6 +13,7 @@ import ValueAxis from "./ValueAxis.vue";
 import {
   frameOf,
   PLOT_MARGIN,
+  type ChartSpan,
   type DayValue,
   type FrameProps,
   type LineSeries,
@@ -27,6 +28,7 @@ const props = defineProps<
       color: string;
     };
     testidPrefix?: string;
+    spans?: ChartSpan[];
   }
 >();
 
@@ -102,6 +104,14 @@ const lone = computed(() =>
 const within = (start: number, end: number, at: number): string =>
   `calc(${start}px + (100% - ${start + end}px) * ${at})`;
 
+/** Where a span sits in the plot, in CSS. */
+const spanStyle = (s: ChartSpan) => ({
+  left: within(PLOT_MARGIN.left, PLOT_MARGIN.right, s.from),
+  width: `max(6px, calc((100% - ${PLOT_MARGIN.left + PLOT_MARGIN.right}px) * ${s.to - s.from}))`,
+  top: `${PLOT_MARGIN.top}px`,
+  bottom: `${PLOT_MARGIN.bottom}px`,
+});
+
 const x = (d: { i: number }): number => d.i;
 const value = (d: Point): number | undefined => d.value;
 const thickness = (d: Span): number => d.upper - d.lower;
@@ -148,6 +158,24 @@ const lower = (d: Span): number => d.lower;
         :axis-format="axisFormat"
       />
     </VisXYContainer>
+    <div
+      v-for="(s, i) in spans"
+      :key="i"
+      class="pointer-events-none absolute flex justify-center overflow-visible"
+      :class="
+        s.tone === 'episode'
+          ? 'border border-destructive bg-destructive/15'
+          : 'bg-muted/40'
+      "
+      :style="spanStyle(s)"
+      :data-testid="testidPrefix && `${testidPrefix}-${s.tone}`"
+    >
+      <span
+        v-if="s.label"
+        class="mt-4 font-mono text-[11px] whitespace-nowrap text-muted-foreground"
+        >{{ s.label }}</span
+      >
+    </div>
     <span
       v-for="p in lone"
       :key="p.key"

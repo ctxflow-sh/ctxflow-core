@@ -70,6 +70,11 @@ func dropRule(ctx context.Context, tx db.TenantTx, p DeleteRuleParams) error {
 	return lookup.Affected(n, err, "delete alert rule", apierr.NewNotFound(ruleNotFound))
 }
 
+// dropPending removes what was not sent yet of the episodes of a rule.
+func dropPending(ctx context.Context, tx db.TenantTx, p DropPendingDeliveriesParams) error {
+	return db.Wrap(New(db.Q(tx)).DropPendingDeliveries(ctx, p), "drop pending deliveries")
+}
+
 // countAll is the rules of the organization of the transaction, in every project.
 func countAll(ctx context.Context, tx db.TenantTx) (int64, error) {
 	n, err := New(db.Q(tx)).CountOrganizationRules(ctx)
@@ -111,6 +116,10 @@ func changeEpisode(ctx context.Context, tx db.TenantTx, e AlertEpisode) error {
 
 func queryEpisodes(ctx context.Context, tx db.TenantTx, p ListEpisodesParams) ([]ListEpisodesRow, error) {
 	return db.Queried(ctx, "list episodes", New(db.Q(tx)).ListEpisodes, p)
+}
+
+func queryEpisodeDeliveries(ctx context.Context, tx db.TenantTx, p EpisodeDeliveriesParams) ([]EpisodeDeliveriesRow, error) {
+	return db.Queried(ctx, "list episode deliveries", New(db.Q(tx)).EpisodeDeliveries, p)
 }
 
 func storeEvaluation(ctx context.Context, tx db.TenantTx, p SaveEvaluationParams) error {

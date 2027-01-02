@@ -2,17 +2,24 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"os"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/alerts"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/evals"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/modelprices"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/notifications"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/runs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
 
 // alertConns is the connections the evaluation of the alert rules may hold, apart from those of the requests.
@@ -42,6 +49,7 @@ type viewDeps struct {
 	executions *runs.Runner
 	licenses   *license.Service
 	notices    *notifications.Service
+	channels   alerts.Channels
 	logger     *slog.Logger
 }
 
@@ -52,9 +60,11 @@ func openAlertPool(ctx context.Context, url string) (*db.Pool, error) {
 
 // newAlertEvaluator returns the evaluator of the alert rules on its pool, for the server and the sweep command. No alert
 // metric reads a score or a cost, so its readings need neither entitlements nor list prices.
-func newAlertEvaluator(pool *db.Pool, notices *notifications.Service, logger *slog.Logger) *alerts.Evaluator {
+func newAlertEvaluator(pool *db.Pool, notices *notifications.Service, baseURL string, logger *slog.Logger) *alerts.Evaluator {
 	readers := analytics.NewService(pool, evals.NewService(pool, nil), modelprices.Books{})
-	return alerts.NewEvaluator(pool, readers, notices, logger)
+	evaluator := alerts.NewEvaluator(pool, readers, notices, logger)
+	evaluator.BaseURL = baseURL
+	return evaluator
 }
 
 // registerViews declares the analytics reads and the evaluator runs (registerReads), then the operations of the alerts
@@ -64,7 +74,7 @@ func registerViews(ctx context.Context, contract *api.API, d viewDeps, url strin
 	if err != nil {
 		return nil, alerting{}, err
 	}
-	alerts.Register(contract, alerts.NewService(d.pool, d.licenses, views, d.notices))
+	alerts.Register(contract, alerts.NewService(d.pool, d.licenses, views, d.notices, d.channels, d.logger))
 	if offline {
 		return views, alerting{}, nil
 	}
@@ -72,6 +82,34 @@ func registerViews(ctx context.Context, contract *api.API, d viewDeps, url strin
 	if err != nil {
 		return nil, alerting{}, err
 	}
-	evaluator := newAlertEvaluator(own, d.notices, d.logger)
-	return views, alerting{evaluator: evaluator, pool: own}, alerts.RegisterEvaluation(d.executions, evaluator)
+	evaluator := newAlertEvaluator(own, d.notices, d.channels.BaseURL, d.logger)
+	if err := alerts.RegisterEvaluation(d.executions, evaluator); err != nil {
+		return nil, alerting{}, err
+	}
+	deliverer := alerts.NewDeliverer(own, d.channels, d.logger)
+	return views, alerting{evaluator: evaluator, pool: own}, alerts.RegisterDelivery(d.executions, deliverer)
+}
+
+// sweepDelivery registers, for the sweep command, the kind that sends the alert messages. It reads the limits of the
+// organizations as the server does.
+func sweepDelivery(executions *runs.Runner, pool, alertPool *db.Pool, cfg config.Sweep, logger *slog.Logger) error {
+	licenseCfg, err := license.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	licenseCfg.AuthSecret, licenseCfg.BaseURL, licenseCfg.Version = cfg.AuthSecret, cfg.BaseURL, version
+	mailer, err := mail.New(cfg.Mail, logger)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	licenses := license.NewService(pool, licenseCfg, logger, &background.Group{})
+	return alerts.RegisterDelivery(executions, alerts.NewDeliverer(alertPool, alerts.Channels{
+		Config: alertChannelConfig(cfg.AuthSecret, cfg.AllowPrivateWebhooks == "1"), Mailer: mailer,
+		Meter: limits.NewService(pool, licenses, logger), BaseURL: cfg.BaseURL,
+	}, logger))
+}
+
+// alertChannelConfig is what the settings say about the alert channels.
+func alertChannelConfig(authSecret string, allowPrivate bool) alerts.ChannelConfig {
+	return alerts.ChannelConfig{AuthSecret: authSecret, AllowPrivate: allowPrivate, SlackOrigin: testbuild.SlackOrigin()}
 }

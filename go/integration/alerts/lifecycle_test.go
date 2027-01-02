@@ -33,7 +33,7 @@ func TestRuleLifecycle(t *testing.T) {
 		{"silence until removed reads silencedUntil null", l.indefinite},
 		{"disable closes the episode as disabled, resolves the notice and stops the evaluation", l.disabled},
 		{"enable evaluates the rule again", l.enabled},
-		{"delete removes the rule and its episodes", l.deleted},
+		{"delete hides the rule, closes its episode and keeps the history", l.deleted},
 	}
 	for _, s := range steps {
 		if !t.Run(s.name, s.step) {
@@ -201,13 +201,62 @@ func (l *lifecycleSuite) enabled(t *testing.T) {
 	harness.Equal(t, "the closed ones, newest first", reasons, []string{"disabled", "edited"})
 }
 
-// deleted: contract details, DELETE 204; D10, the episodes cascade.
+// deleted: a deleted rule keeps its history, because the delete is a soft one. The rule first gets a channel and an open
+// episode with a pending delivery, so that the delete has links and deliveries to remove.
 func (l *lifecycleSuite) deleted(t *testing.T) {
+	channel := l.createChannel(t, map[string]any{"name": "hook", "type": "webhook", "url": publicHook + "lifecycle"})
+	l.patch(t, l.id, map[string]any{"channelIds": []string{channel.ID}})
+	l.patch(t, l.id, map[string]any{"enabled": false})
+	l.patch(t, l.id, map[string]any{"enabled": true})
+	harness.Equal(t, "state before the delete", l.evaluate(t, l.id).State, "firing")
+	const links = `select count(*)::int from alert_rule_channel where rule_id = $1`
+	const pending = `select count(*)::int from alert_delivery d join alert_episode e on e.id = d.episode_id
+		where e.rule_id = $1 and d.status = 'pending'`
+	harness.Equal(t, "links before the delete", harness.One[int](t, links, l.id), 1)
+	if harness.One[int](t, pending, l.id) == 0 {
+		t.Fatal("no pending delivery before the delete")
+	}
+	before := l.episodes(t, "?ruleId="+l.id)
+	harness.Equal(t, "notice open before the delete", l.notice(t).ResolvedAt == nil, true)
+
 	path := rulePath(l.tenant.ProjectID, l.id)
 	harness.API(t, l.s, l.owner, http.MethodDelete, path, nil).RequireStatus(t, http.StatusNoContent)
-	harness.Equal(t, "rule rows", harness.One[int](t, `select count(*)::int from alert_rule where id = $1`, l.id), 0)
-	harness.Equal(t, "episode rows", len(episodeRows(t, l.id)), 0)
+	harness.Equal(t, "deleted_at set and disabled", harness.One[bool](t,
+		`select deleted_at is not null and not enabled from alert_rule where id = $1`, l.id), true)
+	rows := episodeRows(t, l.id)
+	harness.Equal(t, "episode rows", len(rows), len(before))
+	harness.Equal(t, "the open episode", rows[len(rows)-1], episodeRow{EndReason: new("deleted")})
+	harness.Equal(t, "channel links", harness.One[int](t, links, l.id), 0)
+	harness.Equal(t, "pending deliveries", harness.One[int](t, pending, l.id), 0)
+	// the delete resolves the notice of the rule
+	harness.Deref(t, l.notice(t).ResolvedAt, "resolvedAt")
+
+	// a deleted rule is never due: a pass over slow turns leaves its row, its episodes and its notice as they were
+	row, resolved := rowOf(t, l.id), l.notice(t)
+	makeDue(t, l.id)
+	run(t, l.s)
+	harness.Equal(t, "row after a pass", rowOf(t, l.id), row)
+	harness.Equal(t, "episodes after a pass", episodeRows(t, l.id), rows)
+	harness.Equal(t, "notice after a pass", l.notice(t), resolved)
+
+	snapshot := harness.SnapshotTenant(t, l.tenant.TenantID)
+	harness.AssertCode(t, harness.API(t, l.s, l.owner, http.MethodDelete, path, nil), http.StatusNotFound, "NOT_FOUND")
 	harness.AssertCode(t, harness.Get(t, l.s, l.owner, path), http.StatusNotFound, "NOT_FOUND")
+	harness.AssertCode(t, harness.API(t, l.s, l.owner, http.MethodPatch, path, map[string]any{"name": "back"}),
+		http.StatusNotFound, "NOT_FOUND")
+	harness.AssertUnchanged(t, l.tenant.TenantID, snapshot)
 	harness.Equal(t, "list", len(harness.OK[[]rule](t, harness.Get(t, l.s, l.owner, rulesPath(l.tenant.ProjectID)))), 0)
-	harness.Equal(t, "episodes", len(l.episodes(t, "")), 0)
+
+	items := l.episodes(t, "?ruleId="+l.id)
+	ids := func(e episode) string { return e.ID }
+	harness.Equal(t, "episodes kept", harness.Pluck(items, ids), harness.Pluck(before, ids))
+	for _, e := range items {
+		harness.Equal(t, "ruleDeleted, ruleName", [2]any{e.RuleDeleted, e.RuleName}, [2]any{true, "Very slow turns"})
+	}
+	harness.Equal(t, "end reason of the open one", harness.Deref(t, items[0].EndReason, "endReason"), "deleted")
+	harness.Deref(t, items[0].EndedAt, "endedAt")
+
+	again := l.create(t, latencyRule(l.tenant.EnvironmentID, "Very slow turns"))
+	harness.Equal(t, "the list has only the new rule",
+		harness.OK[[]rule](t, harness.Get(t, l.s, l.owner, rulesPath(l.tenant.ProjectID))), []rule{l.get(t, again.ID)})
 }

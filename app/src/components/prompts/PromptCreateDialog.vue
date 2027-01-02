@@ -2,7 +2,7 @@
 /** A new prompt with its first version. */
 import { useMutation } from "@tanstack/vue-query";
 import { computed, reactive, useId, watch } from "vue";
-import PromptDialog from "@/components/prompts/PromptDialog.vue";
+import FormDialog from "@/components/app/FormDialog.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -63,7 +63,7 @@ watch(open, (isOpen) => {
 </script>
 
 <template>
-  <PromptDialog
+  <FormDialog
     v-model:open="open"
     title="New prompt"
     description="Creates the prompt and its version 1. It publishes nothing."
@@ -130,5 +130,5 @@ watch(open, (isOpen) => {
         data-testid="prompt-create-note"
       />
     </div>
-  </PromptDialog>
+  </FormDialog>
 </template>
