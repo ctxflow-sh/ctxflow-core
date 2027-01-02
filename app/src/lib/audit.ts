@@ -4,6 +4,7 @@ import type {
   AuditEvent,
   ListAuditEventsData,
 } from "@/generated/api/types.gen";
+import { camelToWords } from "@/lib/words";
 
 type TargetType = NonNullable<
   NonNullable<ListAuditEventsData["query"]>["targetType"]
@@ -122,9 +123,7 @@ export function itemOf(event: AuditEvent): string {
 
 /** `ledgerRetentionDays` -> `ledger retention days`; `url` and `usd` stay in capitals. */
 export function fieldLabel(field: string): string {
-  return field
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .toLowerCase()
+  return camelToWords(field)
     .replace(/\b(url|usd|id)\b/g, (word) => word.toUpperCase())
     .replace(/\b(ids)\b/g, "IDs");
 }
