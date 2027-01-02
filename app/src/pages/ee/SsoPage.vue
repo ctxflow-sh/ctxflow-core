@@ -25,6 +25,7 @@ const router = useRouter();
 const { can, role, failed } = useOrgRole();
 const canManageLicense = useCanManageLicense();
 const now = useClientNow();
+const canConfigure = computed(() => can({ sso: ["configure"] }));
 
 /** The shell has not read the role yet. */
 const roleUnknown = computed(() => role.value === null && !failed.value);
@@ -75,12 +76,12 @@ const unlicensed = computed(
           <SsoDomains
             :domains="settings.data.value.domains"
             :now="now"
-            :can-configure="can({ sso: ['configure'] })"
+            :can-configure="canConfigure"
           />
           <SsoConnection
             :connection="settings.data.value.connection"
             :redirect-uri="settings.data.value.redirectUri"
-            :can-configure="can({ sso: ['configure'] })"
+            :can-configure="canConfigure"
           />
         </template>
       </QueryState>

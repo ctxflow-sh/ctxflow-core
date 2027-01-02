@@ -97,15 +97,15 @@ func (in ConnectionInput) clean() (ConnectionInput, error) {
 		return in, apierr.NewInvalid(issuerInvalid, fieldIssuer)
 	}
 	in.Issuer = issuer
-	if in.ClientID, err = cleanValue(in.ClientID, fieldClientID); err != nil {
+	in.ClientID = strings.TrimSpace(in.ClientID)
+	if err := checkValue(in.ClientID, fieldClientID); err != nil {
 		return in, err
 	}
 	if in.ClientSecret != nil {
-		secret, err := cleanValue(*in.ClientSecret, fieldClientSecret)
-		if err != nil {
+		// The secret is stored as it is typed: a space may be part of it.
+		if err := checkValue(*in.ClientSecret, fieldClientSecret); err != nil {
 			return in, err
 		}
-		in.ClientSecret = &secret
 	}
 	return in, nil
 }
@@ -123,7 +123,7 @@ func (s *Service) PutConnection(ctx context.Context, tenantID string, in Connect
 		}
 	}
 	// Outside a transaction: the provider may be slow.
-	document, err := oidcdiscovery.Fetch(ctx, in.Issuer, s.cfg.PrivateIDP)
+	document, err := oidcdiscovery.Fetch(ctx, in.Issuer, s.cfg.PrivateIDP, plainHTTPIssuer)
 	if err != nil {
 		s.logger.Info("sso discovery failed", "tenant", tenantID, "error", err.Error())
 		return SsoConnection{}, apierr.New(apierr.SSODiscoveryFailed, "")
@@ -237,12 +237,14 @@ func (s *Service) VerifyDomain(ctx context.Context, tenantID, raw string) (SsoDo
 		return SsoDomain{}, err
 	}
 	err = s.inTenant(ctx, tenantID, func(ctx context.Context, tx db.TenantTx) error {
-		verified, found, err := markVerified(ctx, tx, domain)
-		if err == nil && !found {
-			// Verified or deleted while DNS was asked.
-			verified, err = findDomain(ctx, tx, domain)
+		// Again, under the lock: another organization may have verified a parent or a subdomain while DNS was asked.
+		if err := lockDomainTree(ctx, tx, domain); err != nil {
+			return err
 		}
-		row = verified
+		if err := refuseTaken(ctx, tx, domain); err != nil {
+			return err
+		}
+		row, err = markVerified(ctx, tx, domain, row.VerificationToken)
 		return err
 	})
 	return row, err

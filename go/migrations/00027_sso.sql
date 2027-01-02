@@ -38,6 +38,8 @@ CREATE TABLE public.sso_domain (
     CONSTRAINT sso_domain_organization_fk FOREIGN KEY (tenant_id) REFERENCES public.organization(id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX sso_domain_verified_uq ON public.sso_domain USING btree (domain) WHERE (verified_at IS NOT NULL);
+
+GRANT SELECT, DELETE ON TABLE public.sso_connection, public.sso_domain TO ctxflow_purger;
 -- +goose StatementEnd
 
 -- +goose Down

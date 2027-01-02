@@ -57,17 +57,20 @@ const domainVerifiedElsewhere = `-- name: DomainVerifiedElsewhere :one
 SELECT EXISTS (
     SELECT 1
     FROM sso_domain
-    WHERE domain = $1 AND verified_at IS NOT NULL AND tenant_id <> $2
+    WHERE verified_at IS NOT NULL AND tenant_id <> $1
+        AND (domain = $2::text OR $2::text LIKE '%.' || domain OR domain LIKE '%.' || $2::text)
 )
 `
 
 type DomainVerifiedElsewhereParams struct {
-	Domain   string
 	TenantID string
+	Domain   string
 }
 
+// A verified domain covers its subdomains: another organization's domain, parent or child counts. A domain has only
+// letters, digits, hyphens and dots, so none is a LIKE wildcard.
 func (q *Queries) DomainVerifiedElsewhere(ctx context.Context, arg DomainVerifiedElsewhereParams) (bool, error) {
-	row := q.db.QueryRow(ctx, domainVerifiedElsewhere, arg.Domain, arg.TenantID)
+	row := q.db.QueryRow(ctx, domainVerifiedElsewhere, arg.TenantID, arg.Domain)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -182,7 +185,7 @@ const lockDomains = `-- name: LockDomains :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
 
-// Holds the other additions of the organization until the transaction ends, so that the count stays true.
+// Holds the other transactions that lock the same key until this one ends.
 func (q *Queries) LockDomains(ctx context.Context, key string) error {
 	_, err := q.db.Exec(ctx, lockDomains, key)
 	return err
@@ -275,18 +278,20 @@ func (q *Queries) UpsertConnection(ctx context.Context, arg UpsertConnectionPara
 const verifyDomain = `-- name: VerifyDomain :one
 UPDATE sso_domain
 SET verified_at = now()
-WHERE tenant_id = $1 AND domain = $2 AND verified_at IS NULL
+WHERE tenant_id = $1 AND domain = $2 AND verification_token = $3 AND verified_at IS NULL
 RETURNING tenant_id, domain, verification_token, verified_at, created_at
 `
 
 type VerifyDomainParams struct {
-	TenantID string
-	Domain   string
+	TenantID          string
+	Domain            string
+	VerificationToken string
 }
 
-// A domain that another organization verified is a unique violation.
+// Only the row whose token was found in DNS: one removed and added again has another token. A domain that another
+// organization verified is a unique violation.
 func (q *Queries) VerifyDomain(ctx context.Context, arg VerifyDomainParams) (SsoDomain, error) {
-	row := q.db.QueryRow(ctx, verifyDomain, arg.TenantID, arg.Domain)
+	row := q.db.QueryRow(ctx, verifyDomain, arg.TenantID, arg.Domain, arg.VerificationToken)
 	var i SsoDomain
 	err := row.Scan(
 		&i.TenantID,

@@ -35,7 +35,7 @@ FROM sso_domain
 WHERE tenant_id = @tenant_id AND domain = @domain;
 
 -- name: LockDomains :exec
--- Holds the other additions of the organization until the transaction ends, so that the count stays true.
+-- Holds the other transactions that lock the same key until this one ends.
 SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
 
 -- name: CountDomains :one
@@ -44,10 +44,13 @@ FROM sso_domain
 WHERE tenant_id = @tenant_id;
 
 -- name: DomainVerifiedElsewhere :one
+-- A verified domain covers its subdomains: another organization's domain, parent or child counts. A domain has only
+-- letters, digits, hyphens and dots, so none is a LIKE wildcard.
 SELECT EXISTS (
     SELECT 1
     FROM sso_domain
-    WHERE domain = @domain AND verified_at IS NOT NULL AND tenant_id <> @tenant_id
+    WHERE verified_at IS NOT NULL AND tenant_id <> @tenant_id
+        AND (domain = @domain::text OR @domain::text LIKE '%.' || domain OR domain LIKE '%.' || @domain::text)
 );
 
 -- name: InsertDomain :one
@@ -56,10 +59,11 @@ VALUES (@tenant_id, @domain, @verification_token)
 RETURNING *;
 
 -- name: VerifyDomain :one
--- A domain that another organization verified is a unique violation.
+-- Only the row whose token was found in DNS: one removed and added again has another token. A domain that another
+-- organization verified is a unique violation.
 UPDATE sso_domain
 SET verified_at = now()
-WHERE tenant_id = @tenant_id AND domain = @domain AND verified_at IS NULL
+WHERE tenant_id = @tenant_id AND domain = @domain AND verification_token = @verification_token AND verified_at IS NULL
 RETURNING *;
 
 -- name: DeleteDomain :execrows

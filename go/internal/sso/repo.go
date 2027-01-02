@@ -52,13 +52,22 @@ func findDomain(ctx context.Context, tx db.TenantTx, domain string) (SsoDomain, 
 	return lookup.Or(row, err, "get sso domain", apierr.NewNotFound(domainNotFoundMessage))
 }
 
-// verifiedElsewhere reports whether another organization has verified the domain.
+// verifiedElsewhere reports whether another organization has verified the domain, a parent of it or a subdomain.
 func verifiedElsewhere(ctx context.Context, tx db.TenantTx, domain string) (bool, error) {
 	taken, err := New(db.Q(tx)).DomainVerifiedElsewhere(ctx, DomainVerifiedElsewhereParams{TenantID: tx.TenantID(), Domain: domain})
 	if err != nil {
 		return false, fmt.Errorf("check sso domain: %w", err)
 	}
 	return taken, nil
+}
+
+// lockDomainTree holds, until the transaction ends, every other verification under the same last two labels, where all
+// parents and subdomains of a domain are: two organizations cannot both verify overlapping domains.
+func lockDomainTree(ctx context.Context, tx db.TenantTx, domain string) error {
+	if err := New(db.Q(tx)).LockDomains(ctx, "sso-domain-tree:"+lastLabels(domain)); err != nil {
+		return fmt.Errorf("lock sso domain tree: %w", err)
+	}
+	return nil
 }
 
 // createDomain adds a pending domain. It refuses one the organization has (CONFLICT) and a domain over the limit.
@@ -84,14 +93,14 @@ func createDomain(ctx context.Context, tx db.TenantTx, domain, token string) (Ss
 	return row, nil
 }
 
-// markVerified marks a pending domain verified; found is false when it is not pending any more. A domain that another
-// organization verified meanwhile is SSO_DOMAIN_TAKEN.
-func markVerified(ctx context.Context, tx db.TenantTx, domain string) (SsoDomain, bool, error) {
-	row, err := New(db.Q(tx)).VerifyDomain(ctx, VerifyDomainParams{TenantID: tx.TenantID(), Domain: domain})
+// markVerified marks verified the pending domain that still has the token; else SSO_DOMAIN_NOT_VERIFIED. A domain that
+// another organization verified is SSO_DOMAIN_TAKEN.
+func markVerified(ctx context.Context, tx db.TenantTx, domain, token string) (SsoDomain, error) {
+	row, err := New(db.Q(tx)).VerifyDomain(ctx, VerifyDomainParams{TenantID: tx.TenantID(), Domain: domain, VerificationToken: token})
 	if _, duplicate := db.UniqueViolation(err); duplicate {
-		return SsoDomain{}, false, apierr.New(apierr.SSODomainTaken, "")
+		return SsoDomain{}, apierr.New(apierr.SSODomainTaken, "")
 	}
-	return lookup.Found(row, err, "verify sso domain")
+	return lookup.Or(row, err, "verify sso domain", apierr.New(apierr.SSODomainNotVerified, ""))
 }
 
 // removeDomain deletes a domain; NOT_FOUND when the organization has no such domain.

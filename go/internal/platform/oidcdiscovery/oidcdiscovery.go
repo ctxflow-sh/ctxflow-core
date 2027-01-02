@@ -30,14 +30,20 @@ var ErrIssuer = errors.New("not an issuer URL")
 // allowHTTP) with a host and no credentials, query or fragment.
 func ParseIssuer(raw string, allowHTTP bool) (string, error) {
 	issuer := trimSlash(strings.TrimSpace(raw))
-	u, err := url.Parse(issuer)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(issuer, "?#") {
-		return "", ErrIssuer
-	}
-	if u.Scheme != "https" && (!allowHTTP || u.Scheme != "http") {
+	u, ok := parseWebURL(issuer, allowHTTP)
+	if !ok || u.User != nil || strings.ContainsAny(issuer, "?#") {
 		return "", ErrIssuer
 	}
 	return issuer, nil
+}
+
+// parseWebURL reads an absolute https URL with a host (http too with allowHTTP).
+func parseWebURL(raw string, allowHTTP bool) (*url.URL, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && (!allowHTTP || u.Scheme != "http")) {
+		return nil, false
+	}
+	return u, true
 }
 
 func trimSlash(issuer string) string { return strings.TrimRight(issuer, "/") }
@@ -50,20 +56,22 @@ type Metadata struct {
 	JWKSURI               string `json:"jwks_uri"`
 }
 
-// check refuses a document of another issuer or one that lacks an endpoint.
-func (m Metadata) check(issuer string) error {
+// check refuses a document of another issuer or one whose endpoints are not all https URLs (http too with allowHTTP).
+func (m Metadata) check(issuer string, allowHTTP bool) error {
 	if trimSlash(m.Issuer) != trimSlash(issuer) {
 		return errors.New("the document names another issuer")
 	}
-	if m.AuthorizationEndpoint == "" || m.TokenEndpoint == "" || m.JWKSURI == "" {
-		return errors.New("the document lacks an endpoint")
+	for _, endpoint := range []string{m.AuthorizationEndpoint, m.TokenEndpoint, m.JWKSURI} {
+		if _, ok := parseWebURL(endpoint, allowHTTP); !ok {
+			return errors.New("the document lacks an https endpoint")
+		}
 	}
 	return nil
 }
 
 // Fetch reads the document of issuer, which ParseIssuer accepted, and checks that it is the document of that issuer.
-// With allowPrivate the issuer may be on a private or loopback address.
-func Fetch(ctx context.Context, issuer string, allowPrivate bool) (Metadata, error) {
+// With allowPrivate the issuer may be on a private or loopback address; with allowHTTP its endpoints may be http URLs.
+func Fetch(ctx context.Context, issuer string, allowPrivate, allowHTTP bool) (Metadata, error) {
 	allow := egress.PublicEndpointAddr
 	if allowPrivate {
 		allow = egress.PublicOrPrivateAddr
@@ -87,5 +95,5 @@ func Fetch(ctx context.Context, issuer string, allowPrivate bool) (Metadata, err
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxBytes)).Decode(&document); err != nil {
 		return Metadata{}, fmt.Errorf("decode the discovery document: %w", err)
 	}
-	return document, document.check(issuer)
+	return document, document.check(issuer, allowHTTP)
 }

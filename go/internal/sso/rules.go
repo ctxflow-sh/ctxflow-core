@@ -82,6 +82,12 @@ func isLabel(label string) bool {
 	return strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") == ""
 }
 
+// lastLabels is the last two labels of a stored domain.
+func lastLabels(domain string) string {
+	labels := strings.Split(domain, ".")
+	return strings.Join(labels[max(len(labels)-2, 0):], ".")
+}
+
 // isPublicDomain reports whether domain belongs to a public mail provider.
 func isPublicDomain(domain string) bool {
 	return slices.ContainsFunc(publicDomains, func(public string) bool {
@@ -95,14 +101,13 @@ func txtName(domain string) string { return txtPrefix + domain }
 // txtValue is what the record must say.
 func txtValue(token string) string { return txtValuePrefix + token }
 
-// cleanValue trims a value of a connection and refuses an empty one or one with control characters.
-func cleanValue(value, field string) (string, error) {
-	value = strings.TrimSpace(value)
+// checkValue refuses an empty value of a connection and one with control characters.
+func checkValue(value, field string) error {
 	if value == "" {
-		return "", apierr.NewInvalid(valueRequired, field)
+		return apierr.NewInvalid(valueRequired, field)
 	}
 	if strings.ContainsFunc(value, unicode.IsControl) {
-		return "", apierr.NewInvalid(valueHasControl, field)
+		return apierr.NewInvalid(valueHasControl, field)
 	}
-	return value, nil
+	return nil
 }

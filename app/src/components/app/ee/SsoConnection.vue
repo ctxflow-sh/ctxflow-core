@@ -62,11 +62,26 @@ const put = useMutation(putSsoConnectionMutation());
 const remove = useMutation(deleteSsoConnectionMutation());
 const saving = computed(() => put.isPending.value);
 const locked = computed(() => saving.value || !props.canConfigure);
+/** A URL without surrounding spaces and final slashes. */
+function bare(url: string): string {
+  let text = url.trim();
+  while (text.endsWith("/")) text = text.slice(0, -1);
+  return text;
+}
+/** The stored secret is kept only for the issuer and client id it was saved with (a final slash aside). */
+const secretRequired = computed(() => {
+  const stored = props.connection;
+  return (
+    stored === null ||
+    bare(issuer.value) !== bare(stored.issuer) ||
+    clientId.value.trim() !== stored.clientId
+  );
+});
 const incomplete = computed(
   () =>
     issuer.value.trim() === "" ||
     clientId.value.trim() === "" ||
-    (props.connection === null && clientSecret.value.trim() === ""),
+    (secretRequired.value && clientSecret.value === ""),
 );
 
 const saved = ref(false);
@@ -195,9 +210,7 @@ function restoreFocus(event: Event): void {
       </SettingsRow>
       <SettingsRow
         label="Client secret"
-        :description="
-          connection === null ? undefined : 'Leave empty to keep it'
-        "
+        :description="secretRequired ? undefined : 'Leave empty to keep it'"
         for="sso-client-secret"
       >
         <Input
@@ -208,7 +221,7 @@ function restoreFocus(event: Event): void {
           class="font-mono"
           autocomplete="new-password"
           spellcheck="false"
-          :required="connection === null"
+          :required="secretRequired"
           :placeholder="
             connection?.clientSecretLast4
               ? `ends in ${connection.clientSecretLast4}`
