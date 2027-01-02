@@ -52,6 +52,7 @@ var (
 		"modelPrice":    {"read"},
 		"prompt":        {"read"},
 		"alertRule":     {"read"},
+		"sso":           {},
 	}
 	adminStatements = statements{
 		"organization":  {"update"},
@@ -66,6 +67,7 @@ var (
 		"modelPrice":    {"read", "configure"},
 		"prompt":        {"read", "create", "publish"},
 		"alertRule":     {"read", "silence", "configure"},
+		"sso":           {"read", "configure"},
 	}
 	ownerStatements = withResource(adminStatements, "organization", "update", "delete")
 	// A member reads everything, creates environments, manages API keys, annotates, runs evaluators, writes prompts

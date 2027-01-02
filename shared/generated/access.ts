@@ -16,6 +16,7 @@ const ADMIN_STATEMENTS = {
   project: ["create", "read", "update", "delete", "export", "erase"],
   prompt: ["read", "create", "publish"],
   score: ["read", "annotate", "configure"],
+  sso: ["read", "configure"],
 } as const;
 
 /** What each role allows: the actions per resource. */
@@ -38,6 +39,7 @@ export const ROLE_STATEMENTS = {
     project: ["read"],
     prompt: ["read", "create"],
     score: ["read", "annotate"],
+    sso: [],
   },
   viewer: {
     alertRule: ["read"],
@@ -52,5 +54,6 @@ export const ROLE_STATEMENTS = {
     project: ["read"],
     prompt: ["read"],
     score: ["read"],
+    sso: [],
   },
 } as const;

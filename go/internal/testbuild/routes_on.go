@@ -30,6 +30,7 @@ func Register(a *api.API, h Hooks) {
 	registerLimitRoute(a, h.Entitler)
 	registerOAuthRoutes(a, h)
 	registerAlertRoute(a, h.AlertReads)
+	registerTXTRoute(a, h.SetTXT)
 }
 
 // SlackOrigin is the origin that stands for https://hooks.slack.com (CTXFLOW_TEST_SLACK_ORIGIN), so that a test can

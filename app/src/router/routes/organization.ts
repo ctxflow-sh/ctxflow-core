@@ -1,6 +1,6 @@
 import type { RouteRecordRaw } from "vue-router";
 
-/** Landing, organization, members, account, notifications and license pages. */
+/** Landing, organization, single sign-on, members, account, notifications and license pages. */
 export const organizationRoutes: RouteRecordRaw[] = [
   {
     path: "/",
@@ -10,6 +10,11 @@ export const organizationRoutes: RouteRecordRaw[] = [
   {
     path: "/organization",
     component: () => import("@/pages/OrganizationPage.vue"),
+    meta: { layout: "default" },
+  },
+  {
+    path: "/organization/sso",
+    component: () => import("@/pages/ee/SsoPage.vue"),
     meta: { layout: "default" },
   },
   {

@@ -15,6 +15,9 @@ type FeatureDef struct {
 // applies to it.
 const FeatureSpansMetered = "spans_metered"
 
+// FeatureSSO is single sign-on with the identity provider of the organization.
+const FeatureSSO Feature = "sso"
+
 // alwaysFree are the surfaces that are free in every plan and can never be gated.
 var alwaysFree = []string{
 	"ingest",
@@ -44,6 +47,7 @@ func checkCatalog(defs []FeatureDef) error {
 // never before. Names only: the free plan never grants one.
 var baseFeatures = []FeatureDef{
 	{Name: FeatureSpansMetered, Label: "Metered span billing"},
+	{Name: string(FeatureSSO), Label: "Single sign-on"},
 }
 
 // init stops the process at start when the paid catalog holds an always-free feature.

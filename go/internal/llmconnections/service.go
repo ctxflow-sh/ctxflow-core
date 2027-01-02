@@ -132,7 +132,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		row, err = insert(ctx, tx, InsertConnectionParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, Provider: string(n.Provider),
-			BaseUrl: baseURL, SecretSealed: sealed, SecretLast4: lastCharacters(key), CreatedBy: &createdBy,
+			BaseUrl: baseURL, SecretSealed: sealed, SecretLast4: secretbox.Hint(key), CreatedBy: &createdBy,
 		})
 		return err
 	})
@@ -249,7 +249,7 @@ func apply(current LlmConnection, p Patch, sealed string) (UpdateConnectionParam
 		next.BaseUrl = *p.BaseURL
 	}
 	if p.APIKey != nil {
-		next.SecretSealed, next.SecretLast4 = sealed, lastCharacters(*p.APIKey)
+		next.SecretSealed, next.SecretLast4 = sealed, secretbox.Hint(*p.APIKey)
 	}
 	if next.BaseUrl != current.BaseUrl && p.APIKey == nil && current.SecretSealed != "" {
 		return next, apierr.NewInvalid(keyAgainRequired, fieldAPIKey)

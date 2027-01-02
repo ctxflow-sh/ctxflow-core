@@ -10,3 +10,8 @@ import (
 type Entitler interface {
 	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
 }
+
+// TXTResolver reads the TXT records of a DNS name.
+type TXTResolver interface {
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+}
