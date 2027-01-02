@@ -37,6 +37,22 @@ func newGCM(secret string) (cipher.AEAD, error) {
 	return gcm, nil
 }
 
+const (
+	// hintCharacters is how much of the end of a secret may be stored in clear and shown.
+	hintCharacters = 4
+	// minHinted keeps the shown characters a small part of the secret: a shorter secret shows none.
+	minHinted = 12
+)
+
+// Hint is what of a secret may be shown: its last characters, or nothing for a short one.
+func Hint(secret string) string {
+	runes := []rune(secret)
+	if len(runes) < minHinted {
+		return ""
+	}
+	return string(runes[len(runes)-hintCharacters:])
+}
+
 // Encrypt seals value with a key derived from secret.
 func Encrypt(value, secret string) (string, error) {
 	gcm, err := newGCM(secret)

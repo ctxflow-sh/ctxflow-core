@@ -23,10 +23,6 @@ const (
 const (
 	// maxNameLength is the longest connection name, in characters.
 	maxNameLength = 80
-	// shownKeyCharacters is how much of the end of a key is stored in clear and shown.
-	shownKeyCharacters = 4
-	// minKeyToShow keeps the shown characters a small part of the key: a shorter key shows none.
-	minKeyToShow = 12
 )
 
 // The messages of the errors of the connections.
@@ -64,15 +60,6 @@ func cleanKey(key string) (string, error) {
 // cleanBaseURL is the stored form of a base URL.
 func cleanBaseURL(baseURL string) string {
 	return strings.TrimRight(strings.TrimSpace(baseURL), "/")
-}
-
-// lastCharacters is what of a key may be shown.
-func lastCharacters(key string) string {
-	runes := []rune(key)
-	if len(runes) < minKeyToShow {
-		return ""
-	}
-	return string(runes[len(runes)-shownKeyCharacters:])
 }
 
 // checkShape refuses a base URL or a missing key that the provider does not allow.
