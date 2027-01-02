@@ -100,23 +100,23 @@ test("AC-7: an admin changes a role, finds it in the audit log by who, and opens
 
   const [actor] = await admin<{ id: string }[]>`
     select id from "user" where email = ${adminEmail}`;
+  if (actor === undefined) throw new Error("the admin has no user row");
   await page.getByTestId("audit-filter-who").click();
-  // The spec gives no id to the options: each person is listed by their email.
-  await page.getByRole("option", { name: adminEmail }).click();
+  await page.getByTestId(`audit-filter-who-${actor.id}`).click();
   await expect(page.getByTestId(`audit-row-${otherRow}`)).toHaveCount(0);
   await expect(changed).toBeVisible();
-  await expect
-    .poll(() => new URL(page.url()).search)
-    .toContain(actor?.id ?? "no actor");
+  await expect.poll(() => new URL(page.url()).search).toContain(actor.id);
 
-  await changed.getByText(memberEmail).click();
+  await changed.click();
   const detail = page.getByTestId("audit-detail");
   await expect(detail).toContainText("member.role_updated");
   await expect(detail).toContainText(adminEmail);
-  // Field, Before, After.
-  await expect(
-    detail.getByRole("row", { name: /role\s+member\s+admin/ }),
-  ).toBeVisible();
+  await expect(detail.getByTestId("audit-field-role-before")).toHaveText(
+    "member",
+  );
+  await expect(detail.getByTestId("audit-field-role-after")).toHaveText(
+    "admin",
+  );
 });
 
 test("AC-5, AC-7: without audit_log the page shows the feature gate and no row", async ({
