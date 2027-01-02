@@ -140,7 +140,8 @@ func (f *FakeOIDC) Rejections() []string {
 func (f *FakeOIDC) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	redirect, err := url.Parse(q.Get("redirect_uri"))
-	if err != nil || !redirect.IsAbs() {
+	// The application under test runs on loopback: the fake sends a code nowhere else.
+	if err != nil || redirect.Hostname() != "127.0.0.1" {
 		http.Error(w, "invalid redirect_uri", http.StatusBadRequest)
 		return
 	}
@@ -157,8 +158,8 @@ func (f *FakeOIDC) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Unlock()
 	redirect.RawQuery = back.Encode()
-	// The fake sends the browser wherever the client under test asked, which is what the tests observe.
-	http.Redirect(w, r, redirect.String(), http.StatusFound) //nolint:gosec // G710: a fake provider on loopback
+	w.Header().Set("Location", redirect.String())
+	w.WriteHeader(http.StatusFound)
 }
 
 // token exchanges a code once, for the client and the redirect_uri of its authorization request, against the verifier
