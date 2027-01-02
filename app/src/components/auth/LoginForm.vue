@@ -31,12 +31,17 @@ type LoginErrorCode =
   | "signup_closed"
   | "no_account"
   | "invalid_credentials"
-  | "load_failed";
+  | "load_failed"
+  | "sso_failed"
+  | "sso_email_not_covered"
+  | "sso_not_available";
 
 const props = withDefaults(
   defineProps<{
     googleEnabled?: boolean;
     githubEnabled?: boolean;
+    /** "Continue with SSO", which takes the work email of the email field. */
+    ssoEnabled?: boolean;
     /** Email and password fields, with "Sign in". */
     passwordEnabled?: boolean;
     /** "Forgot password?" is offered only when the instance can mail a reset link. */
@@ -71,6 +76,7 @@ const props = withDefaults(
   {
     googleEnabled: false,
     githubEnabled: false,
+    ssoEnabled: false,
     passwordEnabled: false,
     passwordResetEnabled: false,
     magicLinkEnabled: false,
@@ -95,6 +101,7 @@ const accepted = defineModel<boolean>("accepted", { default: false });
 const emit = defineEmits<{
   google: [];
   github: [];
+  sso: [email: string];
   magicLink: [email: string];
   password: [email: string, password: string];
 }>();
@@ -117,17 +124,24 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
     "Sign-up is closed on this instance. Ask an administrator to invite you.",
   no_account: "No account for that email.",
   invalid_credentials: "Email or password is not correct.",
+  sso_failed:
+    "Your identity provider did not sign you in. Try again or contact your administrator.",
+  sso_email_not_covered:
+    "This email is not covered by your organization's single sign-on.",
+  sso_not_available: "Single sign-on is not set up for this email domain.",
 };
 
 const email = ref(props.fixedEmail ?? props.prefillEmail ?? "");
-const hasSocial = computed(() => props.googleEnabled || props.githubEnabled);
+const hasSocial = computed(
+  () => props.googleEnabled || props.githubEnabled || props.ssoEnabled,
+);
 /** Whether the page has anything to sign in with. */
 const hasMethod = computed(
   () => hasSocial.value || props.magicLinkEnabled || props.passwordEnabled,
 );
-/** The email field is there for the password form and for the email link. */
+/** The email field is there for the password form, the email link and single sign-on. */
 const hasEmailForm = computed(
-  () => props.passwordEnabled || props.magicLinkEnabled,
+  () => props.passwordEnabled || props.magicLinkEnabled || props.ssoEnabled,
 );
 const errorMessage = computed(() => {
   if (props.error === undefined) return undefined;
@@ -144,6 +158,8 @@ const canSend = computed(() => email.value.trim() !== "" && !props.pending);
 /** Shown after a submit with an invalid email; cleared when the user types again. */
 const emailInvalid = ref(false);
 const EMAIL_ERROR_ID = "login-email-error";
+/** What to say instead of the usual check of the address. */
+const emailHint = ref<string>();
 watch(email, () => (emailInvalid.value = false));
 
 const password = ref("");
@@ -180,9 +196,10 @@ const { termsWarning, ensureTerms } = useTermsCheck(
   TERMS_ID,
 );
 
-/** True when the email is valid; otherwise shows the inline error and focuses the field. */
-function ensureEmail(): boolean {
+/** True when the email is valid; otherwise shows the inline error (or `hint`) and focuses the field. */
+function ensureEmail(hint?: string): boolean {
   if (emailError(email.value.trim()) === null) return true;
+  emailHint.value = hint;
   emailInvalid.value = true;
   document.getElementById(EMAIL_ID)?.focus();
   return false;
@@ -200,9 +217,17 @@ function social(provider: "google" | "github"): void {
   else emit("github");
 }
 
+/** Single sign-on goes by the domain of the work email. */
+function signInWithSso(): void {
+  if (ensureEmail("Enter your work email to continue with SSO.")) {
+    emit("sso", email.value.trim());
+  }
+}
+
 function submit(): void {
   if (!props.passwordEnabled) {
-    sendLink();
+    if (props.magicLinkEnabled) sendLink();
+    else signInWithSso();
     return;
   }
   if (!canSend.value || !ensureEmail()) return;
@@ -254,9 +279,11 @@ function submit(): void {
         verb="Continue"
         :google-enabled="googleEnabled"
         :github-enabled="githubEnabled"
+        :sso-enabled="ssoEnabled"
         :disabled="pending"
         @google="social('google')"
         @github="social('github')"
+        @sso="signInWithSso"
       />
       <TermsCheckbox
         v-if="termsRequired && !hasEmailForm"
@@ -332,7 +359,7 @@ function submit(): void {
           class="text-sm text-destructive"
           data-testid="login-email-error"
         >
-          {{ emailError(email.trim()) }}
+          {{ emailHint ?? emailError(email.trim()) }}
         </p>
         <template v-if="passwordEnabled">
           <Label :for="PASSWORD_ID" class="sr-only">Password</Label>

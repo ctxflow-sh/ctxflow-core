@@ -2719,6 +2719,7 @@ export type AuthProvidersBody = {
     setupAdminConfigured: boolean;
     setupOpen: boolean;
     signupOpen: boolean;
+    sso: boolean;
 };
 
 export type AuthRequestPasswordResetBody = {
@@ -3544,6 +3545,20 @@ export type InstanceUsageBody = {
     resetsAt: string;
     spans: number;
     warnAt: number | null;
+};
+
+export type InvalidCallbackUrlError = {
+    code: 'INVALID_CALLBACK_URL';
+    defined: true;
+    message: string;
+    status: 403;
+};
+
+export type InvalidErrorCallbackUrlError = {
+    code: 'INVALID_ERROR_CALLBACK_URL';
+    defined: true;
+    message: string;
+    status: 403;
 };
 
 export type ItemsOutputBody = {
@@ -4553,10 +4568,27 @@ export type SsoDomainTakenError = {
     status: 409;
 };
 
+export type SsoNotAvailableError = {
+    code: 'SSO_NOT_AVAILABLE';
+    defined: true;
+    message: string;
+    status: 400;
+};
+
 export type SsoSettingsBody = {
     connection: SsoConnectionBody | null;
     domains: Array<SsoDomainBody>;
     redirectUri: string;
+};
+
+export type SsoSignInBody = {
+    callbackURL: string;
+    email: string;
+    errorCallbackURL?: string;
+};
+
+export type SsoSignInUrlBody = {
+    url: string;
 };
 
 export type TakenOutputBody = {
@@ -5712,6 +5744,28 @@ export type SignInWithProviderResponses = {
 };
 
 export type SignInWithProviderResponse = SignInWithProviderResponses[keyof SignInWithProviderResponses];
+
+export type SignInWithSsoData = {
+    body: SsoSignInBody;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-in/sso';
+};
+
+export type SignInWithSsoErrors = {
+    400: SsoNotAvailableError | ValidationError | UndefinedError;
+    403: InvalidCallbackUrlError | InvalidErrorCallbackUrlError | LicenseRequiredError | UndefinedError;
+    422: SsoDiscoveryFailedError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+};
+
+export type SignInWithSsoError = SignInWithSsoErrors[keyof SignInWithSsoErrors];
+
+export type SignInWithSsoResponses = {
+    200: SsoSignInUrlBody;
+};
+
+export type SignInWithSsoResponse = SignInWithSsoResponses[keyof SignInWithSsoResponses];
 
 export type SignOutData = {
     body?: never;

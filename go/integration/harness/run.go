@@ -26,6 +26,8 @@ var (
 	appURL string
 	// testBinary is the built `ctxflow` binary.
 	testBinary string
+	// ownerURL is the URL of the owner role (it migrates) on the package's own database.
+	ownerURL string
 
 	adminPool *pgxpool.Pool
 )
@@ -72,6 +74,7 @@ func Run(m *testing.M) int {
 		return 1
 	}
 	AdminURL, appURL, testBinary = onDatabase(st.AdminURL, pkgDB), onDatabase(st.AppURL, pkgDB), st.Bin
+	ownerURL = onDatabase(st.OwnerURL, pkgDB)
 	if spaDir, err = writeSPAPlaceholder(); err != nil {
 		fmt.Fprintln(os.Stderr, "integration setup:", err)
 		return 1

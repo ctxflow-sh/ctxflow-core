@@ -12947,6 +12947,9 @@
           },
           "signupOpen": {
             "type": "boolean"
+          },
+          "sso": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -12957,6 +12960,7 @@
           "mail",
           "google",
           "github",
+          "sso",
           "passwordReset",
           "signupOpen",
           "passwordSignup",
@@ -16528,6 +16532,60 @@
           "warnAt",
           "resetsAt",
           "exports"
+        ],
+        "type": "object"
+      },
+      "InvalidCallbackUrlError": {
+        "properties": {
+          "code": {
+            "const": "INVALID_CALLBACK_URL",
+            "type": "string"
+          },
+          "defined": {
+            "const": true,
+            "type": "boolean"
+          },
+          "message": {
+            "default": "Invalid callbackURL",
+            "type": "string"
+          },
+          "status": {
+            "const": 403,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined",
+          "code",
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
+      "InvalidErrorCallbackUrlError": {
+        "properties": {
+          "code": {
+            "const": "INVALID_ERROR_CALLBACK_URL",
+            "type": "string"
+          },
+          "defined": {
+            "const": true,
+            "type": "boolean"
+          },
+          "message": {
+            "default": "Invalid errorCallbackURL",
+            "type": "string"
+          },
+          "status": {
+            "const": 403,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined",
+          "code",
+          "status",
+          "message"
         ],
         "type": "object"
       },
@@ -21010,6 +21068,33 @@
         ],
         "type": "object"
       },
+      "SsoNotAvailableError": {
+        "properties": {
+          "code": {
+            "const": "SSO_NOT_AVAILABLE",
+            "type": "string"
+          },
+          "defined": {
+            "const": true,
+            "type": "boolean"
+          },
+          "message": {
+            "default": "Single sign-on is not set up for this email domain",
+            "type": "string"
+          },
+          "status": {
+            "const": 400,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined",
+          "code",
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
       "SsoSettingsBody": {
         "properties": {
           "connection": {
@@ -21037,6 +21122,40 @@
           "redirectUri",
           "connection",
           "domains"
+        ],
+        "type": "object"
+      },
+      "SsoSignInBody": {
+        "properties": {
+          "callbackURL": {
+            "description": "Where to go once signed in: a path or an address of the app.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 254,
+            "type": "string"
+          },
+          "errorCallbackURL": {
+            "description": "Where to go with ?error= when the sign-in fails; /login without it.",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "callbackURL"
+        ],
+        "type": "object"
+      },
+      "SsoSignInURLBody": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -26227,6 +26346,133 @@
         ],
         "x-audience": "internal",
         "x-errors": [
+          "VALIDATION"
+        ],
+        "x-guard": "none",
+        "x-status": "done"
+      }
+    },
+    "/auth/sign-in/sso": {
+      "post": {
+        "operationId": "signInWithSso",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoSignInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoSignInURLBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SsoNotAvailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidCallbackUrlError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidErrorCallbackUrlError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LicenseRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SsoDiscoveryFailedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "422"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          }
+        },
+        "summary": "Start a sign-in with the identity provider of the organization",
+        "tags": [
+          "Account"
+        ],
+        "x-audience": "internal",
+        "x-errors": [
+          "INVALID_CALLBACK_URL",
+          "INVALID_ERROR_CALLBACK_URL",
+          "LICENSE_REQUIRED",
+          "RATE_LIMITED",
+          "SSO_DISCOVERY_FAILED",
+          "SSO_NOT_AVAILABLE",
           "VALIDATION"
         ],
         "x-guard": "none",

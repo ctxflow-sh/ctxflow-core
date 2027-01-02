@@ -21,6 +21,18 @@ func FeatureRoute(a *api.API, feature Feature, path string) {}
 // FeatureOperation is the wrapper that enterprise code registers its paid operations with.
 func FeatureOperation(a *api.API, feature Feature, id string) {}
 
+// FeatureSignIn is the wrapper of the paid routes without a session.
+func FeatureSignIn(a *api.API, feature Feature, path string) {}
+
+// Organization is what the core hands to a sign-in.
+type Organization struct{ id string }
+
+// OrganizationOf builds an organization: core only.
+func OrganizationOf(id string) Organization { return Organization{id: id} }
+
+// ID is the id of the organization: core only.
+func (o Organization) ID() string { return o.id }
+
 // VerifyCert is a function of the license package that the wrapper does not expose.
 func VerifyCert() {}
 

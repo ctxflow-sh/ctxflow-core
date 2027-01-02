@@ -69,3 +69,31 @@ RETURNING *;
 -- name: DeleteDomain :execrows
 DELETE FROM sso_domain
 WHERE tenant_id = @tenant_id AND domain = @domain;
+
+-- name: OrganizationOfDomains :one
+-- The organization, not deleted, that verified the most specific of the domains. It runs before a tenant is known.
+SELECT tenant_id
+FROM sso_domain
+WHERE verified_at IS NOT NULL AND domain = ANY (@domains::text[]) AND NOT ctxflow_organization_deleted(tenant_id)
+ORDER BY length(domain) DESC
+LIMIT 1;
+
+-- name: OrganizationCovers :one
+-- Whether the organization verified one of the domains.
+SELECT EXISTS (
+    SELECT 1
+    FROM sso_domain
+    WHERE tenant_id = @tenant_id AND verified_at IS NOT NULL AND domain = ANY (@domains::text[])
+);
+
+-- name: AnyVerifiedDomain :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sso_domain
+    WHERE verified_at IS NOT NULL AND NOT ctxflow_organization_deleted(tenant_id)
+);
+
+-- name: OrganizationLive :one
+SELECT (NOT ctxflow_organization_deleted(id))::boolean AS live
+FROM organization
+WHERE id = @id;

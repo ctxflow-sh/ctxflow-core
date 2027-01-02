@@ -12,5 +12,7 @@ func allowed(a *api.API, g license.Gate, p license.TenantPrincipal) {
 	license.FeatureRoute(a, license.TestFeature, "/paid")
 	license.FeatureOperation(a, license.TestFeature, "op")
 	license.FeatureOperation(a, license.OtherFeature, "op")
+	license.FeatureSignIn(a, license.TestFeature, "/sign-in")
+	var _ license.Organization
 	_, _ = g, p
 }

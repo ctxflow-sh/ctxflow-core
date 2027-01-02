@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/weburl"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -124,7 +126,7 @@ func missing(field string) *FailureError {
 // untrusted refuses callback URLs that do not belong to the app.
 func (rt *routes) untrusted(urls map[string]string) *FailureError {
 	for _, name := range []string{"callbackURL", "newUserCallbackURL", "errorCallbackURL"} {
-		if u := urls[name]; u != "" && !TrustedURL(u, rt.cfg.BaseURL) {
+		if u := urls[name]; u != "" && !weburl.Local(u, rt.cfg.BaseURL) {
 			return failure(http.StatusForbidden, "INVALID_"+map[string]string{
 				"callbackURL": "CALLBACK_URL", "newUserCallbackURL": "NEW_USER_CALLBACK_URL", "errorCallbackURL": "ERROR_CALLBACK_URL",
 			}[name], "Invalid "+name)

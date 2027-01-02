@@ -37,6 +37,8 @@ type Config struct {
 	BaseURL string
 	// PrivateIDP lets an identity provider be on a private or loopback address.
 	PrivateIDP bool
+	// TrustedIPHeader names the header that carries the client address, which a session records.
+	TrustedIPHeader string
 }
 
 // Service holds the use cases of the single sign-on configuration.

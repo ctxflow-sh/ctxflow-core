@@ -149,12 +149,13 @@ VALUES (@id, @account_id, @provider_id, @user_id, @access_token, @refresh_token,
 UPDATE account SET password = @password, updated_at = @now WHERE id = @id;
 
 -- name: InsertSession :one
--- A new session that starts in the oldest live organization of the user, if any.
+-- A new session that starts in the organization given, else in the oldest live one of the user, if any.
 INSERT INTO session (id, expires_at, token, created_at, updated_at, ip_address, user_agent, user_id, active_organization_id)
 VALUES (@id, @expires_at, @token, @now, @now, @ip_address, @user_agent, @user_id,
-        (SELECT m.organization_id FROM member m
-         WHERE m.user_id = @user_id AND NOT ctxflow_organization_deleted(m.organization_id)
-         ORDER BY m.created_at ASC LIMIT 1))
+        COALESCE(sqlc.narg('organization_id')::text,
+                 (SELECT m.organization_id FROM member m
+                  WHERE m.user_id = @user_id AND NOT ctxflow_organization_deleted(m.organization_id)
+                  ORDER BY m.created_at ASC LIMIT 1)))
 RETURNING id, active_organization_id;
 
 -- name: DeleteSessionsOfUser :exec
@@ -236,3 +237,7 @@ FROM member m
 JOIN organization o ON o.id = m.organization_id
 WHERE m.user_id = @user_id AND NOT ctxflow_organization_deleted(o.id)
 ORDER BY o.name;
+
+-- name: LockSignInEmail :exec
+-- Holds the other sign-ins of this email with an organization's identity provider until the transaction ends.
+SELECT pg_advisory_xact_lock(hashtextextended('sign-in:' || @email::text, 0));

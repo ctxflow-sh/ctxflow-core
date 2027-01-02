@@ -1,5 +1,5 @@
 // Package sso is the single sign-on of an organization: its OpenID Connect connection and the email domains it has
-// proved to own. The configuration API is enterprise code.
+// proved to own. The configuration API and the sign-in are enterprise code.
 package sso
 
 import (

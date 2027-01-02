@@ -31,7 +31,10 @@ func asValues(j *jobs.Runner) {
 
 // Any other identifier of license or limits is a read of entitlements.
 func reads() {
-	_ = license.StateOf    // want `enterprise code does not read entitlements \(StateOf\)`
+	_ = license.StateOf        // want `enterprise code does not read entitlements \(StateOf\)`
+	_ = license.OrganizationOf // want `enterprise code does not read entitlements \(OrganizationOf\)`
+	var org license.Organization
+	_ = org.ID()           // want `enterprise code does not read entitlements \(ID\)`
 	_ = license.VerifyCert // want `enterprise code does not read entitlements \(VerifyCert\)`
 	_ = limits.Max("x")    // want `enterprise code does not read entitlements \(Max\)`
 }
