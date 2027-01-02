@@ -20371,10 +20371,6 @@
           "issuer": {
             "type": "string"
           },
-          "redirectUri": {
-            "description": "Callback URL to register in the identity provider.",
-            "type": "string"
-          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -20386,7 +20382,6 @@
           "clientSecretLast4",
           "defaultRole",
           "enabled",
-          "redirectUri",
           "createdAt",
           "updatedAt"
         ],
@@ -20592,9 +20587,14 @@
               "$ref": "#/components/schemas/SsoDomainBody"
             },
             "type": "array"
+          },
+          "redirectUri": {
+            "description": "Callback URL to register in the identity provider.",
+            "type": "string"
           }
         },
         "required": [
+          "redirectUri",
           "connection",
           "domains"
         ],

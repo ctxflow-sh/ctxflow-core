@@ -19,7 +19,7 @@ const SSO_MESSAGES: Readonly<Record<SsoErrorCode, string>> = {
   SSO_DISCOVERY_FAILED:
     "We could not read the OpenID configuration at this URL. Check the issuer URL, or ask your instance operator to allow a private identity provider.",
   SSO_DOMAIN_NOT_ALLOWED:
-    "Public email domains such as gmail.com can't be used.",
+    "Use your organization's own domain, such as example.com. Public email domains such as gmail.com can't be used.",
   SSO_DOMAIN_TAKEN: "Another organization already verified this domain.",
   SSO_DOMAIN_NOT_VERIFIED:
     "The TXT record was not found yet. DNS changes can take a few minutes.",

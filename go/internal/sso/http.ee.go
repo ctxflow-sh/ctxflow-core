@@ -21,7 +21,6 @@ type ConnectionBody struct {
 	ClientSecretLast4 string `json:"clientSecretLast4" doc:"Last four characters of the client secret; empty for a short one."`
 	DefaultRole       string `json:"defaultRole" enum:"member,viewer"`
 	Enabled           bool   `json:"enabled"`
-	RedirectURI       string `json:"redirectUri" doc:"Callback URL to register in the identity provider."`
 	CreatedAt         string `json:"createdAt" format:"date-time"`
 	UpdatedAt         string `json:"updatedAt" format:"date-time"`
 }
@@ -38,8 +37,9 @@ type DomainBody struct {
 
 // SettingsBody is the single sign-on configuration of an organization.
 type SettingsBody struct {
-	Connection api.Nullable[ConnectionBody] `json:"connection"`
-	Domains    []DomainBody                 `json:"domains" nullable:"false"`
+	RedirectURI string                       `json:"redirectUri" doc:"Callback URL to register in the identity provider."`
+	Connection  api.Nullable[ConnectionBody] `json:"connection"`
+	Domains     []DomainBody                 `json:"domains" nullable:"false"`
 }
 
 // ConnectionInputBody is the body of the save route.
@@ -101,10 +101,10 @@ func Register(a *api.API, gate license.Gate, s *Service) {
 	registerDomains(a, gate, s)
 }
 
-func (s *Service) connectionBody(c SsoConnection) ConnectionBody {
+func connectionBody(c SsoConnection) ConnectionBody {
 	return ConnectionBody{
 		Issuer: c.Issuer, ClientID: c.ClientID, ClientSecretLast4: c.ClientSecretLast4, DefaultRole: c.DefaultRole,
-		Enabled: c.Enabled, RedirectURI: s.RedirectURI(), CreatedAt: wire.ISO(c.CreatedAt), UpdatedAt: wire.ISO(c.UpdatedAt),
+		Enabled: c.Enabled, CreatedAt: wire.ISO(c.CreatedAt), UpdatedAt: wire.ISO(c.UpdatedAt),
 	}
 }
 
@@ -126,9 +126,9 @@ func registerConnection(a *api.API, gate license.Gate, s *Service) {
 			if err != nil {
 				return nil, err
 			}
-			out := &settingsOutput{Body: SettingsBody{Domains: slicesx.Map(settings.Domains, domainBody)}}
+			out := &settingsOutput{Body: SettingsBody{RedirectURI: s.RedirectURI(), Domains: slicesx.Map(settings.Domains, domainBody)}}
 			if settings.Connection != nil {
-				out.Body.Connection = api.Some(s.connectionBody(*settings.Connection))
+				out.Body.Connection = api.Some(connectionBody(*settings.Connection))
 			}
 			return out, nil
 		})
@@ -142,7 +142,7 @@ func registerConnection(a *api.API, gate license.Gate, s *Service) {
 			if err != nil {
 				return nil, err
 			}
-			return &connectionOutput{Body: s.connectionBody(row)}, nil
+			return &connectionOutput{Body: connectionBody(row)}, nil
 		})
 	paid(a, gate, removal("deleteSsoConnection", connectionPath, "Delete the single sign-on connection"), "configure",
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*emptyOutput, error) {

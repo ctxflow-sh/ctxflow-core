@@ -4425,7 +4425,6 @@ export type SsoConnectionBody = {
     defaultRole: 'member' | 'viewer';
     enabled: boolean;
     issuer: string;
-    redirectUri: string;
     updatedAt: string;
 };
 
@@ -4476,6 +4475,7 @@ export type SsoDomainTakenError = {
 export type SsoSettingsBody = {
     connection: SsoConnectionBody | null;
     domains: Array<SsoDomainBody>;
+    redirectUri: string;
 };
 
 export type TakenOutputBody = {

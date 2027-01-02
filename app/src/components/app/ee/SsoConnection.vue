@@ -4,7 +4,7 @@
  * The OIDC connection of the organization. The client secret is typed and sent, and never comes back: an empty field
  * keeps the stored one.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";
 import CopyId from "@/components/app/CopyId.vue";
@@ -23,7 +23,6 @@ import SettingsRow from "@/components/views/SettingsRow.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { ssoErrorMessage } from "@/lib/ee/sso-errors";
 import { errorEnvelopeCode } from "@/lib/errors";
-import { authProvidersQueryOptions } from "@/lib/query-client";
 import {
   deleteSsoConnectionMutation,
   getSsoSettingsQueryKey,
@@ -33,20 +32,14 @@ import type { SsoConnectionBody } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   connection: SsoConnectionBody | null;
+  /** The callback URL to register in the identity provider. */
+  redirectUri: string;
   canConfigure: boolean;
 }>();
 
 const queryClient = useQueryClient();
 const reload = () =>
   queryClient.invalidateQueries({ queryKey: getSsoSettingsQueryKey() });
-
-const { data: providers } = useQuery(authProvidersQueryOptions());
-/** A connection carries its redirect URI; before the first save it follows from the address of the instance. */
-const redirectUri = computed(() => {
-  if (props.connection !== null) return props.connection.redirectUri;
-  const base = providers.value?.baseUrl;
-  return base === undefined ? null : `${base}/api/auth/sso/callback`;
-});
 
 const issuer = ref("");
 const clientId = ref("");
@@ -153,7 +146,6 @@ function restoreFocus(event: Event): void {
           data-testid="sso-redirect-uri"
         >
           <CopyId
-            v-if="redirectUri !== null"
             :value="redirectUri"
             label="redirect URI"
             testid="sso-redirect-uri"

@@ -4772,7 +4772,6 @@ export const zSsoConnectionBody = z.object({
     defaultRole: z.enum(['member', 'viewer']),
     enabled: z.boolean(),
     issuer: z.string(),
-    redirectUri: z.string(),
     updatedAt: z.iso.datetime()
 });
 
@@ -4822,7 +4821,8 @@ export const zSsoDomainTakenError = z.object({
 
 export const zSsoSettingsBody = z.object({
     connection: zSsoConnectionBody.nullable(),
-    domains: z.array(zSsoDomainBody)
+    domains: z.array(zSsoDomainBody),
+    redirectUri: z.string()
 });
 
 export const zTakenOutputBody = z.object({

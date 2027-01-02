@@ -79,6 +79,7 @@ const unlicensed = computed(
           />
           <SsoConnection
             :connection="settings.data.value.connection"
+            :redirect-uri="settings.data.value.redirectUri"
             :can-configure="can({ sso: ['configure'] })"
           />
         </template>
