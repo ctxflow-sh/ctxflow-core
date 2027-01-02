@@ -1,3 +1,5 @@
+import { camelToWords } from "@/lib/words";
+
 /** A failed API call: the error envelope the server answers with (`{ defined, code, status, message, data? }`). */
 export class ApiError extends Error {
   readonly code: string;
@@ -73,9 +75,7 @@ function capitalize(text: string): string {
 /** `ledgerRetentionDays` -> `Ledger retention days`; `["tags", 0, "k"]` -> `Tags item 1 k`. */
 function fieldLabel(path: Issue["path"]): string {
   const words = path.map((segment) =>
-    typeof segment === "number"
-      ? `item ${segment + 1}`
-      : segment.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase(),
+    typeof segment === "number" ? `item ${segment + 1}` : camelToWords(segment),
   );
   return capitalize(words.join(" "));
 }
@@ -89,9 +89,7 @@ function issueText(issue: Issue): string {
 
 /** Lowercase words of a text, split on camelCase, `_`, `-`, spaces and any other separator. */
 function splitWords(text: string): string[] {
-  return text
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .toLowerCase()
+  return camelToWords(text)
     .split(/[^a-z0-9]+/)
     .filter((word) => word !== "");
 }

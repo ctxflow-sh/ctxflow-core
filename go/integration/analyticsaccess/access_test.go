@@ -42,6 +42,8 @@ var notRead = []string{
 	"listApiKeys", "listServiceKeys", "listPersonalTokens", "getOAuthConsentClient", "listOAuthConsents",
 	// notification centre: session only, owned by the notifications block
 	"listNotifications", "getNotificationSummary",
+	// audit log: session only, owner and admin, owned by the audit block
+	"listAuditEvents",
 	// a pipeline item path needs an item of a run
 	"getPipelineRunItemPath",
 	// organization and session routes

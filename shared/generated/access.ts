@@ -6,6 +6,7 @@ export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
 const ADMIN_STATEMENTS = {
   alertRule: ["read", "silence", "configure"],
   apiKey: ["create", "read", "revoke"],
+  auditLog: ["read"],
   environment: ["create", "read", "update", "delete"],
   evaluator: ["read", "run", "configure"],
   invitation: ["create", "cancel"],
@@ -28,6 +29,7 @@ export const ROLE_STATEMENTS = {
   member: {
     alertRule: ["read", "silence"],
     apiKey: ["create", "read", "revoke"],
+    auditLog: [],
     environment: ["create", "read"],
     evaluator: ["read", "run"],
     invitation: [],
@@ -42,6 +44,7 @@ export const ROLE_STATEMENTS = {
   viewer: {
     alertRule: ["read"],
     apiKey: ["read"],
+    auditLog: [],
     environment: ["read"],
     evaluator: ["read"],
     invitation: [],

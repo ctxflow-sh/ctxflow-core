@@ -13,6 +13,7 @@ func UseSchema(schema string) {
 	Account = Account.FromSchema(schema)
 	APIKey = APIKey.FromSchema(schema)
 	Apikey = Apikey.FromSchema(schema)
+	AuditEvent = AuditEvent.FromSchema(schema)
 	EndUserErasure = EndUserErasure.FromSchema(schema)
 	EndUserErasureTrace = EndUserErasureTrace.FromSchema(schema)
 	EndUserTrace = EndUserTrace.FromSchema(schema)

@@ -13,6 +13,11 @@ export const organizationRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    path: "/organization/audit",
+    component: () => import("@/pages/AuditLogPage.ee.vue"),
+    meta: { layout: "default" },
+  },
+  {
     path: "/members",
     component: () => import("@/pages/MembersPage.vue"),
     meta: { layout: "default" },

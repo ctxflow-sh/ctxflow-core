@@ -12755,6 +12755,152 @@
         ],
         "type": "object"
       },
+      "AuditActor": {
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "user",
+              "service_key",
+              "system"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
+      "AuditChange": {
+        "properties": {
+          "from": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "AuditEvent": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "changes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AuditChange"
+            },
+            "type": "object"
+          },
+          "environmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environmentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "projectName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "occurredAt",
+          "actor",
+          "action",
+          "targetType",
+          "targetId",
+          "targetLabel",
+          "projectId",
+          "projectName",
+          "environmentId",
+          "environmentName",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "AuditEventPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
       "AuthChangePasswordBody": {
         "properties": {
           "currentPassword": {
@@ -16143,6 +16289,22 @@
         ],
         "type": "object"
       },
+      "FeatureData": {
+        "properties": {
+          "code": {
+            "const": "feature_not_licensed",
+            "type": "string"
+          },
+          "feature": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "feature"
+        ],
+        "type": "object"
+      },
       "ForbiddenError": {
         "properties": {
           "code": {
@@ -17507,6 +17669,37 @@
           },
           "status": {
             "const": 400,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defined",
+          "code",
+          "status",
+          "message",
+          "data"
+        ],
+        "type": "object"
+      },
+      "LicenseRequiredError": {
+        "properties": {
+          "code": {
+            "const": "LICENSE_REQUIRED",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FeatureData"
+          },
+          "defined": {
+            "const": true,
+            "type": "boolean"
+          },
+          "message": {
+            "default": "Feature not licensed",
+            "type": "string"
+          },
+          "status": {
+            "const": 403,
             "type": "integer"
           }
         },
@@ -40933,6 +41126,278 @@
         "x-permission": {
           "organization": [
             "delete"
+          ]
+        },
+        "x-status": "done"
+      }
+    },
+    "/organization/audit-events": {
+      "get": {
+        "description": "Newest first. Owner and admin.",
+        "operationId": "listAuditEvents",
+        "parameters": [
+          {
+            "description": "Only changes at or after this time; by default 7 days before to.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only changes at or after this time; by default 7 days before to.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only changes before this time; by default now.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only changes before this time; by default now.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only changes of this user or service key.",
+            "explode": false,
+            "in": "query",
+            "name": "actorId",
+            "schema": {
+              "description": "Only changes of this user or service key.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only changes of these kinds of thing.",
+            "explode": true,
+            "in": "query",
+            "name": "targetType",
+            "schema": {
+              "description": "Only changes of these kinds of thing.",
+              "items": {
+                "enum": [
+                  "organization",
+                  "member",
+                  "invitation",
+                  "project",
+                  "environment",
+                  "api_key",
+                  "service_key",
+                  "personal_token",
+                  "alert_rule",
+                  "alert_channel",
+                  "llm_connection",
+                  "model_price",
+                  "score_field",
+                  "evaluator",
+                  "prompt",
+                  "erasure"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only this action, such as member.role_updated.",
+            "explode": false,
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Only this action, such as member.role_updated.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only changes in this project.",
+            "explode": false,
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "description": "Only changes in this project.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of what changed, or a part of its name.",
+            "explode": false,
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "description": "The id of what changed, or a part of its name.",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The nextCursor of the previous page, with the same filters.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The nextCursor of the previous page, with the same filters.",
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Changes per page.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Changes per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "400"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnauthorizedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ForbiddenError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LicenseRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "403"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoActiveOrganizationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "409"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/UnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UndefinedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "503"
+          }
+        },
+        "summary": "Changes made in the organization and its projects",
+        "tags": [
+          "Audit log"
+        ],
+        "x-audience": "internal",
+        "x-errors": [
+          "FORBIDDEN",
+          "LICENSE_REQUIRED",
+          "NO_ACTIVE_ORGANIZATION",
+          "RATE_LIMITED",
+          "UNAUTHORIZED",
+          "UNAVAILABLE",
+          "VALIDATION"
+        ],
+        "x-guard": "permission",
+        "x-permission": {
+          "auditLog": [
+            "read"
           ]
         },
         "x-status": "done"

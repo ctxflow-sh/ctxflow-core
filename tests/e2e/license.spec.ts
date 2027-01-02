@@ -5,39 +5,13 @@ import {
 } from "../../app/src/generated/api/zod.gen";
 import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 import { expect, test } from "./fixtures.ts";
+import { control, newLicense, removeLicense } from "./support/license.ts";
 
 const FEATURE = "ctxflow_test_paid_feature";
 
-/** POSTs to the control API of the license stub that the built server talks to. */
-async function control(path: string, body: unknown): Promise<unknown> {
-  const base = process.env[E2E_ENV.licenseStubUrl];
-  if (base === undefined) throw new Error("the license stub is not running");
-  const res = await fetch(`${base}${path}`, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`stub ${path} -> ${res.status}`);
-  return res.json();
-}
-
-let keySeq = 0;
-/** A license of the stub under a key of its own. */
-async function newLicense(): Promise<string> {
-  const key = `e2e-key-${process.pid}-${++keySeq}`;
-  await control("/control/license", {
-    key,
-    plan: "plan_a",
-    features: [FEATURE],
-  });
-  return key;
-}
-
-/** The instance starts each test without a license (the database is shared by the whole run). */
+/** The instance starts each test without a license. */
 test.beforeEach(async ({ admin }) => {
-  await admin`delete from licensing.instance_license`;
-  await admin`delete from licensing.license_iat_seen`;
-  await admin`update licensing.instance set max_seen_now = 0, lock_until = null, lock_owner = null,
-    last_attempt_at = null, clock_skew_seconds = null`;
+  await removeLicense(admin);
 });
 
 test("an instance admin activates the license with a key in the form", async ({
@@ -50,7 +24,7 @@ test("an instance admin activates the license with a key in the form", async ({
     await seed.emptyTenant("e2e-license-form"),
     E2E_INSTANCE_ADMIN_EMAIL,
   );
-  const key = await newLicense();
+  const key = await newLicense([FEATURE]);
 
   await page.goto("/license");
   await expect(page.getByTestId("license-unlicensed")).toBeVisible();
@@ -73,7 +47,7 @@ test("the activation link, opened signed out, activates the instance after sign-
   seed,
 }) => {
   const tenant = await seed.emptyTenant("e2e-license-link");
-  const key = await newLicense();
+  const key = await newLicense([FEATURE]);
   const { activation_token: token } = z
     .object({ activation_token: z.string() })
     .parse(await control("/control/activation-token", { key }));
@@ -106,7 +80,7 @@ test("the activation link asks for confirmation and activates only after the adm
     await seed.emptyTenant("e2e-license-confirm"),
     E2E_INSTANCE_ADMIN_EMAIL,
   );
-  const key = await newLicense();
+  const key = await newLicense([FEATURE]);
   const { activation_token: token } = z
     .object({ activation_token: z.string() })
     .parse(await control("/control/activation-token", { key }));
@@ -171,7 +145,7 @@ test("an instance admin gets a Buy a license link to {hub}/buy with the instance
   await expect(buy).toHaveAttribute("target", "_blank");
   await expect(buy).toHaveAttribute("rel", "noopener noreferrer");
 
-  await page.getByTestId("license-key").fill(await newLicense());
+  await page.getByTestId("license-key").fill(await newLicense([FEATURE]));
   await page.getByTestId("license-activate").click();
   await expect(page.getByTestId("license-active")).toBeVisible();
   const manage = page.getByTestId("license-manage");

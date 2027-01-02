@@ -56,7 +56,7 @@ func (s *Service) For(ctx context.Context, tenantID string, actor Actor) (Record
 	if err != nil {
 		return Recorder{}, fmt.Errorf("read the audit entitlement: %w", err)
 	}
-	on := ent.HasFeature(license.FeatureAuditRecord) || ent.HasFeature(license.FeatureAuditLog)
+	on := ent.HasFeature(string(license.FeatureAuditRecord)) || ent.HasFeature(string(license.FeatureAuditLog))
 	return Recorder{on: on, actor: actor}, nil
 }
 

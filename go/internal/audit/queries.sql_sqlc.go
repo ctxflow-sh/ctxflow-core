@@ -31,6 +31,56 @@ func (q *Queries) ActorKeyName(ctx context.Context, id string) (string, error) {
 	return name, err
 }
 
+const currentNames = `-- name: CurrentNames :many
+SELECT id, name FROM project p WHERE p.tenant_id = $1 AND p.id = ANY($2::text[])
+UNION ALL
+SELECT id, name FROM environment e WHERE e.tenant_id = $1 AND e.id = ANY($3::text[])
+UNION ALL
+SELECT d.id::text, d.name::text
+FROM ctxflow_pending_deletions('project', $1::text, NULL::text) AS d(id, name, deleted_at, purging)
+WHERE d.id = ANY($2::text[])
+UNION ALL
+SELECT d.id::text, d.name::text
+FROM (SELECT DISTINCT unnest($2::text[]) AS id) AS of_project
+CROSS JOIN LATERAL ctxflow_pending_deletions('environment', $1::text, of_project.id)
+  AS d(id, name, deleted_at, purging)
+WHERE d.id = ANY($3::text[])
+`
+
+type CurrentNamesParams struct {
+	TenantID       string
+	ProjectIds     []string
+	EnvironmentIds []string
+}
+
+type CurrentNamesRow struct {
+	ID   string
+	Name string
+}
+
+// The current names of the projects and environments a page of the trail names (their ids never collide). A
+// soft-deleted one keeps its name while it can be restored (the row policy hides it, so it comes from
+// ctxflow_pending_deletions); a purged one is not returned.
+func (q *Queries) CurrentNames(ctx context.Context, arg CurrentNamesParams) ([]CurrentNamesRow, error) {
+	rows, err := q.db.Query(ctx, currentNames, arg.TenantID, arg.ProjectIds, arg.EnvironmentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CurrentNamesRow
+	for rows.Next() {
+		var i CurrentNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertEvent = `-- name: InsertEvent :execrows
 INSERT INTO audit_event (id, tenant_id, project_id, environment_id, actor_kind, actor_id, actor_label, action,
   target_type, target_id, target_label, changes)

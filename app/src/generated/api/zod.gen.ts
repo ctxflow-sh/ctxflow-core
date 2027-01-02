@@ -2829,6 +2829,41 @@ export const zAnalyticsSourceFreshnessBody = z.object({
     totals: zAnalyticsSourcesTotalsBody
 });
 
+export const zAuditActor = z.object({
+    id: z.string().nullable(),
+    kind: z.enum([
+        'user',
+        'service_key',
+        'system'
+    ]),
+    label: z.string().nullable()
+});
+
+export const zAuditChange = z.object({
+    from: z.unknown().nullish(),
+    to: z.unknown().nullish()
+});
+
+export const zAuditEvent = z.object({
+    action: z.string(),
+    actor: zAuditActor,
+    changes: z.record(z.string(), zAuditChange),
+    environmentId: z.string().nullable(),
+    environmentName: z.string().nullable(),
+    id: z.string(),
+    occurredAt: z.iso.datetime(),
+    projectId: z.string().nullable(),
+    projectName: z.string().nullable(),
+    targetId: z.string(),
+    targetLabel: z.string().nullable(),
+    targetType: z.string()
+});
+
+export const zAuditEventPage = z.object({
+    items: z.array(zAuditEvent),
+    nextCursor: z.string().nullable()
+});
+
 export const zAuthChangePasswordBody = z.object({
     currentPassword: z.string().nullable(),
     newPassword: z.string().nullable()
@@ -3712,6 +3747,11 @@ export const zEvalsTurnSelectionBody = z.object({
     traces: zEvalsTraceFilterBody.optional()
 });
 
+export const zFeatureData = z.object({
+    code: z.literal('feature_not_licensed'),
+    feature: z.string()
+});
+
 export const zForbiddenError = z.object({
     code: z.literal('FORBIDDEN'),
     defined: z.literal(true),
@@ -4047,6 +4087,14 @@ export const zLicenseRejectedError = z.object({
     defined: z.literal(true),
     message: z.string().default('License request failed'),
     status: z.literal(400)
+});
+
+export const zLicenseRequiredError = z.object({
+    code: z.literal('LICENSE_REQUIRED'),
+    data: zFeatureData,
+    defined: z.literal(true),
+    message: z.string().default('Feature not licensed'),
+    status: z.literal(403)
 });
 
 export const zLicenseServerUnreachableError = z.object({
@@ -6471,6 +6519,37 @@ export const zGetOAuthConsentClientQuery = z.object({
 export const zGetOAuthConsentClientResponse = zOauthConsentClientDto;
 
 export const zDeleteOrganizationResponse = zOrganizationsDeleteOrganizationBody;
+
+export const zListAuditEventsQuery = z.object({
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    actorId: z.string().min(1).max(128).optional(),
+    targetType: z.array(z.enum([
+        'organization',
+        'member',
+        'invitation',
+        'project',
+        'environment',
+        'api_key',
+        'service_key',
+        'personal_token',
+        'alert_rule',
+        'alert_channel',
+        'llm_connection',
+        'model_price',
+        'score_field',
+        'evaluator',
+        'prompt',
+        'erasure'
+    ])).optional(),
+    action: z.string().min(1).max(128).optional(),
+    projectId: z.string().min(1).max(128).optional(),
+    target: z.string().min(1).max(256).optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(50)
+});
+
+export const zListAuditEventsResponse = zAuditEventPage;
 
 export const zGetOrganizationDeleteImpactResponse = zOrganizationsOrganizationImpactBody;
 
