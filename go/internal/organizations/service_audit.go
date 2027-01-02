@@ -31,12 +31,14 @@ func organizationFields(o Organization) audit.OrganizationFields {
 
 // logoSecrets says that the logo changed: the trail never holds its value.
 func logoSecrets(before, after *string) []audit.Secret {
+	// A removed logo is stored empty: an update cannot store no logo.
+	old, now := ptrx.Or(before), ptrx.Or(after)
 	switch {
-	case ptrx.Or(before) == ptrx.Or(after):
+	case old == now:
 		return nil
-	case before == nil:
+	case old == "":
 		return []audit.Secret{audit.SecretSet("logo")}
-	case after == nil:
+	case now == "":
 		return []audit.Secret{audit.SecretRemoved("logo")}
 	}
 	return []audit.Secret{audit.SecretReplaced("logo")}

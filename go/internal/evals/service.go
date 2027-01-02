@@ -179,7 +179,7 @@ func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, 
 		return ScoreConfig{}, err
 	}
 	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
-		before, err := find(ctx, tx, c.TenantID, projectID, configID)
+		before, err := hold(ctx, tx, c.TenantID, projectID, configID)
 		if err != nil {
 			return err
 		}
@@ -202,7 +202,7 @@ func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID,
 		return ScoreConfig{}, err
 	}
 	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
-		before, err := find(ctx, tx, c.TenantID, projectID, configID)
+		before, err := hold(ctx, tx, c.TenantID, projectID, configID)
 		if err != nil {
 			return err
 		}
@@ -226,11 +226,8 @@ func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID,
 		return ScoreConfig{}, err
 	}
 	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
-		// The lock comes first: the field read below cannot be restored by another request before the count.
-		if err := lockActive(ctx, tx, projectID); err != nil {
-			return err
-		}
-		before, err := find(ctx, tx, c.TenantID, projectID, configID)
+		// The lock comes first: the field read here cannot be restored by another request before the count.
+		before, err := hold(ctx, tx, c.TenantID, projectID, configID)
 		if err != nil {
 			return err
 		}
