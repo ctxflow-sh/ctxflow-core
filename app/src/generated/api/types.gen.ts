@@ -2662,6 +2662,39 @@ export type AnalyticsWriteStepBody = {
     status: 'ok' | 'failed';
 };
 
+export type AuditActor = {
+    id: string | null;
+    kind: 'user' | 'service_key' | 'system';
+    label: string | null;
+};
+
+export type AuditChange = {
+    from?: unknown;
+    to?: unknown;
+};
+
+export type AuditEvent = {
+    action: string;
+    actor: AuditActor;
+    changes: {
+        [key: string]: AuditChange;
+    };
+    environmentId: string | null;
+    environmentName: string | null;
+    id: string;
+    occurredAt: string;
+    projectId: string | null;
+    projectName: string | null;
+    targetId: string;
+    targetLabel: string | null;
+    targetType: string;
+};
+
+export type AuditEventPage = {
+    items: Array<AuditEvent>;
+    nextCursor: string | null;
+};
+
 export type AuthChangePasswordBody = {
     currentPassword: string | null;
     newPassword: string | null;
@@ -3455,6 +3488,11 @@ export type EvalsWrittenScoresBody = {
     scores: Array<ScoreBody>;
 };
 
+export type FeatureData = {
+    code: 'feature_not_licensed';
+    feature: string;
+};
+
 export type ForbiddenError = {
     code: 'FORBIDDEN';
     defined: true;
@@ -3727,6 +3765,14 @@ export type LicenseRejectedError = {
     defined: true;
     message: string;
     status: 400;
+};
+
+export type LicenseRequiredError = {
+    code: 'LICENSE_REQUIRED';
+    data: FeatureData;
+    defined: true;
+    message: string;
+    status: 403;
 };
 
 export type LicenseServerUnreachableError = {
@@ -7890,6 +7936,40 @@ export type DeleteOrganizationResponses = {
 };
 
 export type DeleteOrganizationResponse = DeleteOrganizationResponses[keyof DeleteOrganizationResponses];
+
+export type ListAuditEventsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        from?: string;
+        to?: string;
+        actorId?: string;
+        targetType?: Array<'organization' | 'member' | 'invitation' | 'project' | 'environment' | 'api_key' | 'service_key' | 'personal_token' | 'alert_rule' | 'alert_channel' | 'llm_connection' | 'model_price' | 'score_field' | 'evaluator' | 'prompt' | 'erasure'>;
+        action?: string;
+        projectId?: string;
+        target?: string;
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/organization/audit-events';
+};
+
+export type ListAuditEventsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | LicenseRequiredError | UndefinedError;
+    409: NoActiveOrganizationError | UndefinedError;
+    429: RateLimitedError | UndefinedError;
+    503: UnavailableError | UndefinedError;
+};
+
+export type ListAuditEventsError = ListAuditEventsErrors[keyof ListAuditEventsErrors];
+
+export type ListAuditEventsResponses = {
+    200: AuditEventPage;
+};
+
+export type ListAuditEventsResponse = ListAuditEventsResponses[keyof ListAuditEventsResponses];
 
 export type GetOrganizationDeleteImpactData = {
     body?: never;

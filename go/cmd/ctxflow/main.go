@@ -306,6 +306,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	licenses := license.NewService(pool, st.license, logger, bg)
 	meter := limits.NewService(pool, licenses, logger)
 	trail := audit.NewService(licenses)
+	audit.RegisterRead(contract, licenses.Gate(), audit.NewReader(pool), logger)
 	var demoClient *demoagent.Client // one for every module, so they share the cached health
 	if st.instance.DemoAgent != nil {
 		demoClient = demoagent.NewClient(*st.instance.DemoAgent, logger)

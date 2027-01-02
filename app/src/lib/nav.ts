@@ -16,6 +16,7 @@ import {
   Database,
   FileText,
   FolderKanban,
+  History,
   Gauge,
   HeartPulse,
   KeyRound,
@@ -204,6 +205,8 @@ export interface LinkNavItem {
   href: string;
   label: string;
   icon: Component;
+  /** Only a role that holds it sees the entry; every role without it. */
+  permission?: Permissions;
 }
 
 /** Organization pages, in the menu of the organization switcher. */
@@ -220,6 +223,13 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
     href: "/credentials",
     label: "Credentials",
     icon: KeyRound,
+  },
+  {
+    id: "audit",
+    href: "/organization/audit",
+    label: "Audit log",
+    icon: History,
+    permission: { auditLog: ["read"] },
   },
   {
     id: "projects",
@@ -313,6 +323,7 @@ export function activeNavId(
   if (projectPage === "alerts" || projectPage?.startsWith("alerts/"))
     return "alerts";
   if (path === "/organization") return "organization";
+  if (path === "/organization/audit") return "audit";
   if (path === "/account") return "account";
   if (path === "/demo") return "demo";
   if (path === "/credentials") return "credentials";
