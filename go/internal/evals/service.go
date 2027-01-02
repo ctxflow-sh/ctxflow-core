@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -27,6 +28,7 @@ type Entitler interface {
 type Service struct {
 	pool  *db.Pool
 	ent   Entitler
+	trail audit.Source
 	turns TraceTurns
 }
 
@@ -39,8 +41,8 @@ type TraceTurns interface {
 func (s *Service) WithTraceTurns(turns TraceTurns) { s.turns = turns }
 
 // NewService returns a Service that works on pool.
-func NewService(pool *db.Pool, ent Entitler) *Service {
-	return &Service{pool: pool, ent: ent}
+func NewService(pool *db.Pool, ent Entitler, trail audit.Source) *Service {
+	return &Service{pool: pool, ent: ent, trail: trail}
 }
 
 // CreateDefaultFields gives a new project its default fields and the built-in evaluators, in the transaction that
@@ -116,6 +118,10 @@ func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID s
 		return ScoreConfig{}, err
 	}
 	createdBy := c.AuditRef()
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return ScoreConfig{}, err
+	}
 	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
 		position, err := checkRoom(ctx, tx, effective, c.TenantID, projectID)
 		if err != nil {
@@ -125,7 +131,12 @@ func (s *Service) CreateField(ctx context.Context, c tenant.Context, projectID s
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, ValueType: f.ValueType,
 			AppliesTo: cmp.Or(f.AppliesTo, AppliesAnswer), Description: strings.TrimSpace(f.Description), Position: position, Annotatable: f.Annotatable, CreatedBy: &createdBy,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		e := fieldEvent(audit.ScoreFieldCreated, out)
+		e.After = scoreFieldFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -163,21 +174,48 @@ func (s *Service) UpdateField(ctx context.Context, c tenant.Context, projectID, 
 		trimmed := strings.TrimSpace(*patch.Description)
 		patch.Description = &trimmed
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return ScoreConfig{}, err
+	}
 	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
+		before, err := find(ctx, tx, c.TenantID, projectID, configID)
+		if err != nil {
+			return err
+		}
 		out, err = update(ctx, tx, UpdateScoreConfigParams{
 			TenantID: c.TenantID, ProjectID: projectID, ID: configID,
 			Description: patch.Description, Position: wire.Int32Ptr(patch.Position), Annotatable: patch.Annotatable,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		e := fieldEvent(audit.ScoreFieldUpdated, out)
+		e.Before, e.After = scoreFieldFields(before), scoreFieldFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
 
 // ArchiveField removes a field from the project; its scores and its name stay.
 func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return ScoreConfig{}, err
+	}
 	err = s.onField(ctx, c, projectID, configID, func(ctx context.Context, tx db.TenantTx) error {
+		before, err := find(ctx, tx, c.TenantID, projectID, configID)
+		if err != nil {
+			return err
+		}
 		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID, Archived: true})
-		return err
+		// A field that was archived already did not change.
+		if err != nil || before.ArchivedAt != nil {
+			return err
+		}
+		e := fieldEvent(audit.ScoreFieldArchived, out)
+		e.Before, e.After = scoreFieldFields(before), scoreFieldFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -185,6 +223,10 @@ func (s *Service) ArchiveField(ctx context.Context, c tenant.Context, projectID,
 // RestoreField brings an archived field back; it counts against the limit again. An active field stays as it is.
 func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID, configID string) (out ScoreConfig, err error) {
 	effective, err := s.FieldLimits(ctx, c.TenantID)
+	if err != nil {
+		return ScoreConfig{}, err
+	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
 	if err != nil {
 		return ScoreConfig{}, err
 	}
@@ -200,8 +242,26 @@ func (s *Service) RestoreField(ctx context.Context, c tenant.Context, projectID,
 		if _, err := checkRoom(ctx, tx, effective, c.TenantID, projectID); err != nil {
 			return err
 		}
+		before := out
 		out, err = setArchived(ctx, tx, SetScoreConfigArchivedParams{TenantID: c.TenantID, ProjectID: projectID, ID: configID})
-		return err
+		if err != nil {
+			return err
+		}
+		e := fieldEvent(audit.ScoreFieldRestored, out)
+		e.Before, e.After = scoreFieldFields(before), scoreFieldFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
+}
+
+func fieldEvent(action audit.Action, f ScoreConfig) audit.Event {
+	return audit.Event{Action: action, ProjectID: f.ProjectID, TargetID: f.ID, TargetLabel: f.Name}
+}
+
+// scoreFieldFields is what the audit trail holds of a score field.
+func scoreFieldFields(f ScoreConfig) audit.ScoreFieldFields {
+	return audit.ScoreFieldFields{
+		Name: f.Name, ValueType: f.ValueType, AppliesTo: f.AppliesTo, Description: f.Description, Position: f.Position,
+		Annotatable: f.Annotatable, Archived: f.ArchivedAt != nil,
+	}
 }

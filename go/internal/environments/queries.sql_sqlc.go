@@ -12,21 +12,31 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const findEnvironmentID = `-- name: FindEnvironmentID :one
-SELECT id FROM environment WHERE tenant_id = $1 AND project_id = $2 AND id = $3
+const getEnvironment = `-- name: GetEnvironment :one
+SELECT id, tenant_id, project_id, name, slug, created_at, ignored_attributes, deleted_at, ledger_retention_days FROM environment WHERE tenant_id = $1 AND project_id = $2 AND id = $3
 `
 
-type FindEnvironmentIDParams struct {
+type GetEnvironmentParams struct {
 	TenantID  string
 	ProjectID string
 	ID        string
 }
 
-func (q *Queries) FindEnvironmentID(ctx context.Context, arg FindEnvironmentIDParams) (string, error) {
-	row := q.db.QueryRow(ctx, findEnvironmentID, arg.TenantID, arg.ProjectID, arg.ID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+func (q *Queries) GetEnvironment(ctx context.Context, arg GetEnvironmentParams) (Environment, error) {
+	row := q.db.QueryRow(ctx, getEnvironment, arg.TenantID, arg.ProjectID, arg.ID)
+	var i Environment
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Slug,
+		&i.CreatedAt,
+		&i.IgnoredAttributes,
+		&i.DeletedAt,
+		&i.LedgerRetentionDays,
+	)
+	return i, err
 }
 
 const insertEnvironment = `-- name: InsertEnvironment :one

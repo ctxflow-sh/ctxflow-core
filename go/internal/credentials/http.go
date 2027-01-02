@@ -11,6 +11,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
 const (
@@ -195,7 +196,7 @@ func registerServiceKeys(a *api.API, svc *Service) {
 		Errors: []apierr.Code{apierr.NotFound},
 	}, guard.Can("apiKey", "revoke"),
 		func(ctx context.Context, t guard.Tenant, in *keyInput) (*serviceKeyOutput, error) {
-			row, err := svc.RevokeServiceKey(ctx, t.TenantID, in.KeyID)
+			row, err := svc.RevokeServiceKey(ctx, tenant.From(t), in.KeyID)
 			if err != nil {
 				return nil, err
 			}

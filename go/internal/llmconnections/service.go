@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -40,12 +41,13 @@ type Service struct {
 	pool  *db.Pool
 	cfg   Config
 	meter Meter
+	trail audit.Source
 	now   func() time.Time
 }
 
 // NewService returns a Service that works on pool.
-func NewService(pool *db.Pool, cfg Config, meter Meter) *Service {
-	return &Service{pool: pool, cfg: cfg, meter: meter, now: time.Now}
+func NewService(pool *db.Pool, cfg Config, meter Meter, trail audit.Source) *Service {
+	return &Service{pool: pool, cfg: cfg, meter: meter, trail: trail, now: time.Now}
 }
 
 // Connection is a model connection as it may be shown: without its key.
@@ -128,13 +130,25 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 		return Connection{}, err
 	}
 	createdBy := c.AuditRef()
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Connection{}, err
+	}
 	var row LlmConnection
 	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		row, err = insert(ctx, tx, InsertConnectionParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, Provider: string(n.Provider),
 			BaseUrl: baseURL, SecretSealed: sealed, SecretLast4: lastCharacters(key), CreatedBy: &createdBy,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		e := connectionEvent(audit.LLMConnectionCreated, row)
+		e.After = connectionFields(row)
+		if key != "" {
+			e.Secrets = []audit.Secret{audit.SecretSet(keySecret)}
+		}
+		return rec.Record(ctx, tx, e)
 	})
 	if err != nil {
 		return Connection{}, err
@@ -189,6 +203,10 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 			return Connection{}, err
 		}
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Connection{}, err
+	}
 	var row LlmConnection
 	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		current, err := find(ctx, tx, keyOf(c, projectID, id), true)
@@ -199,8 +217,13 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 		if err != nil {
 			return err
 		}
-		row, err = update(ctx, tx, next)
-		return err
+		if row, err = update(ctx, tx, next); err != nil {
+			return err
+		}
+		e := connectionEvent(audit.LLMConnectionUpdated, row)
+		e.Before, e.After = connectionFields(current), connectionFields(row)
+		e.Secrets = keyChange(current.SecretSealed != "", p.APIKey)
+		return rec.Record(ctx, tx, e)
 	})
 	if err != nil {
 		return Connection{}, err
@@ -259,5 +282,45 @@ func apply(current LlmConnection, p Patch, sealed string) (UpdateConnectionParam
 
 // Delete removes a connection and its key.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
-	return projectscope.Delete(ctx, s.pool, c, projectID, id, remove)
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return err
+	}
+	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+		current, err := find(ctx, tx, keyOf(c, projectID, id), true)
+		if err != nil {
+			return err
+		}
+		if err := remove(ctx, tx, c.TenantID, projectID, id); err != nil {
+			return err
+		}
+		e := connectionEvent(audit.LLMConnectionDeleted, current)
+		e.Before, e.Secrets = connectionFields(current), keyChange(current.SecretSealed != "", new(""))
+		return rec.Record(ctx, tx, e)
+	})
+}
+
+// keySecret names the key of a connection in the audit trail.
+const keySecret = "apiKey"
+
+// keyChange is what a change did to the key of a connection: key is the new one, empty to remove it, nil to keep it.
+func keyChange(had bool, key *string) []audit.Secret {
+	switch {
+	case key == nil || (!had && *key == ""):
+		return nil
+	case *key == "":
+		return []audit.Secret{audit.SecretRemoved(keySecret)}
+	case had:
+		return []audit.Secret{audit.SecretReplaced(keySecret)}
+	}
+	return []audit.Secret{audit.SecretSet(keySecret)}
+}
+
+func connectionEvent(action audit.Action, r LlmConnection) audit.Event {
+	return audit.Event{Action: action, ProjectID: r.ProjectID, TargetID: r.ID, TargetLabel: r.Name}
+}
+
+// connectionFields is what the audit trail holds of a connection: never its key.
+func connectionFields(r LlmConnection) audit.LLMConnectionFields {
+	return audit.LLMConnectionFields{Name: r.Name, Provider: r.Provider, BaseURL: r.BaseUrl}
 }

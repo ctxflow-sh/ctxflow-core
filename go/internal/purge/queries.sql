@@ -131,3 +131,13 @@ SELECT count(*)::bigint FROM invitation WHERE organization_id = @organization_id
 -- name: LiveProjectIDs :many
 -- The live projects of a tenant (the ledger tables are isolated by project, so the counts go one project at a time).
 SELECT id FROM project WHERE tenant_id = @tenant_id AND deleted_at IS NULL ORDER BY id;
+
+-- name: LiveTargetName :one
+-- The name of a live organization, project or environment of the tenant, empty when there is none (an environment is only
+-- visible with app.project_id set).
+SELECT coalesce(CASE @scope::text
+    WHEN 'organization' THEN (SELECT o.name FROM organization o WHERE o.id = @tenant_id::text)
+    WHEN 'project' THEN (SELECT p.name FROM project p WHERE p.tenant_id = @tenant_id::text AND p.id = @project_id::text)
+    ELSE (SELECT e.name FROM environment e
+          WHERE e.tenant_id = @tenant_id::text AND e.project_id = @project_id::text AND e.id = @environment_id::text)
+END, '')::text AS name;

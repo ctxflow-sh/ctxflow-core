@@ -53,7 +53,7 @@ type IngestKeys interface {
 type ServiceKeys interface {
 	ListServiceKeys(ctx context.Context, tenantID string) ([]credentials.Credential, error)
 	CreateServiceKey(ctx context.Context, c credentials.Creator, in credentials.NewServiceKey) (credentials.Created, error)
-	RevokeServiceKey(ctx context.Context, tenantID, keyID string) (credentials.Credential, error)
+	RevokeServiceKey(ctx context.Context, c tenant.Context, keyID string) (credentials.Credential, error)
 	DeleteServiceKey(ctx context.Context, tenantID, keyID string) error
 }
 
@@ -259,7 +259,7 @@ func (s *Service) provisionKeys(ctx context.Context, c tenant.Context, projectID
 		return err
 	}
 	if read != nil {
-		s.revokeOldReadKeys(ctx, c.TenantID, projectID, read.Credential.CreatedAt)
+		s.revokeOldReadKeys(ctx, c, projectID, read.Credential.CreatedAt)
 	}
 	return nil
 }
@@ -288,8 +288,8 @@ func (s *Service) discard(ctx context.Context, c tenant.Context, projectID, envi
 // is the record: keys are told apart by name and by the project of their metadata, so a key a person made by hand with
 // the name `demo-agent-read` in the demo project is revoked too (accepted). A key with unreadable metadata is skipped,
 // and a failed revoke is logged (the name only) and never fails the session: the registration already succeeded.
-func (s *Service) revokeOldReadKeys(ctx context.Context, tenantID, projectID string, before time.Time) {
-	rows, err := s.svcKeys.ListServiceKeys(ctx, tenantID)
+func (s *Service) revokeOldReadKeys(ctx context.Context, c tenant.Context, projectID string, before time.Time) {
+	rows, err := s.svcKeys.ListServiceKeys(ctx, c.TenantID)
 	if err != nil {
 		s.log.Warn("demo-agent.revoke_old_read_key_failed", "name", readKeyName)
 		return
@@ -302,7 +302,7 @@ func (s *Service) revokeOldReadKeys(ctx context.Context, tenantID, projectID str
 		if err != nil || meta.ProjectID != projectID || !row.Enabled {
 			continue
 		}
-		if _, err := s.svcKeys.RevokeServiceKey(ctx, tenantID, row.ID); err != nil {
+		if _, err := s.svcKeys.RevokeServiceKey(ctx, c, row.ID); err != nil {
 			s.log.Warn("demo-agent.revoke_old_read_key_failed", "name", readKeyName)
 		}
 	}

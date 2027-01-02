@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
@@ -147,16 +148,14 @@ func (s *Service) CreateEvaluator(ctx context.Context, c tenant.Context, project
 		return out, err
 	}
 	createdBy := c.AuditRef()
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return out, err
+	}
 	err = s.inProject(ctx, c, projectID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		if !textx.IsStorable(n.FieldID) {
-			return apierr.NewNotFound(fieldNotFoundMessage)
-		}
-		f, err := find(ctx, tx, c.TenantID, projectID, n.FieldID)
+		f, err := judgeField(ctx, tx, c.TenantID, projectID, n.FieldID)
 		if err != nil {
 			return err
-		}
-		if f.ArchivedAt != nil || f.ValueType == TypeText || f.AppliesTo != AppliesAnswer {
-			return apierr.NewInvalid(judgeFieldMessage, "fieldId")
 		}
 		row, err := addEvaluator(ctx, tx, InsertEvaluatorParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, ConfigID: &f.ID,
@@ -167,10 +166,40 @@ func (s *Service) CreateEvaluator(ctx context.Context, c tenant.Context, project
 		if err := writeVersion(ctx, tx, row, n.Instructions, &createdBy); err != nil {
 			return err
 		}
-		out, err = readEvaluator(ctx, tx, c.TenantID, projectID, row.ID)
-		return err
+		if out, err = readEvaluator(ctx, tx, c.TenantID, projectID, row.ID); err != nil {
+			return err
+		}
+		e := evaluatorEvent(audit.EvaluatorCreated, projectID, out)
+		e.After = evaluatorFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
+}
+
+// judgeField is the field a new evaluator may score: NOT_FOUND when the project has none, VALIDATION when a judge
+// cannot score it.
+func judgeField(ctx context.Context, tx db.TenantTx, tenantID, projectID, fieldID string) (ScoreConfig, error) {
+	if !textx.IsStorable(fieldID) {
+		return ScoreConfig{}, apierr.NewNotFound(fieldNotFoundMessage)
+	}
+	f, err := find(ctx, tx, tenantID, projectID, fieldID)
+	if err == nil && (f.ArchivedAt != nil || f.ValueType == TypeText || f.AppliesTo != AppliesAnswer) {
+		err = apierr.NewInvalid(judgeFieldMessage, "fieldId")
+	}
+	return f, err
+}
+
+func evaluatorEvent(action audit.Action, projectID string, v EvaluatorView) audit.Event {
+	return audit.Event{Action: action, ProjectID: projectID, TargetID: v.ID, TargetLabel: v.Name}
+}
+
+// evaluatorFields is what the audit trail holds of an evaluator.
+func evaluatorFields(v EvaluatorView) audit.EvaluatorFields {
+	out := audit.EvaluatorFields{Name: v.Name, FieldID: v.FieldID}
+	if v.Version != nil {
+		out.PromptVersion = v.Version.Version
+	}
+	return out
 }
 
 func readEvaluator(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) (EvaluatorView, error) {
@@ -200,6 +229,10 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 		}
 	}
 	createdBy := c.AuditRef()
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return out, err
+	}
 	return s.changeEvaluator(ctx, c, projectID, evaluatorID, nil, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
 		current, err := readEvaluator(ctx, tx, c.TenantID, projectID, row.ID)
 		if err != nil {
@@ -209,11 +242,20 @@ func (s *Service) EditPrompt(ctx context.Context, c tenant.Context, projectID, e
 		case empty && !current.BuiltIn:
 			return apierr.NewInvalid("this evaluator has no built-in prompt: write one", "instructions")
 		case empty:
-			return useVersion(ctx, tx, row, nil)
+			err = useVersion(ctx, tx, row, nil)
 		case current.Version == nil || current.Instructions != instructions:
-			return writeVersion(ctx, tx, row, instructions, &createdBy)
+			err = writeVersion(ctx, tx, row, instructions, &createdBy)
 		}
-		return nil
+		if err != nil {
+			return err
+		}
+		after, err := readEvaluator(ctx, tx, c.TenantID, projectID, row.ID)
+		if err != nil {
+			return err
+		}
+		e := evaluatorEvent(audit.EvaluatorUpdated, projectID, after)
+		e.Before, e.After = evaluatorFields(current), evaluatorFields(after)
+		return rec.Record(ctx, tx, e)
 	})
 }
 
@@ -263,8 +305,20 @@ func (s *Service) SetDefaultModel(ctx context.Context, c tenant.Context, project
 		}
 		return holdConnection(ctx, tx, c.TenantID, projectID, connectionID)
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return out, err
+	}
 	return s.changeEvaluator(ctx, c, projectID, evaluatorID, hold, func(ctx context.Context, tx db.TenantTx, row Evaluator) error {
-		return setDefaultModel(ctx, tx, row, DefaultModel{ConnectionID: ptrx.NilIfZero(connectionID), Model: ptrx.NilIfZero(model)})
+		next := DefaultModel{ConnectionID: ptrx.NilIfZero(connectionID), Model: ptrx.NilIfZero(model)}
+		if err := setDefaultModel(ctx, tx, row, next); err != nil {
+			return err
+		}
+		return rec.Record(ctx, tx, audit.Event{
+			Action: audit.EvaluatorDefaultModelSet, ProjectID: projectID, TargetID: row.ID, TargetLabel: row.Name,
+			Before: audit.DefaultModelFields{ConnectionID: row.DefaultConnectionID, Model: row.DefaultModel},
+			After:  audit.DefaultModelFields{ConnectionID: next.ConnectionID, Model: next.Model},
+		})
 	})
 }
 

@@ -152,6 +152,7 @@ already hidden from every read.
   | `alerts.evaluate`     | `alerts`        | 1 minute  | Evaluates the due alert rules. A periodic kind of `runs` (below).                                                                                 |
   | `alerts.deliver`      | `alerts`        | 1 minute  | Sends the due alert messages to their channels. A periodic kind of `runs` (below).                                                                |
   | `alerts.purge`        | `alerts`        | 24 hours  | Deletes closed alert episodes and finished deliveries older than 90 days. A periodic kind of `runs`.                                              |
+  | `audit.purge`         | `audit`         | 24 hours  | Deletes audit events older than `audit.retention_days`, per organization. A periodic kind of `runs`.                                              |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 

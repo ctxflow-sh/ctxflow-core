@@ -93,3 +93,9 @@ func storedPriceOf(r ListPricesRow) (StoredPrice, error) {
 	}
 	return out, failed
 }
+
+// holdPrice is one price of a project, locked until the transaction ends; NOT_FOUND when there is none.
+func holdPrice(ctx context.Context, tx db.TenantTx, tenantID, projectID, id string) (StoredPrice, error) {
+	row, err := New(db.Q(tx)).GetPrice(ctx, GetPriceParams{TenantID: tenantID, ProjectID: projectID, ID: id})
+	return written(ListPricesRow(row), err, "get model price")
+}

@@ -45,3 +45,8 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @
 -- Deletes a key that was never handed out (the compensation of a failed creation); no error when it is gone.
 DELETE FROM api_key
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id;
+
+-- name: GetKeyName :one
+-- The name and public prefix of a key of the environment.
+SELECT name, prefix FROM api_key
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id;

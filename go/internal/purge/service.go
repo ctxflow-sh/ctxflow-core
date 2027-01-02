@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
@@ -18,9 +19,10 @@ import (
 
 // Service holds the use cases of the deletion module.
 type Service struct {
-	pool *db.Pool
-	log  *slog.Logger
-	kick *kicker
+	pool  *db.Pool
+	trail audit.Source
+	log   *slog.Logger
+	kick  *kicker
 	// before is work that runs first in every sweep run.
 	before func(context.Context) (json.RawMessage, error)
 }
@@ -34,8 +36,8 @@ const sweepInterval = time.Hour
 // NewService returns a Service that works on pool and registers the sweep as a job of runner. base is the context of
 // the process: a purge that "delete now" starts in the background runs under it, not under the request, and is tracked
 // by bg so shutdown can wait for it. The kick and the periodic run go through runner, so they never overlap.
-func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *background.Group, log *slog.Logger) (*Service, error) {
-	s := &Service{pool: pool, log: log}
+func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *background.Group, trail audit.Source, log *slog.Logger) (*Service, error) {
+	s := &Service{pool: pool, trail: trail, log: log}
 	err := runner.Register(jobs.Job{
 		Name: SweepJob, Interval: sweepInterval,
 		Report: s.sweepReport,
@@ -78,7 +80,16 @@ func (s *Service) sweepReport(ctx context.Context) (json.RawMessage, error) {
 // is missing or already deleted is a 404. Deleting a project marks every environment under it, so each one is purged on
 // its own schedule and nothing of them is readable meanwhile.
 func (s *Service) MarkDeleted(ctx context.Context, scope Scope, t Target, requestedBy string) (out MarkedDeleted, err error) {
+	rec, err := s.trail.For(ctx, t.TenantID, audit.ActorFromRef(requestedBy))
+	if err != nil {
+		return out, err
+	}
 	err = db.WithTenant(ctx, s.pool, t.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		// The name is read before the mark hides the target.
+		name, err := targetName(ctx, tx, scope, t)
+		if err != nil {
+			return err
+		}
 		marked, found, err := readMark(ctx, tx, scope, t, requestedBy)
 		if err != nil {
 			return err
@@ -87,7 +98,7 @@ func (s *Service) MarkDeleted(ctx context.Context, scope Scope, t Target, reques
 			return notFound(scope)
 		}
 		out = marked
-		return nil
+		return rec.Record(ctx, tx, eventOf(deleted, scope, t, name))
 	})
 	return out, err
 }
@@ -95,12 +106,23 @@ func (s *Service) MarkDeleted(ctx context.Context, scope Scope, t Target, reques
 // Restore undoes a delete in its grace period (the mark, the revoked keys, a "cancelled" audit row). 404 when it is
 // not pending, 409 when the purge started or the parent is deleted. The caller checks the role.
 func (s *Service) Restore(ctx context.Context, scope Scope, t Target, cancelledBy string) error {
+	rec, err := s.trail.For(ctx, t.TenantID, audit.ActorFromRef(cancelledBy))
+	if err != nil {
+		return err
+	}
 	return db.WithTenant(ctx, s.pool, t.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		name, err := pendingName(ctx, tx, scope, t)
+		if err != nil {
+			return err
+		}
 		status, err := readCancel(ctx, tx, scope, t, cancelledBy)
 		if err != nil {
 			return err
 		}
-		return assertRestored(scope, status)
+		if err := assertRestored(scope, status); err != nil {
+			return err
+		}
+		return rec.Record(ctx, tx, eventOf(restored, scope, t, name))
 	})
 }
 
@@ -108,12 +130,23 @@ func (s *Service) Restore(ctx context.Context, scope Scope, t Target, cancelledB
 // the sweep. It cannot be undone: a restore answers 409 afterwards. 404 when it is not pending, 409 when the parent is
 // deleted too. The caller checks the role.
 func (s *Service) PurgeNow(ctx context.Context, scope Scope, t Target, expeditedBy string) error {
-	err := db.WithTenant(ctx, s.pool, t.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+	rec, err := s.trail.For(ctx, t.TenantID, audit.ActorFromRef(expeditedBy))
+	if err != nil {
+		return err
+	}
+	err = db.WithTenant(ctx, s.pool, t.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
+		name, err := pendingName(ctx, tx, scope, t)
+		if err != nil {
+			return err
+		}
 		status, err := readExpedite(ctx, tx, scope, t, expeditedBy)
 		if err != nil {
 			return err
 		}
-		return assertExpedited(scope, status)
+		if err := assertExpedited(scope, status); err != nil {
+			return err
+		}
+		return rec.Record(ctx, tx, eventOf(purgeSoon, scope, t, name))
 	})
 	if err != nil {
 		return err

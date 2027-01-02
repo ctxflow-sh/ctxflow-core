@@ -321,6 +321,36 @@ func (q *Queries) LiveProjectIDs(ctx context.Context, tenantID string) ([]string
 	return items, nil
 }
 
+const liveTargetName = `-- name: LiveTargetName :one
+SELECT coalesce(CASE $1::text
+    WHEN 'organization' THEN (SELECT o.name FROM organization o WHERE o.id = $2::text)
+    WHEN 'project' THEN (SELECT p.name FROM project p WHERE p.tenant_id = $2::text AND p.id = $3::text)
+    ELSE (SELECT e.name FROM environment e
+          WHERE e.tenant_id = $2::text AND e.project_id = $3::text AND e.id = $4::text)
+END, '')::text AS name
+`
+
+type LiveTargetNameParams struct {
+	Scope         string
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// The name of a live organization, project or environment of the tenant, empty when there is none (an environment is only
+// visible with app.project_id set).
+func (q *Queries) LiveTargetName(ctx context.Context, arg LiveTargetNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, liveTargetName,
+		arg.Scope,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+	)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const lockOrganizationsOf = `-- name: LockOrganizationsOf :exec
 SELECT o.id FROM organization o
 WHERE o.id IN (SELECT m.organization_id FROM member m WHERE m.user_id = $1)

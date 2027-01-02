@@ -53,6 +53,36 @@ func (q *Queries) EnvironmentExists(ctx context.Context, arg EnvironmentExistsPa
 	return found, err
 }
 
+const getKeyName = `-- name: GetKeyName :one
+SELECT name, prefix FROM api_key
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND id = $4
+`
+
+type GetKeyNameParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ID            string
+}
+
+type GetKeyNameRow struct {
+	Name   string
+	Prefix string
+}
+
+// The name and public prefix of a key of the environment.
+func (q *Queries) GetKeyName(ctx context.Context, arg GetKeyNameParams) (GetKeyNameRow, error) {
+	row := q.db.QueryRow(ctx, getKeyName,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ID,
+	)
+	var i GetKeyNameRow
+	err := row.Scan(&i.Name, &i.Prefix)
+	return i, err
+}
+
 const insertKey = `-- name: InsertKey :one
 INSERT INTO api_key (id, tenant_id, project_id, environment_id, name, created_by, prefix, hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

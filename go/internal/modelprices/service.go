@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -13,6 +14,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Entitler gives the entitlements (the limits) of a tenant.
@@ -22,14 +24,15 @@ type Entitler interface {
 
 // Service holds the use cases of the model prices.
 type Service struct {
-	pool *db.Pool
-	ent  Entitler
-	list *Catalog
+	pool  *db.Pool
+	ent   Entitler
+	list  *Catalog
+	trail audit.Source
 }
 
 // NewService returns a Service that works on pool; list is the list prices of the server, nil for none.
-func NewService(pool *db.Pool, ent Entitler, list *Catalog) *Service {
-	return &Service{pool: pool, ent: ent, list: list}
+func NewService(pool *db.Pool, ent Entitler, list *Catalog, trail audit.Source) *Service {
+	return &Service{pool: pool, ent: ent, list: list, trail: trail}
 }
 
 // StoredPrice is a price the project set, with its dates.
@@ -83,6 +86,10 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 		return StoredPrice{}, err
 	}
 	createdBy := c.AuditRef()
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return StoredPrice{}, err
+	}
 	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		n, err := lockRoom(ctx, tx, c.TenantID, projectID)
 		if err != nil {
@@ -96,7 +103,12 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID string
 			ValidFrom: p.ValidFrom, InputUsd: p.Rates.Input.String(), OutputUsd: p.Rates.Output.String(),
 			CacheReadUsd: ptrx.Text(p.Rates.CacheRead), CacheWriteUsd: ptrx.Text(p.Rates.CacheWrite), CreatedBy: &createdBy,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		e := priceEvent(audit.ModelPriceCreated, projectID, out)
+		e.After = priceFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -107,18 +119,59 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 	if err != nil {
 		return StoredPrice{}, err
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return StoredPrice{}, err
+	}
 	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+		before, err := holdPrice(ctx, tx, c.TenantID, projectID, id)
+		if err != nil {
+			return err
+		}
 		out, err = update(ctx, tx, UpdatePriceParams{
 			TenantID: c.TenantID, ProjectID: projectID, ID: id, Provider: p.Provider, Model: p.Model,
 			ValidFrom: p.ValidFrom, InputUsd: p.Rates.Input.String(), OutputUsd: p.Rates.Output.String(),
 			CacheReadUsd: ptrx.Text(p.Rates.CacheRead), CacheWriteUsd: ptrx.Text(p.Rates.CacheWrite),
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		e := priceEvent(audit.ModelPriceReplaced, projectID, out)
+		e.Before, e.After = priceFields(before), priceFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
 
 // Delete removes a price.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
-	return projectscope.Delete(ctx, s.pool, c, projectID, id, remove)
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return err
+	}
+	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
+		before, err := holdPrice(ctx, tx, c.TenantID, projectID, id)
+		if err != nil {
+			return err
+		}
+		if err := remove(ctx, tx, c.TenantID, projectID, id); err != nil {
+			return err
+		}
+		e := priceEvent(audit.ModelPriceDeleted, projectID, before)
+		e.Before = priceFields(before)
+		return rec.Record(ctx, tx, e)
+	})
+}
+
+func priceEvent(action audit.Action, projectID string, p StoredPrice) audit.Event {
+	return audit.Event{Action: action, ProjectID: projectID, TargetID: p.ID, TargetLabel: p.Model}
+}
+
+// priceFields is what the audit trail holds of a price.
+func priceFields(p StoredPrice) audit.ModelPriceFields {
+	return audit.ModelPriceFields{
+		Provider: p.Provider, Model: p.Model, ValidFrom: wire.ISOPtr(p.ValidFrom),
+		InputUSD: p.Rates.Input.String(), OutputUSD: p.Rates.Output.String(),
+		CacheReadUSD: ptrx.Text(p.Rates.CacheRead), CacheWriteUSD: ptrx.Text(p.Rates.CacheWrite),
+	}
 }

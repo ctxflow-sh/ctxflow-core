@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
@@ -18,12 +19,13 @@ import (
 
 // Service holds the use cases of the ingest keys of an environment.
 type Service struct {
-	pool *db.Pool
+	pool  *db.Pool
+	trail audit.Source
 }
 
 // NewService returns a Service that works on pool.
-func NewService(pool *db.Pool) *Service {
-	return &Service{pool: pool}
+func NewService(pool *db.Pool, trail audit.Source) *Service {
+	return &Service{pool: pool, trail: trail}
 }
 
 // Created is a new key and its secret: the only time the secret exists outside the caller.
@@ -81,21 +83,38 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 		return Created{}, err
 	}
 	sc := scope{c.TenantID, projectID, environmentID}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Created{}, err
+	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		if err := assertEnvironment(ctx, tx, sc); err != nil {
 			return err
 		}
-		out, err = insertWithSecret(ctx, tx, sc, name, c.ActorUserID())
-		return err
+		if out, err = insertWithSecret(ctx, tx, sc, name, c.ActorUserID()); err != nil {
+			return err
+		}
+		e := keyEvent(audit.IngestKeyCreated, sc, out.Key.ID, out.Key.Name)
+		e.After, e.Secrets = fieldsOf(out.Key), []audit.Secret{audit.SecretSet(secretField)}
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
 
 // Revoke revokes an active key: it stops resolving at once. NOT_FOUND when there is none.
 func (s *Service) Revoke(ctx context.Context, c tenant.Context, projectID, environmentID, keyID string) (out Key, err error) {
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Key{}, err
+	}
+	sc := scope{c.TenantID, projectID, environmentID}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		out, err = markRevoked(ctx, tx, scope{c.TenantID, projectID, environmentID}, keyID)
-		return err
+		if out, err = markRevoked(ctx, tx, sc, keyID); err != nil {
+			return err
+		}
+		e := keyEvent(audit.IngestKeyRevoked, sc, out.ID, out.Name)
+		e.Before = fieldsOf(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -108,17 +127,42 @@ func (s *Service) Rotate(ctx context.Context, c tenant.Context, projectID, envir
 		return Created{}, err
 	}
 	sc := scope{c.TenantID, projectID, environmentID}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Created{}, err
+	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		if err := lockRotating(ctx, tx, sc, keyID); err != nil {
 			return err
 		}
-		out, err = insertWithSecret(ctx, tx, sc, name, c.ActorUserID())
+		old, err := keyName(ctx, tx, sc, keyID)
 		if err != nil {
 			return err
 		}
-		return chainKeys(ctx, tx, sc, keyID, out.Key.ID)
+		if out, err = insertWithSecret(ctx, tx, sc, name, c.ActorUserID()); err != nil {
+			return err
+		}
+		if err := chainKeys(ctx, tx, sc, keyID, out.Key.ID); err != nil {
+			return err
+		}
+		// The target is the key that was rotated; the new id, name and prefix are the change.
+		e := keyEvent(audit.IngestKeyRotated, sc, keyID, old.Name)
+		e.Before, e.After, e.Secrets = old, fieldsOf(out.Key), []audit.Secret{audit.SecretReplaced(secretField)}
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
+}
+
+// secretField names the secret of a key in the audit trail.
+const secretField = "secret"
+
+// fieldsOf is what the audit trail holds of a key.
+func fieldsOf(k Key) audit.KeyFields {
+	return audit.KeyFields{ID: k.ID, Name: k.Name, Prefix: k.Prefix}
+}
+
+func keyEvent(action audit.Action, sc scope, id, name string) audit.Event {
+	return audit.Event{Action: action, ProjectID: sc.projectID, EnvironmentID: sc.environmentID, TargetID: id, TargetLabel: name}
 }
 
 // Delete removes a key that was never handed out, only to undo a creation whose next step failed; no error when it is

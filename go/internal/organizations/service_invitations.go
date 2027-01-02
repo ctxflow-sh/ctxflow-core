@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -41,8 +42,18 @@ type invited struct {
 // Invite creates an invitation (or extends the pending one, with Resend) and sends the mail. An invitation holds a
 // member seat while it is pending.
 func (s *Service) Invite(ctx context.Context, c Caller, in InviteInput) (Invitation, error) {
-	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (invited, error) {
-		return s.invite(ctx, tx, c, in)
+	org := orgOf(c, in.OrganizationID)
+	if org == "" {
+		return Invitation{}, errOrgNotFound
+	}
+	out, err := runAudited(ctx, s, org, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (invited, error) {
+		out, err := s.invite(ctx, tx, c, in)
+		if err != nil {
+			return out, err
+		}
+		e := invitationEvent(audit.InvitationCreated, out.inv)
+		e.After = invitationFields(out.inv)
+		return out, rec.Record(ctx, tx, e)
 	})
 	if err != nil {
 		return Invitation{}, err
@@ -198,6 +209,15 @@ func (s *Service) live(ctx context.Context, tx db.Handle, id string) (Invitation
 	return inv, err
 }
 
+// invitationOrg is the organization of an invitation, which never changes: it is read before the change, whose
+// transaction is the one of that organization.
+func (s *Service) invitationOrg(ctx context.Context, invitationID string) (string, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (string, error) {
+		inv, err := lookup.Need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, invitationID))
+		return inv.OrganizationID, err
+	})
+}
+
 // Accepted is the answer of an accepted invitation.
 type Accepted struct {
 	Invitation Invitation
@@ -207,7 +227,11 @@ type Accepted struct {
 // Accept joins the caller to the organization of an invitation sent to their email and makes it the active one of the
 // session. A member joins the seat the invitation already holds.
 func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Accepted, error) {
-	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Accepted, error) {
+	org, err := s.invitationOrg(ctx, invitationID)
+	if err != nil {
+		return Accepted{}, err
+	}
+	return runAudited(ctx, s, org, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (Accepted, error) {
 		inv, err := s.live(ctx, tx, invitationID)
 		if err == nil {
 			err = recipient(c, inv, unverifiedAnswer)
@@ -223,7 +247,12 @@ func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Ac
 			return Accepted{}, err
 		}
 		m, err := s.joinAs(ctx, tx, c, accepted)
-		return Accepted{Invitation: accepted, Member: m}, err
+		if err != nil {
+			return Accepted{}, err
+		}
+		e := invitationEvent(audit.InvitationAccepted, accepted)
+		e.After = invitationFields(accepted)
+		return Accepted{Invitation: accepted, Member: m}, rec.Record(ctx, tx, e)
 	})
 }
 
@@ -288,7 +317,11 @@ func (s *Service) Reject(ctx context.Context, c Caller, invitationID string) (In
 
 // Cancel withdraws a pending invitation of an organization. Owners and admins only.
 func (s *Service) Cancel(ctx context.Context, c Caller, invitationID string) (Invitation, error) {
-	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
+	org, err := s.invitationOrg(ctx, invitationID)
+	if err != nil {
+		return Invitation{}, err
+	}
+	return runAudited(ctx, s, org, c.UserID, func(ctx context.Context, tx db.TenantTx, rec audit.Recorder) (Invitation, error) {
 		inv, err := lookup.Need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, invitationID))
 		if err != nil {
 			return inv, err
@@ -303,7 +336,13 @@ func (s *Service) Cancel(ctx context.Context, c Caller, invitationID string) (In
 		if err != nil {
 			return inv, err
 		}
-		return movePending(ctx, tx, inv.ID, "canceled", errInvitationNotFound)
+		cancelled, err := movePending(ctx, tx, inv.ID, "canceled", errInvitationNotFound)
+		if err != nil {
+			return inv, err
+		}
+		e := invitationEvent(audit.InvitationCancelled, cancelled)
+		e.Before = invitationFields(cancelled)
+		return cancelled, rec.Record(ctx, tx, e)
 	})
 }
 

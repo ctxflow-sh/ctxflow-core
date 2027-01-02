@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
@@ -27,6 +28,7 @@ type Entitlements interface {
 
 // Service holds the use cases of the alert rules and their episodes.
 type Service struct {
+	trail   audit.Source
 	pool    *db.Pool
 	ent     Entitlements
 	readers Readers
@@ -38,9 +40,9 @@ type Service struct {
 }
 
 // NewService returns a Service that works on pool.
-func NewService(pool *db.Pool, ent Entitlements, readers Readers, notices Notices, channels Channels, log *slog.Logger) *Service {
+func NewService(pool *db.Pool, ent Entitlements, readers Readers, notices Notices, channels Channels, trail audit.Source, log *slog.Logger) *Service {
 	return &Service{
-		pool: pool, ent: ent, readers: readers, notices: notices, meter: channels.Meter, baseURL: channels.BaseURL,
+		trail: trail, pool: pool, ent: ent, readers: readers, notices: notices, meter: channels.Meter, baseURL: channels.BaseURL,
 		sender: sender{cfg: channels.Config, mailer: channels.Mailer, log: log}, now: time.Now,
 	}
 }
@@ -236,6 +238,10 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 	if err != nil {
 		return Rule{}, err
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Rule{}, err
+	}
 	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		if _, _, err := environmentNames(ctx, tx, c.TenantID, projectID, environmentID); err != nil {
 			return err
@@ -255,8 +261,12 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 		if err := setRuleChannels(ctx, tx, row, spec.ChannelIDs); err != nil {
 			return err
 		}
-		out, err = s.rule(ctx, tx, c.TenantID, projectID, row.ID)
-		return err
+		if out, err = s.rule(ctx, tx, c.TenantID, projectID, row.ID); err != nil {
+			return err
+		}
+		e := ruleEvent(audit.AlertRuleCreated, out)
+		e.After = ruleFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -283,6 +293,10 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 	if !patch.onlySilence() && !auth.Role(c.Role).Allows(auth.Permissions{"alertRule": {"configure"}}) {
 		return Rule{}, apierr.NewForbidden("")
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Rule{}, err
+	}
 	err = projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		old, err := holdRule(ctx, tx, c, projectID, id)
 		if err != nil {
@@ -291,11 +305,19 @@ func (s *Service) Update(ctx context.Context, c tenant.Context, projectID, id st
 		if _, _, err := environmentNames(ctx, tx, c.TenantID, projectID, old.EnvironmentID); err != nil {
 			return err
 		}
+		before, err := s.rule(ctx, tx, c.TenantID, projectID, id)
+		if err != nil {
+			return err
+		}
 		if err := s.change(ctx, tx, old, patch); err != nil {
 			return err
 		}
-		out, err = s.rule(ctx, tx, c.TenantID, projectID, id)
-		return err
+		if out, err = s.rule(ctx, tx, c.TenantID, projectID, id); err != nil {
+			return err
+		}
+		e := ruleEvent(audit.AlertRuleUpdated, out)
+		e.Before, e.After = ruleFields(before), ruleFields(out)
+		return rec.Record(ctx, tx, e)
 	})
 	return out, err
 }
@@ -359,8 +381,16 @@ func setRuleChannels(ctx context.Context, tx db.TenantTx, r AlertRule, ids []str
 // Delete marks a rule as deleted: its open episode ends, its channels are unlinked, what was not sent yet is dropped
 // and its notice ends. Its episodes stay in the history.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id string) error {
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return err
+	}
 	return projectscope.Run(ctx, s.pool, c, projectID, false, func(ctx context.Context, tx db.TenantTx) error {
 		rule, err := holdRule(ctx, tx, c, projectID, id)
+		if err != nil {
+			return err
+		}
+		before, err := s.rule(ctx, tx, c.TenantID, projectID, id)
 		if err != nil {
 			return err
 		}
@@ -377,6 +407,11 @@ func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, id st
 		if err := dropPending(ctx, tx, DropPendingDeliveriesParams{TenantID: c.TenantID, ProjectID: projectID, RuleID: id}); err != nil {
 			return err
 		}
-		return dropRule(ctx, tx, DeleteRuleParams{TenantID: c.TenantID, ProjectID: projectID, ID: id})
+		if err := dropRule(ctx, tx, DeleteRuleParams{TenantID: c.TenantID, ProjectID: projectID, ID: id}); err != nil {
+			return err
+		}
+		e := ruleEvent(audit.AlertRuleDeleted, before)
+		e.Before = ruleFields(before)
+		return rec.Record(ctx, tx, e)
 	})
 }

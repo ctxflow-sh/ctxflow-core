@@ -15,6 +15,12 @@ type FeatureDef struct {
 // applies to it.
 const FeatureSpansMetered = "spans_metered"
 
+// The audit trail: either feature makes the server record it; FeatureAuditLog is also what lets an organization read it.
+const (
+	FeatureAuditRecord = "audit_record"
+	FeatureAuditLog    = "audit_log"
+)
+
 // alwaysFree are the surfaces that are free in every plan and can never be gated.
 var alwaysFree = []string{
 	"ingest",
@@ -44,6 +50,8 @@ func checkCatalog(defs []FeatureDef) error {
 // never before. Names only: the free plan never grants one.
 var baseFeatures = []FeatureDef{
 	{Name: FeatureSpansMetered, Label: "Metered span billing"},
+	{Name: FeatureAuditRecord, Label: "Audit log recording"},
+	{Name: FeatureAuditLog, Label: "Audit log"},
 }
 
 // init stops the process at start when the paid catalog holds an always-free feature.

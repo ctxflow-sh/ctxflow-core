@@ -21,6 +21,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/alerts"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/cli"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
@@ -304,6 +305,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	bg := &background.Group{}
 	licenses := license.NewService(pool, st.license, logger, bg)
 	meter := limits.NewService(pool, licenses, logger)
+	trail := audit.NewService(licenses)
 	var demoClient *demoagent.Client // one for every module, so they share the cached health
 	if st.instance.DemoAgent != nil {
 		demoClient = demoagent.NewClient(*st.instance.DemoAgent, logger)
@@ -329,7 +331,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	notifications.Register(contract, notices)
 	runner := jobs.New(pool, logger)
 	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
-	executions, err := newExecutions(ctx, pool, bg, logger, cfg, offline)
+	executions, err := newExecutions(ctx, pool, licenses, bg, logger, cfg, offline)
 	if err != nil {
 		return nil, err
 	}
@@ -343,19 +345,19 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		priceList.Activity()
 	}
 	authenticator.SetActivity(activity)
-	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, bg)
+	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, trail, bg)
 	if err != nil {
 		return nil, err
 	}
 	models := llmconnections.NewService(pool,
-		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter)
+		llmconnections.Config{AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.PrivateModelEndpointsAllowed()}, meter, trail)
 	llmconnections.Register(contract, models)
-	modelprices.Register(contract, modelprices.NewService(pool, licenses, priceList))
-	promptService := prompts.NewService(pool)
+	modelprices.Register(contract, modelprices.NewService(pool, licenses, priceList, trail))
+	promptService := prompts.NewService(pool, trail)
 	prompts.Register(contract, promptService)
 	prompts.RegisterDownload(contract, promptService, apikeys.NewService(pool), bg, logger)
 	purger := tenancy.purger
-	ingester, err := registerIngest(ctx, logger, upgradeMode, contract, pool, runner, instances, meter, purger, tenancy.evals, bg, activity)
+	ingester, err := registerIngest(ctx, logger, upgradeMode, contract, pool, runner, instances, meter, purger, tenancy.evals, trail, bg, activity)
 	if err != nil {
 		return nil, err
 	}
@@ -369,18 +371,18 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err := versions.RegisterJob(runner); err != nil {
 		return nil, err
 	}
-	orgs := organizations.NewService(pool, licenses, st.mailer, cfg.BaseURL, logger)
+	orgs := organizations.NewService(pool, licenses, st.mailer, cfg.BaseURL, trail, logger)
 	organizations.RegisterAuth(contract, orgs, authenticator, logger)
 	organizations.Register(contract, orgs, purger)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays, st.mailer.Configured())
+	credentialService := credentials.NewService(pool, trail, logger, serviceKeyMaxDays, st.mailer.Configured())
 	credentials.Register(contract, credentialService)
 	views, alerted, err := registerViews(ctx, contract, viewDeps{
 		pool: pool, scores: tenancy.evals, models: models, books: modelprices.Books{List: priceList},
-		executions: executions, licenses: licenses, notices: notices, logger: logger,
+		executions: executions, licenses: licenses, trail: trail, notices: notices, logger: logger,
 		channels: alerts.Channels{
 			Config: alertChannelConfig(cfg.AuthSecret, cfg.PrivateWebhooksAllowed()), Mailer: st.mailer, Meter: meter,
 			BaseURL: cfg.BaseURL,
@@ -482,7 +484,7 @@ func newPriceList(ctx context.Context, cfg config.Serve, bg *background.Group, l
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
-func registerIngest(ctx context.Context, logger *slog.Logger, mode projection.UpgradeMode, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, scorer ingest.Scorer, bg *background.Group, activity func()) (*ingest.Service, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, mode projection.UpgradeMode, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, scorer ingest.Scorer, trail audit.Source, bg *background.Group, activity func()) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
@@ -495,17 +497,17 @@ func registerIngest(ctx context.Context, logger *slog.Logger, mode projection.Up
 	handler := ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger)
 	handler.SetActivity(activity)
 	handler.Register(contract)
-	return service, registerRetention(logger, contract, pool, runner, projections, purger)
+	return service, registerRetention(logger, contract, pool, runner, projections, purger, trail)
 }
 
 // registerRetention registers the sweeps of what has expired (text, ledger) and the end-user erasure, which the purge
 // sweep runs first. The search of the erasure needs a TurnLabeler from the trace reader; until one is wired it answers
 // with an error.
-func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, projections *projection.Service, purger *purge.Service) error {
+func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, projections *projection.Service, purger *purge.Service, trail audit.Source) error {
 	if _, err := retention.NewService(pool, runner, logger); err != nil {
 		return err
 	}
-	erasures := erasure.NewService(pool, projections, analytics.TurnLabeler{}, logger)
+	erasures := erasure.NewService(pool, projections, analytics.TurnLabeler{}, trail, logger)
 	purger.BeforeSweep(erasures.SweepReport)
 	erasure.Register(contract, erasures)
 	return nil
@@ -584,12 +586,12 @@ func registerProjection(ctx context.Context, logger *slog.Logger, mode projectio
 const runsSweepName = "runs"
 
 // sweepRuns builds the runner of the background executions for the sweep command, with every kind registered.
-func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
+func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, licenses *license.Service, logger *slog.Logger, cfg config.Sweep) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, &background.Group{}, logger, runs.Config{})
 	if err != nil {
 		return nil, err
 	}
-	if err := registerCleanups(executions, cfg.JobsHistoryDays); err != nil {
+	if err := registerCleanups(executions, licenses, cfg.JobsHistoryDays); err != nil {
 		return nil, err
 	}
 	// A step of a verification and a rule that fires only write their notice, so the notifications need no sources here.
@@ -603,14 +605,14 @@ func sweepRuns(ctx context.Context, pool, alertPool *db.Pool, logger *slog.Logge
 	if cfg.AuthSecret == "" {
 		return executions, nil
 	}
-	if err := sweepDelivery(executions, pool, alertPool, cfg, logger); err != nil {
+	if err := sweepDelivery(executions, pool, alertPool, licenses, cfg, logger); err != nil {
 		return nil, err
 	}
 	models := llmconnections.NewService(pool, llmconnections.Config{
 		AuthSecret: cfg.AuthSecret, AllowPrivate: cfg.AllowPrivateModelEndpoints == "1",
-	}, nil)
-	// The steps of a run read no limit, so the services need no entitlements here.
-	scores := evals.NewService(pool, nil)
+	}, nil, nil)
+	// The steps of a run read no limit and change nothing the audit trail records.
+	scores := evals.NewService(pool, nil, nil)
 	judge, err := evals.NewJudge(scores, analytics.NewService(pool, scores, modelprices.Books{}), models, executions, logger)
 	if err != nil {
 		return nil, err
@@ -632,12 +634,17 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	}
 	defer pool.Close()
 	runner := jobs.New(pool, logger)
-	purger, err := purge.NewService(ctx, pool, runner, &background.Group{}, logger)
+	licenses, err := sweepLicenses(pool, cfg, logger)
+	if err != nil {
+		return err
+	}
+	trail := audit.NewService(licenses)
+	purger, err := purge.NewService(ctx, pool, runner, &background.Group{}, trail, logger)
 	if err != nil {
 		return err
 	}
 	projections := projection.NewService(pool, logger)
-	purger.BeforeSweep(erasure.NewService(pool, projections, analytics.TurnLabeler{}, logger).SweepReport)
+	purger.BeforeSweep(erasure.NewService(pool, projections, analytics.TurnLabeler{}, trail, logger).SweepReport)
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
@@ -646,7 +653,7 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 		return err
 	}
 	defer alertPool.Close()
-	executions, err := sweepRuns(ctx, pool, alertPool, logger, cfg)
+	executions, err := sweepRuns(ctx, pool, alertPool, licenses, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -723,8 +730,12 @@ type tenancy struct {
 	evals    *evals.Service
 }
 
-// registerCleanups registers the daily clean-ups: the history of executions and the notifications past keeping.
-func registerCleanups(executions *runs.Runner, historyDays int) error {
+// registerCleanups registers the daily clean-ups: the history of executions, the notifications, the alerting history and
+// the audit trail past keeping.
+func registerCleanups(executions *runs.Runner, licenses *license.Service, historyDays int) error {
+	if err := audit.RegisterPurge(executions, licenses); err != nil {
+		return err
+	}
 	if _, err := runs.RegisterHistory(executions, historyDays); err != nil {
 		return err
 	}
@@ -735,12 +746,12 @@ func registerCleanups(executions *runs.Runner, historyDays int) error {
 }
 
 // newExecutions is the runner of the background executions of the server, with its daily clean-ups.
-func newExecutions(ctx context.Context, pool *db.Pool, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
+func newExecutions(ctx context.Context, pool *db.Pool, licenses *license.Service, bg *background.Group, logger *slog.Logger, cfg config.Serve, offline bool) (*runs.Runner, error) {
 	executions, err := runs.NewRunner(ctx, pool, bg, logger, runs.Config{Enabled: cfg.JobsEnabled()})
 	if err != nil || offline { // the offline build has no configuration: it registers no kind
 		return executions, err
 	}
-	return executions, registerCleanups(executions, cfg.JobsHistoryDays)
+	return executions, registerCleanups(executions, licenses, cfg.JobsHistoryDays)
 }
 
 // registerReads declares the analytics reads on the contract, and the evaluator runs, which read the turns they judge
@@ -757,20 +768,20 @@ func registerReads(contract *api.API, pool *db.Pool, scores *evals.Service, mode
 }
 
 // registerTenancy declares the operations of projects, environments and their ingest keys.
-func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service, bg *background.Group) (tenancy, error) {
+func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service, trail audit.Source, bg *background.Group) (tenancy, error) {
 	ledgerRetention, err := config.LedgerRetentionFromEnv(os.Getenv)
 	if err != nil {
 		return tenancy{}, err
 	}
-	purger, err := purge.NewService(ctx, pool, runner, bg, logger)
+	purger, err := purge.NewService(ctx, pool, runner, bg, trail, logger)
 	if err != nil {
 		return tenancy{}, err
 	}
-	evalService := evals.NewService(pool, ent)
-	projectService := projects.NewService(pool, ent, purger, evalService, ledgerRetention)
-	keyService := envkeys.NewService(pool)
+	evalService := evals.NewService(pool, ent, trail)
+	projectService := projects.NewService(pool, ent, purger, evalService, trail, ledgerRetention)
+	keyService := envkeys.NewService(pool, trail)
 	projects.Register(contract, projectService)
-	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
+	environments.Register(contract, environments.NewService(pool, ent, purger, trail, ledgerRetention))
 	envkeys.Register(contract, keyService)
 	evals.Register(contract, evalService)
 	return tenancy{purger: purger, projects: projectService, keys: keyService, evals: evalService}, nil

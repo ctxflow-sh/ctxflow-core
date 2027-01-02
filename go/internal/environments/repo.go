@@ -51,13 +51,6 @@ func rename(ctx context.Context, tx db.TenantTx, p RenameEnvironmentParams) (Env
 	return lookup.Or(row, err, "rename environment", apierr.NewNotFound(environmentNotFound))
 }
 
-// exists says whether the project has a live environment with that id.
-func exists(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (bool, error) {
-	id, err := New(db.Q(tx)).FindEnvironmentID(ctx, FindEnvironmentIDParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
-	_, found, err := lookup.Found(id, err, "find environment")
-	return found, err
-}
-
 // readSettings returns the ledger retention of an environment; NOT_FOUND when there is none.
 func readSettings(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (*int32, error) {
 	days, err := New(db.Q(tx)).ReadEnvironmentSettings(ctx, ReadEnvironmentSettingsParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
@@ -128,4 +121,10 @@ func signalsSeen(ctx context.Context, q *Queries, tenantID, projectID, environme
 		}
 	}
 	return seen, nil
+}
+
+// find is one environment of a project; NOT_FOUND when there is none.
+func find(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string) (Environment, error) {
+	row, err := New(db.Q(tx)).GetEnvironment(ctx, GetEnvironmentParams{TenantID: tenantID, ProjectID: projectID, ID: environmentID})
+	return lookup.Or(row, err, "get environment", apierr.NewNotFound(environmentNotFound))
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -42,6 +43,7 @@ type Service struct {
 	ent    Entitler
 	purger Purger
 	fields ScoreFields
+	trail  audit.Source
 	// ledgerRetentionDays is the default ledger retention of a new environment; nil keeps the ledger forever.
 	ledgerRetentionDays *int
 	now                 func() time.Time
@@ -49,8 +51,8 @@ type Service struct {
 
 // NewService returns a Service that works on pool. ledgerRetentionDays is the default ledger retention of the
 // environments it creates (nil: forever).
-func NewService(pool *db.Pool, ent Entitler, purger Purger, fields ScoreFields, ledgerRetentionDays *int) *Service {
-	return &Service{pool: pool, ent: ent, purger: purger, fields: fields, ledgerRetentionDays: ledgerRetentionDays, now: time.Now}
+func NewService(pool *db.Pool, ent Entitler, purger Purger, fields ScoreFields, trail audit.Source, ledgerRetentionDays *int) *Service {
+	return &Service{pool: pool, ent: ent, purger: purger, fields: fields, trail: trail, ledgerRetentionDays: ledgerRetentionDays, now: time.Now}
 }
 
 // options is the transaction of a caller: read-only, and limited to the caller's project when it has one.
@@ -101,9 +103,16 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, name, kind strin
 	if err != nil {
 		return Project{}, err
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Project{}, err
+	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
 		out, err = s.createIn(ctx, tx, c.TenantID, limits.Effective(ent.Limits), newProject{name: name, slug: slug, kind: kind})
-		return err
+		if err != nil {
+			return err
+		}
+		return rec.Record(ctx, tx, projectEvent(audit.ProjectCreated, out, nil, new(fieldsOf(out))))
 	})
 	return out, err
 }
@@ -154,9 +163,19 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, name 
 	if err != nil {
 		return Project{}, err
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return Project{}, err
+	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
-		out, err = rename(ctx, tx, c.TenantID, projectID, name)
-		return err
+		before, err := find(ctx, tx, c.TenantID, projectID)
+		if err != nil {
+			return err
+		}
+		if out, err = rename(ctx, tx, c.TenantID, projectID, name); err != nil {
+			return err
+		}
+		return rec.Record(ctx, tx, projectEvent(audit.ProjectRenamed, out, new(fieldsOf(before)), new(fieldsOf(out))))
 	})
 	return out, err
 }
@@ -177,9 +196,14 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	if err != nil {
 		return out, err
 	}
+	rec, err := s.trail.For(ctx, c.TenantID, audit.ActorOf(c))
+	if err != nil {
+		return out, err
+	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		// 404 for a missing project comes before the limit check.
-		if _, err := find(ctx, tx, c.TenantID, projectID); err != nil {
+		before, err := find(ctx, tx, c.TenantID, projectID)
+		if err != nil {
 			return err
 		}
 		if patch.TextRetentionDays != nil {
@@ -187,10 +211,30 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 				return err
 			}
 		}
-		out, err = updateSettings(ctx, tx, c.TenantID, projectID, patch)
-		return err
+		if out, err = updateSettings(ctx, tx, c.TenantID, projectID, patch); err != nil {
+			return err
+		}
+		after := before
+		after.StoreText, after.TextRetentionDays = out.StoreText, out.TextRetentionDays
+		return rec.Record(ctx, tx, projectEvent(audit.ProjectSettingsUpdated, after, new(fieldsOf(before)), new(fieldsOf(after))))
 	})
 	return out, err
+}
+
+// fieldsOf is what the audit trail holds of a project.
+func fieldsOf(p Project) audit.ProjectFields {
+	return audit.ProjectFields{Name: p.Name, Kind: p.Kind, StoreText: p.StoreText, TextRetentionDays: p.TextRetentionDays}
+}
+
+func projectEvent(action audit.Action, p Project, before, after *audit.ProjectFields) audit.Event {
+	e := audit.Event{Action: action, ProjectID: p.ID, TargetID: p.ID, TargetLabel: p.Name}
+	if before != nil {
+		e.Before = *before
+	}
+	if after != nil {
+		e.After = *after
+	}
+	return e
 }
 
 // Delete puts the project in its grace period: it disappears at once, its keys stop working.

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
@@ -56,14 +57,15 @@ type Service struct {
 	pool      *db.Pool
 	projector Reprojector
 	labeler   TurnLabeler
+	trail     audit.Source
 	log       *slog.Logger
 	now       func() time.Time
 }
 
 // NewService returns a Service on pool. labeler may be nil: the search then fails with ErrNoLabeler, the other
 // operations work. The sweep is not a job of its own: the purge sweep runs it first (see purge.Service.BeforeSweep).
-func NewService(pool *db.Pool, projector Reprojector, labeler TurnLabeler, log *slog.Logger) *Service {
-	return &Service{pool: pool, projector: projector, labeler: labeler, log: log, now: time.Now}
+func NewService(pool *db.Pool, projector Reprojector, labeler TurnLabeler, trail audit.Source, log *slog.Logger) *Service {
+	return &Service{pool: pool, projector: projector, labeler: labeler, trail: trail, log: log, now: time.Now}
 }
 
 // SweepReport is Sweep as the JSON of its counts.
@@ -170,12 +172,22 @@ func (s *Service) endUserTurns(ctx context.Context, tx db.TenantTx, c ledger.Con
 func (s *Service) Request(ctx context.Context, scope Scope, userID, requestedBy string) (Result, error) {
 	var environments []string
 	var requestedAt time.Time
-	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) (err error) {
+	rec, err := s.trail.For(ctx, scope.TenantID, audit.UserActor(requestedBy))
+	if err != nil {
+		return Result{}, err
+	}
+	err = s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) (err error) {
 		if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
 			return err
 		}
-		environments, requestedAt, err = callRequest(ctx, tx, scope, userID, requestedBy)
-		return err
+		if environments, requestedAt, err = callRequest(ctx, tx, scope, userID, requestedBy); err != nil {
+			return err
+		}
+		pending, err := readPending(ctx, tx, scope, userID)
+		if err != nil || pending == nil {
+			return err
+		}
+		return rec.Record(ctx, tx, erasureEvent(audit.ErasureRequested, scope, pending.id))
 	})
 	if err != nil {
 		return Result{}, err
@@ -189,7 +201,11 @@ func (s *Service) Request(ctx context.Context, scope Scope, userID, requestedBy 
 // request, 409 once the grace period is over or the erase started.
 func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy string) (Result, error) {
 	var environments []string
-	err := s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) error {
+	rec, err := s.trail.For(ctx, scope.TenantID, audit.UserActor(cancelledBy))
+	if err != nil {
+		return Result{}, err
+	}
+	err = s.inProject(ctx, scope, false, func(ctx context.Context, tx db.TenantTx) error {
 		if err := lockErasures(ctx, tx, scope.ProjectID); err != nil {
 			return err
 		}
@@ -197,22 +213,37 @@ func (s *Service) Cancel(ctx context.Context, scope Scope, userID, cancelledBy s
 		if err != nil {
 			return err
 		}
-		var traces map[string][]string
-		if pending != nil {
-			// Read before the cancel forgets them.
-			if traces, err = readErasureTraces(ctx, tx, pending.id, false); err != nil {
-				return err
-			}
+		// Read before the cancel forgets them.
+		traces, err := pendingTraces(ctx, tx, pending)
+		if err != nil {
+			return err
 		}
 		if environments, err = callCancel(ctx, tx, scope, userID, cancelledBy); err != nil {
 			return err
 		}
-		return s.restore(ctx, tx, scope, environments, traces)
+		if err := s.restore(ctx, tx, scope, environments, traces); err != nil {
+			return err
+		}
+		// callCancel answers 404 without a pending request, so there is one here.
+		return rec.Record(ctx, tx, erasureEvent(audit.ErasureCancelled, scope, pending.id))
 	})
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{UserID: userID, Status: "cancelled", Environments: len(environments)}, nil
+}
+
+// pendingTraces is the traces a pending request hides, by environment; none without a request.
+func pendingTraces(ctx context.Context, tx db.TenantTx, pending *pendingRow) (map[string][]string, error) {
+	if pending == nil {
+		return nil, nil
+	}
+	return readErasureTraces(ctx, tx, pending.id, false)
+}
+
+// erasureEvent is the audit event of an erasure. It names the request, not the end user: the trail outlives the erasure.
+func erasureEvent(action audit.Action, scope Scope, id string) audit.Event {
+	return audit.Event{Action: action, ProjectID: scope.ProjectID, TargetID: id}
 }
 
 // restore projects the traces of a cancelled request again, and then deletes the conversation scores that only that

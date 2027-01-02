@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/audit"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
@@ -106,4 +107,11 @@ func removeKey(ctx context.Context, tx db.TenantTx, sc scope, keyID string) erro
 		return fmt.Errorf("delete key: %w", err)
 	}
 	return nil
+}
+
+// keyName is what names a key in the audit trail: its id, name and public prefix; NOT_FOUND when there is none.
+func keyName(ctx context.Context, tx db.TenantTx, sc scope, keyID string) (audit.KeyFields, error) {
+	row, err := New(db.Q(tx)).GetKeyName(ctx, GetKeyNameParams{TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: sc.environmentID, ID: keyID})
+	row, err = lookup.Or(row, err, "get key name", apierr.NewNotFound("API key not found"))
+	return audit.KeyFields{ID: keyID, Name: row.Name, Prefix: row.Prefix}, err
 }
