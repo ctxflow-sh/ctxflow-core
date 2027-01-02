@@ -62,7 +62,7 @@ func (x *accessSuite) ownerAndAdmin(t *testing.T) {
 			tenant := harness.SeedTenant(t, "sso-role")
 			o := org{id: tenant.TenantID, cred: harness.Credential{Cookie: harness.SeedMember(t, tenant, harness.MemberOpts{Role: role}).Cookie}}
 			name := newDomain()
-			harness.Equal(t, "empty", x.e.read(t, o), settings{Domains: []domain{}})
+			harness.Equal(t, "empty", x.e.read(t, o), x.e.unconfigured())
 			x.e.save(t, o, body(x.idp.URL, nil))
 			x.e.publish(t, x.e.added(t, o, name))
 			x.e.verify(t, o, name).RequireStatus(t, http.StatusOK)
@@ -76,7 +76,7 @@ func (x *accessSuite) isolation(t *testing.T) {
 	a, b := worldOrg(x.w.A, harness.RoleOwner), worldOrg(x.w.B, harness.RoleOwner)
 	beforeA := harness.SnapshotTenant(t, a.id)
 
-	harness.Equal(t, "B reads nothing of A", x.e.read(t, b), settings{Domains: []domain{}})
+	harness.Equal(t, "B reads nothing of A", x.e.read(t, b), x.e.unconfigured())
 	refused(t, func() harness.Resp { return x.e.deleteConnection(t, b) }, http.StatusNotFound, "NOT_FOUND", a, b)
 	refused(t, func() harness.Resp { return x.e.verify(t, b, x.name) }, http.StatusNotFound, "NOT_FOUND", a, b)
 	refused(t, func() harness.Resp { return x.e.deleteDomain(t, b, x.name) }, http.StatusNotFound, "NOT_FOUND", a, b)

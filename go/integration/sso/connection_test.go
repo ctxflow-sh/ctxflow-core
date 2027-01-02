@@ -58,7 +58,7 @@ func (c *connectionSuite) assertStored(t *testing.T, o org, want connection) con
 
 func (c *connectionSuite) lifecycle(t *testing.T) {
 	o := newOrg(t)
-	harness.Equal(t, "before", c.e.read(t, o), settings{Domains: []domain{}})
+	harness.Equal(t, "before", c.e.read(t, o), c.e.unconfigured())
 	refused(t, func() harness.Resp { return c.e.deleteConnection(t, o) }, http.StatusNotFound, "NOT_FOUND", o)
 	refused(t, func() harness.Resp { return c.e.put(t, o, body(c.idp.URL, map[string]any{"clientSecret": nil})) },
 		http.StatusBadRequest, "VALIDATION", o)
@@ -67,8 +67,8 @@ func (c *connectionSuite) lifecycle(t *testing.T) {
 	created := harness.OKExact[connection](t, res)
 	harness.AssertNoSubstring(t, "answer of the create", new(string(res.Body)), clientSecret)
 	harness.Equal(t, "created",
-		[]any{created.Issuer, created.ClientID, created.ClientSecretLast4, created.DefaultRole, created.Enabled, created.RedirectURI},
-		[]any{c.idp.URL, "it-client", clientSecret[len(clientSecret)-4:], "member", true, c.e.s.BaseURL + "/api/auth/sso/callback"})
+		[]any{created.Issuer, created.ClientID, created.ClientSecretLast4, created.DefaultRole, created.Enabled},
+		[]any{c.idp.URL, "it-client", clientSecret[len(clientSecret)-4:], "member", true})
 	recent(t, "createdAt", created.CreatedAt)
 	first := c.assertStored(t, o, created)
 	assertSecretHidden(t, clientSecret)
@@ -97,7 +97,7 @@ func (c *connectionSuite) lifecycle(t *testing.T) {
 
 	c.e.deleteConnection(t, o).RequireStatus(t, http.StatusNoContent)
 	harness.Equal(t, "rows after delete", len(connectionRows(t, o)), 0)
-	harness.Equal(t, "read after delete", c.e.read(t, o), settings{Domains: []domain{}})
+	harness.Equal(t, "read after delete", c.e.read(t, o), c.e.unconfigured())
 	refused(t, func() harness.Resp { return c.e.deleteConnection(t, o) }, http.StatusNotFound, "NOT_FOUND", o)
 }
 

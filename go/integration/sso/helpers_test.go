@@ -31,7 +31,6 @@ type connection struct {
 	ClientSecretLast4 string    `json:"clientSecretLast4"`
 	DefaultRole       string    `json:"defaultRole"`
 	Enabled           bool      `json:"enabled"`
-	RedirectURI       string    `json:"redirectUri"`
 	CreatedAt         time.Time `json:"createdAt"`
 	UpdatedAt         time.Time `json:"updatedAt"`
 }
@@ -46,8 +45,9 @@ type domain struct {
 }
 
 type settings struct {
-	Connection *connection `json:"connection"`
-	Domains    []domain    `json:"domains"`
+	RedirectURI string      `json:"redirectUri"`
+	Connection  *connection `json:"connection"`
+	Domains     []domain    `json:"domains"`
 }
 
 // The rows of the two tables.
@@ -171,6 +171,11 @@ func body(issuer string, over map[string]any) map[string]any {
 }
 
 func domainPath(name string) string { return domainsPath + "/" + url.PathEscape(name) }
+
+// unconfigured is the settings of an organization with no connection and no domain.
+func (e *env) unconfigured() settings {
+	return settings{RedirectURI: e.s.BaseURL + "/api/auth/sso/callback", Domains: []domain{}}
+}
 
 func (e *env) read(t *testing.T, o org) settings {
 	t.Helper()
